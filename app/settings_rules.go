@@ -135,8 +135,34 @@ var ruleSuggestWords = []string{"invoice", "receipt", "order", "statement", "new
 // rulePreviewShown is how many matching messages the editor lists.
 const rulePreviewShown = 6
 
-// ruleRoles are the folders a folder condition offers, by role.
+// ruleRoles are the folders a folder condition offers by role, before the folders themselves.
 var ruleRoles = []string{"inbox", "archive", "junk", "trash"}
+
+// folderOptions are what a folder condition offers: ruleRoles, then by ID
+// every other folder of account (of every account for 0), Gmail's labels
+// among them.
+func folderOptions(a *App, account int64) []kit.Option[string] {
+	var out []kit.Option[string]
+	for _, r := range ruleRoles {
+		out = append(out, kit.Option[string]{Value: r, Label: i18n.T("mail.folder." + r)})
+	}
+	for _, acc := range a.accounts {
+		if account != 0 && acc.ID != account {
+			continue
+		}
+		for _, f := range a.mail.folders[acc.ID] {
+			if slices.Contains(ruleRoles, f.Role) {
+				continue // offered by its role
+			}
+			name := folderName(f)
+			if account == 0 {
+				name += " · " + accountName(acc)
+			}
+			out = append(out, kit.Option[string]{Value: strconv.FormatInt(f.ID, 10), Label: name})
+		}
+	}
+	return out
+}
 
 func (v *rulesView) load() {
 	a := v.a
@@ -593,6 +619,10 @@ func (v *rulesView) condText(cd core.RuleCondition) string {
 	case core.FieldFolder:
 		if slices.Contains(ruleRoles, cd.Value) {
 			val = i18n.T("mail.folder." + cd.Value)
+		} else if id, err := strconv.ParseInt(cd.Value, 10, 64); err == nil {
+			if f, ok := v.a.mail.folder(id); ok {
+				val = folderName(f)
+			}
 		}
 	}
 	return i18n.Tf("settings.rules.cond", i18n.T("settings.rules.field."+cd.Field), i18n.T("settings.rules.op."+cd.Op), val)
