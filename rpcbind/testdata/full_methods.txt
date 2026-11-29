@@ -115,6 +115,7 @@ ListSkills
 ListThreads
 ListTranslators
 LoadOlder
+MCPScope
 MarkAllAsRead
 MarkViewRead
 MaskingLog
@@ -209,6 +210,7 @@ SetDraftModel
 SetDraftSignature
 SetFlags
 SetLabel
+SetMCPScope
 SetMCPServerEnabled
 SetMCPToolTrusted
 SetMessageSecurity
