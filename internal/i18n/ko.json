@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "AI 도구가 이 계정에서 선택한 폴더와 라벨을 읽을 수 있습니다.",
   "settings_account_mcp_allow_off": "끄면 MCP로 연결한 AI 도구가 이 계정의 메일, 초안, 연락처를 볼 수 없습니다.",
   "settings_account_mcp_range": "범위",
-  "settings_account_mcp_range_help": "계정 전체에는 나중에 만드는 폴더도 포함됩니다.",
+  "settings_account_mcp_range_help": "계정 전체에는 나중에 만드는 폴더도 포함됩니다. 일부 폴더와 라벨은 선택한 것만 포함됩니다.",
   "settings_account_mcp_foot": "'AI 앱 › AI 도구가 접근할 수 있는 메일'과 같은 설정이라 어느 쪽에서 바꿔도 됩니다. 명령을 실행할 수 있는 AI 도구(Claude Code 등)와 스크립트는 우회할 수 있습니다.",
   "settings_account_mcp_narrowed": "이제 AI 도구는 선택한 계정에만 접근합니다",
   "settings_account_mcp_narrowed_one": "{arg1}은(는) 계속 접근할 수 있습니다.",
   "settings_account_mcp_narrowed_many": "나머지 계정 {arg1, number, ::group-off}개는 계속 접근할 수 있습니다.",
   "onboarding_mcp_allow": "AI 도구가 이 계정에 접근하도록 허용",
-  "onboarding_mcp_allow_help": "AI 도구가 접근할 수 있는 메일을 제한했으므로 새 계정은 기본적으로 빠집니다."
+  "onboarding_mcp_allow_help": "AI 도구가 접근할 수 있는 메일을 제한했으므로 새 계정은 기본적으로 빠집니다.",
+  "settings_mcp_scope_folder_list": "폴더",
+  "settings_mcp_scope_folders": "폴더 {arg1, number, ::group-off}개",
+  "settings_mcp_scope_labels": "라벨 {arg1, number, ::group-off}개",
+  "settings_account_mcp_folders": "폴더와 라벨",
+  "settings_account_mcp_folders_help": "'AI 도구가 접근할 수 있는 메일'에서 선택합니다."
 }

@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "Công cụ AI đọc được các thư mục và nhãn đã chọn của tài khoản này.",
   "settings_account_mcp_allow_off": "Khi tắt, công cụ AI kết nối qua MCP không thấy thư, bản nháp và danh bạ của tài khoản này.",
   "settings_account_mcp_range": "Phạm vi",
-  "settings_account_mcp_range_help": "Cả tài khoản bao gồm cả thư mục tạo sau này.",
+  "settings_account_mcp_range_help": "Cả tài khoản bao gồm cả thư mục tạo sau này; một số thư mục và nhãn chỉ gồm những mục đã chọn.",
   "settings_account_mcp_foot": "Cùng một cài đặt với Ứng dụng AI › Thư cho công cụ AI, đổi ở bên nào cũng được. Công cụ AI chạy được lệnh (như Claude Code) và tập lệnh có thể vượt qua.",
   "settings_account_mcp_narrowed": "Công cụ AI giờ chỉ truy cập các tài khoản đã chọn",
   "settings_account_mcp_narrowed_one": "{arg1} vẫn truy cập được.",
   "settings_account_mcp_narrowed_many": "{arg1, number, ::group-off} tài khoản còn lại vẫn truy cập được.",
   "onboarding_mcp_allow": "Cho phép công cụ AI truy cập tài khoản này",
-  "onboarding_mcp_allow_help": "Bạn đã giới hạn thư cho công cụ AI nên tài khoản mới mặc định không được đưa vào."
+  "onboarding_mcp_allow_help": "Bạn đã giới hạn thư cho công cụ AI nên tài khoản mới mặc định không được đưa vào.",
+  "settings_mcp_scope_folder_list": "Thư mục",
+  "settings_mcp_scope_folders": "{arg1, number, ::group-off} thư mục",
+  "settings_mcp_scope_labels": "{arg1, number, ::group-off} nhãn",
+  "settings_account_mcp_folders": "Thư mục và nhãn",
+  "settings_account_mcp_folders_help": "Chọn trong “Thư cho công cụ AI”."
 }

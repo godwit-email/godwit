@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "KI-Tools können die ausgewählten Ordner und Labels dieses Kontos lesen.",
   "settings_account_mcp_allow_off": "Ausgeschaltet sehen über MCP verbundene KI-Tools die E-Mails, Entwürfe und Kontakte dieses Kontos nicht.",
   "settings_account_mcp_range": "Umfang",
-  "settings_account_mcp_range_help": "Das ganze Konto umfasst auch später erstellte Ordner.",
+  "settings_account_mcp_range_help": "Das ganze Konto umfasst auch später erstellte Ordner; einige Ordner und Labels nur die ausgewählten.",
   "settings_account_mcp_foot": "Dieselbe Einstellung wie KI-Apps › E-Mails für KI-Tools, an beiden Stellen änderbar. KI-Tools, die Befehle ausführen können (etwa Claude Code), und Skripte können sie umgehen.",
   "settings_account_mcp_narrowed": "KI-Tools haben jetzt nur noch Zugriff auf ausgewählte Konten",
   "settings_account_mcp_narrowed_one": "{arg1} weiterhin.",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {Das andere {arg1, number, ::group-off} Konto weiterhin.} other {Die anderen {arg1, number, ::group-off} Konten weiterhin.}}",
   "onboarding_mcp_allow": "KI-Tools Zugriff auf dieses Konto geben",
-  "onboarding_mcp_allow_help": "Du hast die E-Mails für KI-Tools eingeschränkt, neue Konten sind daher zunächst nicht dabei."
+  "onboarding_mcp_allow_help": "Du hast die E-Mails für KI-Tools eingeschränkt, neue Konten sind daher zunächst nicht dabei.",
+  "settings_mcp_scope_folder_list": "Ordner",
+  "settings_mcp_scope_folders": "{arg1, plural, one {{arg1, number, ::group-off} Ordner} other {{arg1, number, ::group-off} Ordner}}",
+  "settings_mcp_scope_labels": "{arg1, plural, one {{arg1, number, ::group-off} Label} other {{arg1, number, ::group-off} Labels}}",
+  "settings_account_mcp_folders": "Ordner und Labels",
+  "settings_account_mcp_folders_help": "Auswählen unter „E-Mails für KI-Tools“."
 }

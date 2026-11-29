@@ -598,7 +598,9 @@ func (p *settingsPage) localAPIView(c *ui.Context) {
 		if p.st.MCPSend == core.MCPSendDirect {
 			settingBlock(c, func() { kit.Alert(c, kit.ToneWarning, i18n.T("settings.local_api.send.risk"), nil) })
 		}
-	}, func() { p.scopeRow(c) }}
+	}, func() {
+		p.scopeLink(c, i18n.T("settings.mcp_scope"), i18n.T("settings.mcp_scope.help"), scopeSummary(p.a.mcpScope))
+	}}
 	path := a.localAPIPath()
 	if path != "" {
 		rows = append(rows, func() {

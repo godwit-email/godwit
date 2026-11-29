@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "ИИ-инструменты могут читать отмеченные папки и метки этого аккаунта.",
   "settings_account_mcp_allow_off": "Пока выключено, ИИ-инструменты, подключённые через MCP, не видят почту, черновики и контакты этого аккаунта.",
   "settings_account_mcp_range": "Охват",
-  "settings_account_mcp_range_help": "Весь аккаунт включает и папки, созданные позже.",
+  "settings_account_mcp_range_help": "Весь аккаунт включает и папки, созданные позже; некоторые папки и метки — только отмеченные.",
   "settings_account_mcp_foot": "Это та же настройка, что ИИ-приложения › Почта для ИИ-инструментов; менять можно в любом из мест. ИИ-инструменты, запускающие команды (например, Claude Code), и скрипты могут её обойти.",
   "settings_account_mcp_narrowed": "Теперь ИИ-инструменты видят только выбранные аккаунты",
   "settings_account_mcp_narrowed_one": "{arg1} по-прежнему доступен.",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {Остальной {arg1, number, ::group-off} аккаунт по-прежнему доступен.} few {Остальные {arg1, number, ::group-off} аккаунта по-прежнему доступны.} many {Остальные {arg1, number, ::group-off} аккаунтов по-прежнему доступны.} other {Остальные {arg1, number, ::group-off} аккаунта по-прежнему доступны.}}",
   "onboarding_mcp_allow": "Разрешить ИИ-инструментам доступ к этому аккаунту",
-  "onboarding_mcp_allow_help": "Вы ограничили почту для ИИ-инструментов, поэтому новые аккаунты по умолчанию не включаются."
+  "onboarding_mcp_allow_help": "Вы ограничили почту для ИИ-инструментов, поэтому новые аккаунты по умолчанию не включаются.",
+  "settings_mcp_scope_folder_list": "Папки",
+  "settings_mcp_scope_folders": "{arg1, plural, one {{arg1, number, ::group-off} папка} few {{arg1, number, ::group-off} папки} many {{arg1, number, ::group-off} папок} other {{arg1, number, ::group-off} папки}}",
+  "settings_mcp_scope_labels": "{arg1, plural, one {{arg1, number, ::group-off} метка} few {{arg1, number, ::group-off} метки} many {{arg1, number, ::group-off} меток} other {{arg1, number, ::group-off} метки}}",
+  "settings_account_mcp_folders": "Папки и метки",
+  "settings_account_mcp_folders_help": "Отметьте их в «Почта для ИИ-инструментов»."
 }

@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "AI-tools kunnen de aangevinkte mappen en labels van deze account lezen.",
   "settings_account_mcp_allow_off": "Uitgezet zien via MCP verbonden AI-tools de e-mail, concepten en contacten van deze account niet.",
   "settings_account_mcp_range": "Bereik",
-  "settings_account_mcp_range_help": "De hele account omvat ook mappen die later worden gemaakt.",
+  "settings_account_mcp_range_help": "De hele account omvat ook mappen die later worden gemaakt; enkele mappen en labels alleen de aangevinkte.",
   "settings_account_mcp_foot": "Dezelfde instelling als AI-apps › E-mail voor AI-tools; je kunt hem op beide plekken wijzigen. AI-tools die opdrachten uitvoeren (zoals Claude Code) en scripts kunnen hem omzeilen.",
   "settings_account_mcp_narrowed": "AI-tools hebben nu alleen toegang tot gekozen accounts",
   "settings_account_mcp_narrowed_one": "{arg1} blijft toegankelijk.",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {De andere {arg1, number, ::group-off} account blijft toegankelijk.} other {De andere {arg1, number, ::group-off} accounts blijven toegankelijk.}}",
   "onboarding_mcp_allow": "AI-tools toegang geven tot deze account",
-  "onboarding_mcp_allow_help": "Je hebt de e-mail voor AI-tools beperkt, dus nieuwe accounts vallen erbuiten tenzij je dit aanvinkt."
+  "onboarding_mcp_allow_help": "Je hebt de e-mail voor AI-tools beperkt, dus nieuwe accounts vallen erbuiten tenzij je dit aanvinkt.",
+  "settings_mcp_scope_folder_list": "Mappen",
+  "settings_mcp_scope_folders": "{arg1, plural, one {{arg1, number, ::group-off} map} other {{arg1, number, ::group-off} mappen}}",
+  "settings_mcp_scope_labels": "{arg1, plural, one {{arg1, number, ::group-off} label} other {{arg1, number, ::group-off} labels}}",
+  "settings_account_mcp_folders": "Mappen en labels",
+  "settings_account_mcp_folders_help": "Vink ze aan bij ‘E-mail voor AI-tools’."
 }

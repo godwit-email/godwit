@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "Yapay zeka araçları bu hesapta seçili klasörleri ve etiketleri okuyabilir.",
   "settings_account_mcp_allow_off": "Kapalıyken MCP ile bağlanan yapay zeka araçları bu hesabın e-postalarını, taslaklarını ve kişilerini göremez.",
   "settings_account_mcp_range": "Kapsam",
-  "settings_account_mcp_range_help": "Hesabın tamamı sonradan oluşturulan klasörleri de içerir.",
+  "settings_account_mcp_range_help": "Hesabın tamamı sonradan oluşturulan klasörleri de içerir; bazı klasörler ve etiketler yalnızca seçilenleri.",
   "settings_account_mcp_foot": "Yapay zeka uygulamaları › Yapay zeka araçlarının e-postaları ile aynı ayardır; ikisinden birinde değiştirebilirsiniz. Komut çalıştırabilen yapay zeka araçları (Claude Code gibi) ve betikler bunu aşabilir.",
   "settings_account_mcp_narrowed": "Yapay zeka araçları artık yalnızca seçili hesaplara erişebilir",
   "settings_account_mcp_narrowed_one": "{arg1} erişilebilir kalıyor.",
   "settings_account_mcp_narrowed_many": "Diğer {arg1, number, ::group-off} hesap erişilebilir kalıyor.",
   "onboarding_mcp_allow": "Yapay zeka araçlarının bu hesaba erişmesine izin ver",
-  "onboarding_mcp_allow_help": "Yapay zeka araçlarının e-postalarını sınırladınız; yeni hesaplar varsayılan olarak dahil edilmez."
+  "onboarding_mcp_allow_help": "Yapay zeka araçlarının e-postalarını sınırladınız; yeni hesaplar varsayılan olarak dahil edilmez.",
+  "settings_mcp_scope_folder_list": "Klasörler",
+  "settings_mcp_scope_folders": "{arg1, number, ::group-off} klasör",
+  "settings_mcp_scope_labels": "{arg1, number, ::group-off} etiket",
+  "settings_account_mcp_folders": "Klasörler ve etiketler",
+  "settings_account_mcp_folders_help": "“Yapay zeka araçlarının e-postaları” bölümünde seçin."
 }

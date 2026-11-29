@@ -315,9 +315,10 @@ type App struct {
 	tempMu   sync.Mutex
 	tempDirs []string // made by tempDir; Close removes them
 
-	unread      map[int64]int // per account, summed over its folders
-	toasts      []ui.Toast    // shown on the next frame
-	closeToasts []string      // the IDs of toasts to close on the next frame
+	unread         map[int64]int           // per account, summed over its folders
+	accountFolders map[int64][]core.Folder // per account, as the last load read them: the scope page's folder trees
+	toasts         []ui.Toast              // shown on the next frame
+	closeToasts    []string                // the IDs of toasts to close on the next frame
 
 	undoToasts map[int64]bool // outbox items offered undo send: true while the toast shows
 	undoList   latest         // offerUndo's listing; only the newest counts
@@ -420,6 +421,7 @@ func (a *App) load() {
 	var accs []core.Account
 	var st core.Settings
 	var unread map[int64]int
+	var folders map[int64][]core.Folder
 	var labels []core.Label
 	var accLabels map[int64][]core.Label
 	var sigs []core.Signature
@@ -453,12 +455,13 @@ func (a *App) load() {
 			blocked, err = a.svc.BlockedSenders(ctx)
 		}
 		listsRead = err == nil
-		unread = map[int64]int{}
+		unread, folders = map[int64]int{}, map[int64][]core.Folder{}
 		for _, acc := range accs {
 			fs, err := a.svc.ListFolders(ctx, acc.ID)
 			if err != nil {
 				return err
 			}
+			folders[acc.ID] = fs
 			unread[acc.ID] = 0 // every account has a key, folders or not
 			for _, f := range fs {
 				if f.Role == "junk" || f.Role == "trash" { // as the sidebar's folder rows count
@@ -489,7 +492,7 @@ func (a *App) load() {
 				break
 			}
 		}
-		a.accounts, a.accountsGen, a.unread, a.loaded = accs, a.loads.Gen(), unread, true
+		a.accounts, a.accountsGen, a.unread, a.accountFolders, a.loaded = accs, a.loads.Gen(), unread, folders, true
 		if b := a.syncBatch; b != nil { // a removed account no longer holds up or fails the batch
 			for id := range b.pending {
 				if !slices.ContainsFunc(accs, func(acc core.Account) bool { return acc.ID == id }) {
