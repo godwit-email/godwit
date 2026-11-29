@@ -1222,7 +1222,8 @@ func (p *mailPage) listView(c *ui.Context) {
 		// The list's end is the end of the rows it shows, not of the mail: under
 		// the unread filter an empty list means nothing unread is loaded, and
 		// paging the rest of the mail in would flip this state on every page.
-		if len(es) > 0 || paging {
+		// Nor is one holding only the open mail, kept there though read.
+		if slices.ContainsFunc(rows, func(it mailItem) bool { return p.filter == 0 || it.Unread > 0 }) || paging {
 			p.loadMore()
 		}
 		p.loadOlder()
