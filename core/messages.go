@@ -317,7 +317,8 @@ func (s *Service) ListMessages(ctx context.Context, v View, cursor string, limit
 		from, date, id = "message_locations l JOIN messages m ON m.id = l.message_id", "l.date", "l.message_id"
 		cond, args = "l.folder_id = ? AND l.shown = 1 AND "+notPurgedCond, []any{v.FolderID}
 	}
-	cond += " AND " + s.accessScope(ctx).messages("m")
+	sc := s.accessScope(ctx)
+	cond += " AND " + sc.messages("m") + " AND " + sc.folder(v.FolderID)
 	if cursor != "" {
 		d, i, err := decodeCursor(cursor)
 		if err != nil {
