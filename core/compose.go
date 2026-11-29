@@ -113,15 +113,15 @@ func nullID(id int64) any {
 // its non-inline attachments, downloading them if needed. The account signature
 // ends the body.
 func (s *Service) NewDraft(ctx context.Context, accountID int64, mode string, sourceMessageID int64) (Draft, error) {
-	if err := s.auditMCPDraft(ctx, "NewDraft", sourceMessageID); err != nil {
-		return Draft{}, err
-	}
-	// From reading the signature to storing the draft, no signature change
-	// can clean up the images the draft is about to show.
 	sourceMessageID, err := s.resolveID(ctx, sourceMessageID)
 	if err != nil {
 		return Draft{}, err
 	}
+	if err := s.auditMCPDraft(ctx, "NewDraft", sourceMessageID, s.newDraftFound(ctx), accountID, sourceMessageID, sourceMessageID); err != nil {
+		return Draft{}, err
+	}
+	// From reading the signature to storing the draft, no signature change
+	// can clean up the images the draft is about to show.
 	s.sigMu.Lock()
 	d, err := s.buildDraft(ctx, accountID, mode, sourceMessageID)
 	if err == nil {
@@ -287,19 +287,42 @@ func (s *Service) copyAttachments(ctx context.Context, draftID, messageID int64)
 // HTML is sanitized for composing (no scripts, handlers or remote resources).
 // Attachments are changed with AddAttachment and RemoveAttachment.
 func (s *Service) SaveDraft(ctx context.Context, d Draft) (Draft, error) {
-	if err := s.auditMCPDraft(ctx, "SaveDraft", d.ID); err != nil {
+	found, args := s.draftFound(ctx), []any{d.ID}
+	if d.ID == 0 {
+		found, args = s.newDraftFound(ctx), []any{d.AccountID, d.SourceMessageID, d.SourceMessageID}
+	}
+	if err := s.auditMCPDraft(ctx, "SaveDraft", d.ID, found, args...); err != nil {
 		return Draft{}, err
 	}
 	return s.saveDraft(ctx, d)
 }
 
 // auditMCPDraft audits godwit mcp's draft calls (the mcp role) before they
-// run; drafts by the other roles and the engine are not audited.
-func (s *Service) auditMCPDraft(ctx context.Context, action string, target int64) error {
-	if e, ok := apiAudit(ctx, action, target); ok && e.Source == AuditMCP {
-		return s.gateway().Record(ctx, e)
+// run, once the query found finds what they write in the scope: a call on
+// what is outside it, as on what does not exist, is not audited (ADR 0045).
+// Drafts by the other roles and the engine are not audited.
+func (s *Service) auditMCPDraft(ctx context.Context, action string, target int64, found string, args ...any) error {
+	e, ok := apiAudit(ctx, action, target)
+	if !ok || e.Source != AuditMCP {
+		return nil
 	}
-	return nil
+	rows, err := s.db.Query(ctx, found, args...)
+	if err != nil || len(rows.Values) == 0 {
+		return err
+	}
+	return s.gateway().Record(ctx, e)
+}
+
+// draftFound finds draft ? in the scope.
+func (s *Service) draftFound(ctx context.Context) string {
+	return "SELECT 1 FROM drafts d WHERE d.id = ? AND " + s.accessScope(ctx).drafts("d")
+}
+
+// newDraftFound finds account ? in the scope, and the source message ? (0: none) too.
+func (s *Service) newDraftFound(ctx context.Context) string {
+	sc := s.accessScope(ctx)
+	return "SELECT 1 FROM accounts a WHERE a.id = ? AND " + sc.accounts("a.id") +
+		" AND (? = 0 OR EXISTS (SELECT 1 FROM messages m WHERE m.id = ? AND " + sc.messages("m") + "))"
 }
 
 type programKey struct{}
@@ -473,7 +496,7 @@ func (s *Service) draftDir(id int64) string {
 // counts toward the message's limit like any attachment's. The same image
 // added again is the attachment it already is.
 func (s *Service) AddAttachment(ctx context.Context, draftID int64, srcPath string, inline bool) (DraftAttachment, error) {
-	if err := s.auditMCPDraft(ctx, "AddAttachment", draftID); err != nil {
+	if err := s.auditMCPDraft(ctx, "AddAttachment", draftID, s.draftFound(ctx), draftID); err != nil {
 		return DraftAttachment{}, err
 	}
 	a, _, err := s.addAttachmentFile(ctx, draftID, -1, srcPath, inline)

@@ -284,6 +284,7 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	assert.Empty(t, e.Sent(b.ID))
 	assert.Empty(t, e.Sent(c.ID))
 	assert.Empty(t, must(t)(e.Svc.PendingMCPSends(ctx)), "no send of B's or C's draft asked for")
+	assert.Empty(t, auditRows(t, e.DataDir), "a call outside the scope, as one on nothing, is not audited")
 
 	var accs []core.Account
 	require.NoError(t, mcp.Call(ctx, "ListAccounts", &accs))
