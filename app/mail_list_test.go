@@ -420,6 +420,57 @@ func TestUnreadFilter(t *testing.T) {
 	h.see("old news")
 }
 
+// The unread filter keeps the mail open in its list once the reader marks it
+// read, through a refresh, until another mail opens or a filter is chosen.
+func TestUnreadFilterKeepsOpenMail(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	base := h.clock.Now()
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", "alice@example.com", "first", "x", at(base, 1)))
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", "alice@example.com", "second", "x", at(base, 2)))
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", "alice@example.com", "old news", "x", at(base, 3)))
+	h.syncNow(accs[0])
+	h.waitMail("three threads", func() bool { return len(h.items()) == 3 })
+	old, err := h.env.Svc.GetThread(context.Background(), h.items()[2].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.env.Svc.SetFlags(context.Background(), []int64{old.Messages[0].ID}, []string{`\Seen`}, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.waitMail("old news read", func() bool { return h.items()[2].Unread == 0 })
+	shown := func() []string {
+		var out []string
+		for _, it := range h.app.mail.shown() {
+			out = append(out, it.Subject)
+		}
+		return out
+	}
+	want := func(desc string, subjects ...string) {
+		t.Helper()
+		h.waitMail(desc, func() bool { return slices.Equal(shown(), subjects) })
+	}
+
+	h.click("未读")
+	want("the unread mail", "first", "second")
+	h.click("first")
+	h.waitMail("first read by the reader", func() bool { return h.items()[0].Unread == 0 })
+	want("first kept while open", "first", "second")
+
+	h.click("first") // the list has the focus again
+	h.tt.Key(0, ui.KeyDown)
+	h.waitMail("second read by the reader", func() bool { return h.items()[1].Unread == 0 })
+	want("first gone, second kept", "second")
+
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", "alice@example.com", "newest", "x", at(base, 0)))
+	h.syncNow(accs[0])
+	want("second kept through new mail", "newest", "second")
+
+	h.click("全部")
+	want("all the mail", "newest", "first", "second", "old news")
+	h.click("未读")
+	want("the filter applies to the open mail", "newest")
+}
+
 // An empty unread list is an answer, not a request to page the rest of the
 // mail in: it used to load a page per frame, which flipped the placeholder
 // rows and 没有未读邮件 against each other for as long as the mail lasted.
