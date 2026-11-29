@@ -94,6 +94,13 @@ func SidebarDropHighlight(c *ui.Context, item ui.Element) {
 	})
 }
 
+// SidebarSpringHighlight marks a collapsed SidebarItem that will spring open
+// if a drag lingers over it, without implying it takes a drop itself.
+func SidebarSpringHighlight(c *ui.Context, item ui.Element) {
+	t := theme.Of(c)
+	item.Background(tint(t, 1)).TextColor(t.Foreground)
+}
+
 // Tone is the fill of a Block or a Card.
 type Tone uint8
 

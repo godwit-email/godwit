@@ -527,3 +527,253 @@ func TestDragItemAccountDuringSearchIgnoresBackgroundView(t *testing.T) {
 		t.Fatalf("dragItemAccount outside search = %d, want 1", got)
 	}
 }
+
+// findSidebar locates a sidebar row by text, scrolling the sidebar if needed.
+func (h *harness) findSidebar(label string) ui.Rect {
+	h.t.Helper()
+	h.tt.Frame()
+	if r, ok := h.tt.Find(label); ok && r.H > 0 {
+		return r
+	}
+	for range 20 {
+		h.tt.Scroll(100, 400, 0, 60)
+		h.tt.Frame()
+		if r, ok := h.tt.Find(label); ok && r.H > 0 {
+			return r
+		}
+	}
+	for range 20 {
+		h.tt.Scroll(100, 400, 0, -60)
+		h.tt.Frame()
+		if r, ok := h.tt.Find(label); ok && r.H > 0 {
+			return r
+		}
+	}
+	h.t.Fatalf("sidebar target %q not found: %q", label, h.tt.Texts())
+	return ui.Rect{}
+}
+
+// startDragMail presses on the mail row containing fromText and drags far
+// enough to start a mailDrag without releasing.
+func (h *harness) startDragMail(fromText string) {
+	h.t.Helper()
+	h.tt.Frame()
+	from, ok := h.tt.Find(fromText)
+	if !ok {
+		h.t.Fatalf("mail row %q not found: %q", fromText, h.tt.Texts())
+	}
+	fx, fy := from.X+from.W/2, from.Y+from.H/2
+	h.tt.Move(fx, fy)
+	h.tt.Press(fx, fy)
+	h.tt.Move(fx-10, fy)
+	h.tt.Frame()
+}
+
+// TestMailDragSpringOpenFolderAndCloseOnLeave verifies that hovering a dragged
+// email over a collapsed parent folder springs it open, stays open while over
+// its children, springs closed when moving off it and its children, and closes
+// again after dropping onto a child folder.
+func TestMailDragSpringOpenFolderAndCloseOnLeave(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	acc := accs[0]
+	for _, name := range []string{"Projects/Q4/Contracts", "Projects/Expenses"} {
+		if err := h.env.IMAP(acc.ID).User.Create(name, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.put(acc, "INBOX", coretest.Msg("bob@example.com", acc.Email, "SpringMsg", "body"))
+	h.syncNow(acc)
+	h.waitMail("SpringMsg and Projects", func() bool {
+		return h.tt.HasText("SpringMsg") && h.tt.HasText("Projects") && h.tt.HasText("Expenses")
+	})
+
+	// Fold Projects so Expenses is hidden.
+	h.click("Projects")
+	h.until("Projects folded", func() bool { return !h.tt.HasText("Expenses") })
+
+	// Start dragging SpringMsg and hover over collapsed Projects.
+	h.startDragMail("SpringMsg")
+	proj := h.findSidebar("Projects")
+	h.tt.Move(proj.X+proj.W/2, proj.Y+proj.H/2)
+	h.tt.Frame()
+	h.advance(springOpenDelay)
+	h.until("Projects sprang open", func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("Expenses")
+	})
+
+	// Move onto child folder Expenses: Projects must stay open past springCloseDelay.
+	exp := h.findSidebar("Expenses")
+	h.tt.Move(exp.X+exp.W/2, exp.Y+exp.H/2)
+	h.tt.Frame()
+	h.advance(springCloseDelay * 2)
+	h.tt.Frame()
+	if !h.tt.HasText("Expenses") {
+		t.Fatal("Projects closed while hovering over its child Expenses")
+	}
+
+	// Move off Projects and its children onto All Inboxes: Projects springs closed.
+	allIn := h.findSidebar(i18n.T("mail.unified.inbox"))
+	h.tt.Move(allIn.X+allIn.W/2, allIn.Y+allIn.H/2)
+	h.tt.Frame()
+	h.advance(springCloseDelay)
+	h.until("Projects sprang closed after leaving", func() bool {
+		h.tt.Frame()
+		return !h.tt.HasText("Expenses")
+	})
+
+	// Hover Projects again, spring it open, then drop onto Expenses: moves and closes.
+	proj = h.findSidebar("Projects")
+	h.tt.Move(proj.X+proj.W/2, proj.Y+proj.H/2)
+	h.tt.Frame()
+	h.advance(springOpenDelay)
+	h.until("Projects sprang open again", func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("Expenses")
+	})
+	exp = h.findSidebar("Expenses")
+	tx, ty := exp.X+exp.W/2, exp.Y+exp.H/2
+	h.tt.Move(tx, ty)
+	h.tt.Frame()
+	h.tt.Release(tx, ty)
+	h.tt.Frame()
+
+	inbox := h.folderOf(acc, "inbox")
+	expenses := h.folderNamed(acc, "Projects/Expenses")
+	h.waitMail("SpringMsg moved to Expenses", func() bool {
+		return h.countIn(expenses) == 1 && h.countIn(inbox) == 0
+	})
+	h.until("Projects sprang closed after drop", func() bool {
+		h.tt.Frame()
+		return !h.tt.HasText("Expenses")
+	})
+}
+
+// TestMailDragSpringOpenAccountAndCloseWithoutSaving verifies that a collapsed
+// account row springs open only for its own mail, closes when leaving or after
+// dropping, and does not overwrite Settings.SidebarAccountsOpen.
+func TestMailDragSpringOpenAccountAndCloseWithoutSaving(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com", "bob@example.com")
+	alice, bob := accs[0], accs[1]
+	if err := h.env.IMAP(bob.ID).User.Create("BobWork", nil); err != nil {
+		t.Fatal(err)
+	}
+	base := h.clock.Now()
+	h.put(alice, "INBOX", coretest.Msg("carol@example.com", alice.Email, "AliceMail", "a", at(base, 0)))
+	h.put(bob, "INBOX", coretest.Msg("carol@example.com", bob.Email, "BobMail", "b", at(base, 1)))
+	h.syncNow(alice)
+	h.syncNow(bob)
+	h.waitMail("both mails loaded", func() bool {
+		return h.tt.HasText("AliceMail") && h.tt.HasText("BobMail")
+	})
+	if *h.app.mail.accountOpen(bob.ID) {
+		t.Fatal("expected second account Bob to start collapsed")
+	}
+
+	bobRowLabel := bob.Email + " · " + i18n.T("mail.other_folders")
+
+	// Dragging Alice's mail over Bob's collapsed row must NOT spring Bob open.
+	h.startDragMail("AliceMail")
+	bobRow := h.findSidebar(bobRowLabel)
+	h.tt.Move(bobRow.X+bobRow.W/2, bobRow.Y+bobRow.H/2)
+	h.tt.Frame()
+	h.advance(springOpenDelay * 2)
+	h.tt.Frame()
+	if *h.app.mail.accountOpen(bob.ID) {
+		t.Fatal("Bob's account sprang open for Alice's mail")
+	}
+	h.tt.Release(bobRow.X+bobRow.W/2, bobRow.Y+bobRow.H/2)
+	h.tt.Frame()
+
+	// Dragging Bob's mail over Bob's collapsed row springs Bob open.
+	h.startDragMail("BobMail")
+	bobRow = h.findSidebar(bobRowLabel)
+	h.tt.Move(bobRow.X+bobRow.W/2, bobRow.Y+bobRow.H/2)
+	h.tt.Frame()
+	h.advance(springOpenDelay)
+	h.until("Bob sprang open", func() bool {
+		h.tt.Frame()
+		return *h.app.mail.accountOpen(bob.ID)
+	})
+
+	// Moving off Bob's account springs it closed again.
+	allIn := h.findSidebar(i18n.T("mail.unified.inbox"))
+	h.tt.Move(allIn.X+allIn.W/2, allIn.Y+allIn.H/2)
+	h.tt.Frame()
+	h.advance(springCloseDelay)
+	h.until("Bob sprang closed", func() bool {
+		h.tt.Frame()
+		return !*h.app.mail.accountOpen(bob.ID)
+	})
+
+	// Spring Bob open again, wait for animation so BobWork has non-zero bounds, and drop onto BobWork.
+	bobRow = h.findSidebar(bobRowLabel)
+	h.tt.Move(bobRow.X+bobRow.W/2, bobRow.Y+bobRow.H/2)
+	h.tt.Frame()
+	h.advance(springOpenDelay)
+	h.until("BobWork visible after spring open", func() bool {
+		h.tt.Scroll(100, 400, 0, 60)
+		h.tt.Frame()
+		r, ok := h.tt.Find("BobWork")
+		return ok && r.H > 0
+	})
+	bw := h.findSidebar("BobWork")
+	tx, ty := bw.X+bw.W/2, bw.Y+bw.H/2
+	h.tt.Move(tx, ty)
+	h.tt.Frame()
+	h.tt.Release(tx, ty)
+	h.tt.Frame()
+
+	bobInbox := h.folderOf(bob, "inbox")
+	bobWork := h.folderNamed(bob, "BobWork")
+	h.waitMail("BobMail moved to BobWork", func() bool {
+		return h.countIn(bobWork) == 1 && h.countIn(bobInbox) == 0
+	})
+	if *h.app.mail.accountOpen(bob.ID) {
+		t.Fatal("Bob's account stayed open after drop")
+	}
+	st, err := h.env.Svc.GetSettings(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.SidebarAccountsOpen[bob.ID] {
+		t.Fatal("spring-opening persisted SidebarAccountsOpen for Bob")
+	}
+}
+
+// TestMailDragSpringOpenOtherFoldersSection verifies that a collapsed Other
+// folders section springs open on drag-over and closes when the drag leaves.
+func TestMailDragSpringOpenOtherFoldersSection(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	acc := accs[0]
+	h.put(acc, "INBOX", coretest.Msg("bob@example.com", acc.Email, "FoldedSecMsg", "body"))
+	h.syncNow(acc)
+	h.waitMail("FoldedSecMsg loaded", func() bool { return h.tt.HasText("FoldedSecMsg") })
+
+	// Collapse the Other folders section.
+	other := i18n.T("mail.other_folders")
+	h.click(other)
+	h.until("Other folders collapsed", func() bool { return !h.app.mail.accountsOpen })
+
+	h.startDragMail("FoldedSecMsg")
+	head := h.findSidebar(other)
+	h.tt.Move(head.X+head.W/2, head.Y+head.H/2)
+	h.tt.Frame()
+	h.advance(springOpenDelay)
+	h.until("Other folders sprang open", func() bool {
+		h.tt.Frame()
+		return h.app.mail.accountsOpen
+	})
+
+	// Move off Other folders onto All Inboxes: section springs closed again.
+	allIn := h.findSidebar(i18n.T("mail.unified.inbox"))
+	h.tt.Move(allIn.X+allIn.W/2, allIn.Y+allIn.H/2)
+	h.tt.Frame()
+	h.advance(springCloseDelay)
+	h.until("Other folders sprang closed", func() bool {
+		h.tt.Frame()
+		return !h.app.mail.accountsOpen
+	})
+	h.tt.Release(allIn.X+allIn.W/2, allIn.Y+allIn.H/2)
+	h.tt.Frame()
+}

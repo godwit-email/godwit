@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/backend"
@@ -116,6 +117,7 @@ func sidebarFolders(acc int64, fs []core.Folder) []sideFolder {
 func (p *mailPage) Sidebar(c *ui.Context) {
 	a := p.a
 	th := c.Theme()
+	p.spring.beginFrame()
 	a.sidebarHead(c)
 	sidebarScroll(c, func() {
 		compose := kit.SidebarItem(c, kit.SidebarItemOpts{OnClick: p.compose}).Gap(th.Space(2.5))
@@ -163,6 +165,7 @@ func (p *mailPage) Sidebar(c *ui.Context) {
 			p.sectionHead(c, head, order, section, items)
 		}
 	})
+	p.spring.endFrame(p)
 }
 
 // sidebarSection is a section of core.SidebarSections, as its header drags it.
@@ -241,13 +244,26 @@ func (p *mailPage) sectionShown(s string) bool {
 // account or local archive (accountsMenu). It returns the header.
 func (p *mailPage) accountsNav(c *ui.Context) ui.Element {
 	a := p.a
-	head := kit.SidebarItem(c, kit.SidebarItemOpts{Muted: true, Open: &p.accountsOpen,
-		Title: func() { ui.Text(c, i18n.T("mail.other_folders")).SingleLine().Shrink(1) },
-		Group: func() {
-			for _, acc := range a.accounts {
-				p.account(c, acc)
-			}
-		}})
+	var head ui.Element
+	wrap := ui.Column(c).FillWidth().Gap(c.Theme().Space(0.5))
+	if d, ok := ui.DragOver[mailDrag](wrap); ok && p.canSpringOpenAccounts(d) {
+		p.spring.markActive(springAccountsSectionKey)
+		if !p.accountsOpen {
+			p.spring.hoverClosed(springAccountsSectionKey, &p.accountsOpen, 0)
+		}
+	}
+	wrap.Children(func() {
+		head = kit.SidebarItem(c, kit.SidebarItemOpts{Muted: true, Open: &p.accountsOpen,
+			Title: func() { ui.Text(c, i18n.T("mail.other_folders")).SingleLine().Shrink(1) },
+			Group: func() {
+				for _, acc := range a.accounts {
+					p.account(c, acc)
+				}
+			}})
+		if p.spring.frameHoverKey == springAccountsSectionKey {
+			kit.SidebarSpringHighlight(c, head)
+		}
+	})
 	return head
 }
 
@@ -271,7 +287,7 @@ func (p *mailPage) inboxAccountRow(c *ui.Context, acc core.Account, f core.Folde
 		Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: 4,
 		OnClick: func() { p.a.navigate(Route{Page: PageMail, View: v}) },
 	}).Label(name + " · " + i18n.T("mail.folder.inbox"))
-	p.folderDrop(c, item, f)
+	p.folderDrop(c, item, sideFolder{Folder: f}, nil)
 	item.Children(func() {
 		p.a.accountMark(c, acc)
 		ui.Text(c, name).SingleLine().Grow(1).Shrink(1).Role(ui.RoleNone)
@@ -341,32 +357,57 @@ func (p *mailPage) account(c *ui.Context, acc core.Account) {
 	name := accountName(acc)
 	_, hasInbox := p.inboxFolder(acc.ID)
 	hideInbox := !isArchive(acc) && hasInbox
-	row := kit.SidebarItem(c, kit.SidebarItemOpts{Open: p.accountOpen(acc.ID),
-		Title: func() {
-			p.a.accountMark(c, acc) // as in the settings sidebar
-			ui.Text(c, name).SingleLine().Shrink(1).TextColor(t.Foreground)
-		},
-		Group: func() {
-			hide := "" // the subtree of a folded folder
-			for _, f := range sidebarFolders(acc.ID, p.folders[acc.ID]) {
-				if hideInbox && f.Role == "inbox" {
-					continue
+	open := p.accountOpen(acc.ID)
+	accKey := springAccountKey(acc.ID)
+	wrap := ui.Column(c).FillWidth().Gap(c.Theme().Space(0.5))
+	if d, ok := ui.DragOver[mailDrag](wrap); ok {
+		if p.canSpringOpenAccounts(d) {
+			p.spring.markActive(springAccountsSectionKey)
+		}
+		if p.canDragIntoAccount(d, acc.ID) {
+			p.spring.markActive(accKey)
+		}
+	}
+	wrap.Children(func() {
+		row := kit.SidebarItem(c, kit.SidebarItemOpts{Open: open,
+			Title: func() {
+				p.a.accountMark(c, acc) // as in the settings sidebar
+				ui.Text(c, name).SingleLine().Shrink(1).TextColor(t.Foreground)
+			},
+			Group: func() {
+				hide := "" // the subtree of a folded folder
+				for _, f := range sidebarFolders(acc.ID, p.folders[acc.ID]) {
+					if hideInbox && f.Role == "inbox" {
+						continue
+					}
+					if f.Role == "drafts" {
+						p.accountLabelsNav(c, acc.ID)
+					}
+					if hide != "" && strings.HasPrefix(f.key, hide) {
+						continue
+					}
+					hide = ""
+					fOpen := boolAt(p.folderOpen, folderKey{acc.ID, f.key}, true)
+					if f.kids && !*fOpen {
+						hide = f.key + "\x00"
+					}
+					p.folderRow(c, f, fOpen)
 				}
-				if f.Role == "drafts" {
-					p.accountLabelsNav(c, acc.ID)
-				}
-				if hide != "" && strings.HasPrefix(f.key, hide) {
-					continue
-				}
-				hide = ""
-				open := boolAt(p.folderOpen, folderKey{acc.ID, f.key}, true)
-				if f.kids && !*open {
-					hide = f.key + "\x00"
-				}
-				p.folderRow(c, f, open)
+			}}).Label(name + " · " + i18n.T("mail.other_folders"))
+		if d, ok := ui.DragOver[mailDrag](row); ok {
+			if p.canSpringOpenAccounts(d) {
+				p.spring.markActive(springAccountsSectionKey)
 			}
-		}}).Label(name + " · " + i18n.T("mail.other_folders"))
-	row.ContextMenu(func(m *ui.Menu) { p.accountItems(m, acc, 0) })
+			if p.canDragIntoAccount(d, acc.ID) {
+				p.spring.markActive(accKey)
+				if !*open {
+					kit.SidebarSpringHighlight(c, row)
+					p.spring.hoverClosed(accKey, open, acc.ID)
+				}
+			}
+		}
+		row.ContextMenu(func(m *ui.Menu) { p.accountItems(m, acc, 0) })
+	})
 	p.saveAccountOpen(acc.ID)
 }
 
@@ -410,7 +451,7 @@ func (p *mailPage) folderRow(c *ui.Context, f sideFolder, open *bool) {
 		click = toggle
 	}
 	item := kit.SidebarItem(c, kit.SidebarItemOpts{Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: 4 * float32(f.depth), OnClick: click})
-	dropOver := p.folderDrop(c, item, f.Folder)
+	dropOver := p.folderDrop(c, item, f, open)
 	item.Children(func() {
 		kit.SidebarIcon(c, item, cmp.Or(folderIcons[f.Role], "folder"), on || dropOver)
 		ui.Text(c, f.name).SingleLine().Grow(1).Shrink(1)
@@ -670,6 +711,7 @@ func (p *mailPage) dropLeavesView(d mailDrag, target core.Folder) bool {
 
 // dropOnFolder moves dragged rows d into folder f.
 func (p *mailPage) dropOnFolder(d mailDrag, f core.Folder) {
+	p.spring.closeAll(p)
 	leaves := p.dropLeavesView(d, f)
 	if f.Role == "archive" {
 		archiveIntent := d.saved || (!d.searched && d.fromView.Unified == "inbox")
@@ -698,6 +740,7 @@ func (p *mailPage) dropOnFolder(d mailDrag, f core.Folder) {
 
 // dropOnAllInboxes moves dragged rows d to each message's own account Inbox.
 func (p *mailPage) dropOnAllInboxes(d mailDrag) {
+	p.spring.closeAll(p)
 	leaves := p.dropLeavesView(d, core.Folder{Role: "inbox"})
 	p.batchView(d.fromView, "inbox", d.rows, d.searched || d.saved, d.saved, 0, leaves)
 	if leaves && d.fromView == p.view && d.searched == p.searched {
@@ -705,19 +748,35 @@ func (p *mailPage) dropOnAllInboxes(d mailDrag) {
 	}
 }
 
-// folderDrop makes a sidebar folder row accept dragged mail, highlighting it
-// while a valid drag hovers and moving the mail on drop.
-func (p *mailPage) folderDrop(c *ui.Context, item ui.Element, f core.Folder) bool {
-	if !folderDroppable(f) {
-		return false
-	}
+// folderDrop makes a sidebar folder row accept dragged mail (when droppable),
+// keep its spring-opened ancestors open while hovering, and spring itself open
+// if it is a collapsed parent folder.
+func (p *mailPage) folderDrop(c *ui.Context, item ui.Element, f sideFolder, open *bool) bool {
+	droppable := folderDroppable(f.Folder)
 	over := false
-	if d, ok := ui.DragOver[mailDrag](item); ok && p.canDropOnFolder(d, f) {
-		kit.SidebarDropHighlight(c, item)
-		over = true
+	if d, ok := ui.DragOver[mailDrag](item); ok {
+		if open != nil {
+			if p.canSpringOpenAccounts(d) {
+				p.spring.markActive(springAccountsSectionKey)
+			}
+			if p.canDragIntoAccount(d, f.AccountID) {
+				p.markFolderSpringActive(f)
+				if f.kids && !*open {
+					p.spring.hoverClosed(springFolderKey(f.AccountID, f.key), open, 0)
+				}
+			}
+		}
+		if droppable && p.canDropOnFolder(d, f.Folder) {
+			kit.SidebarDropHighlight(c, item)
+			over = true
+		} else if open != nil && f.kids && !*open && p.canDragIntoAccount(d, f.AccountID) {
+			kit.SidebarSpringHighlight(c, item)
+		}
 	}
-	if d, ok := ui.Drop[mailDrag](item); ok && p.canDropOnFolder(d, f) {
-		p.dropOnFolder(d, f)
+	if droppable {
+		if d, ok := ui.Drop[mailDrag](item); ok && p.canDropOnFolder(d, f.Folder) {
+			p.dropOnFolder(d, f.Folder)
+		}
 	}
 	return over
 }
@@ -733,6 +792,182 @@ func (p *mailPage) allInboxesDrop(c *ui.Context, item ui.Element) bool {
 		p.dropOnAllInboxes(d)
 	}
 	return over
+}
+
+const (
+	springOpenDelay          = 500 * time.Millisecond
+	springCloseDelay         = 250 * time.Millisecond
+	springAccountsSectionKey = "section:accounts"
+)
+
+func springAccountKey(accID int64) string {
+	return "acc:" + strconv.FormatInt(accID, 10)
+}
+
+func springFolderKey(accID int64, path string) string {
+	return "folder:" + strconv.FormatInt(accID, 10) + ":" + path
+}
+
+type springEntry struct {
+	ptr   *bool
+	accID int64 // non-zero for an account row (keeps accOpenSeen in sync)
+}
+
+// sidebarSpring tracks sidebar groups and parent folders temporarily opened
+// while a mail drag hovers over them, closing them again when the drag moves
+// off them and their children or ends.
+type sidebarSpring struct {
+	opened     map[string]springEntry
+	closeStops map[string]func()
+
+	pendingKey string
+	openStop   func()
+
+	frameActive   map[string]bool
+	frameHoverKey string
+	frameHover    springEntry
+}
+
+func (s *sidebarSpring) beginFrame() {
+	clear(s.frameActive)
+	s.frameHoverKey = ""
+	s.frameHover = springEntry{}
+}
+
+func (s *sidebarSpring) markActive(keys ...string) {
+	if s.frameActive == nil {
+		s.frameActive = map[string]bool{}
+	}
+	for _, k := range keys {
+		s.frameActive[k] = true
+	}
+}
+
+func (s *sidebarSpring) hoverClosed(key string, ptr *bool, accID int64) {
+	s.frameHoverKey = key
+	s.frameHover = springEntry{ptr: ptr, accID: accID}
+}
+
+func (s *sidebarSpring) endFrame(p *mailPage) {
+	if s.frameHoverKey == "" {
+		if s.openStop != nil {
+			s.openStop()
+			s.openStop = nil
+		}
+		s.pendingKey = ""
+	} else if s.frameHoverKey != s.pendingKey {
+		if s.openStop != nil {
+			s.openStop()
+		}
+		key, entry := s.frameHoverKey, s.frameHover
+		s.pendingKey = key
+		s.openStop = p.a.after(springOpenDelay, func() {
+			if s.pendingKey != key {
+				return
+			}
+			s.pendingKey, s.openStop = "", nil
+			if *entry.ptr {
+				return
+			}
+			*entry.ptr = true
+			if entry.accID != 0 {
+				p.accOpenSeen[entry.accID] = true
+			}
+			if s.opened == nil {
+				s.opened = map[string]springEntry{}
+			}
+			s.opened[key] = entry
+		})
+	}
+	for key, entry := range s.opened {
+		if s.frameActive[key] {
+			if stop := s.closeStops[key]; stop != nil {
+				stop()
+				delete(s.closeStops, key)
+			}
+			continue
+		}
+		if s.closeStops[key] != nil {
+			continue
+		}
+		if s.closeStops == nil {
+			s.closeStops = map[string]func(){}
+		}
+		k, e := key, entry
+		s.closeStops[k] = p.a.after(springCloseDelay, func() {
+			delete(s.closeStops, k)
+			if _, ok := s.opened[k]; !ok {
+				return
+			}
+			delete(s.opened, k)
+			*e.ptr = false
+			if e.accID != 0 {
+				p.accOpenSeen[e.accID] = false
+			}
+		})
+	}
+}
+
+func (s *sidebarSpring) closeAll(p *mailPage) {
+	if s.openStop != nil {
+		s.openStop()
+		s.openStop = nil
+	}
+	s.pendingKey = ""
+	for k, stop := range s.closeStops {
+		stop()
+		delete(s.closeStops, k)
+	}
+	for k, e := range s.opened {
+		*e.ptr = false
+		if e.accID != 0 {
+			p.accOpenSeen[e.accID] = false
+		}
+		delete(s.opened, k)
+	}
+}
+
+// canDragIntoAccount reports whether d's items can move within account accID.
+func (p *mailPage) canDragIntoAccount(d mailDrag, accID int64) bool {
+	if len(d.rows) == 0 || p.a.unsupported(accID, backend.FeatureMove) != "" {
+		return false
+	}
+	for _, it := range d.rows {
+		if acc := p.dragItemAccount(d, it); acc != 0 && acc != accID {
+			return false
+		}
+	}
+	return true
+}
+
+// canSpringOpenAccounts reports whether Other folders holds any account d can move into.
+func (p *mailPage) canSpringOpenAccounts(d mailDrag) bool {
+	if len(d.rows) == 0 {
+		return false
+	}
+	for _, acc := range p.a.accounts {
+		if p.canDragIntoAccount(d, acc.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// markFolderSpringActive marks f's enclosing sidebar section, account, and
+// parent folders as active so none of them spring closed while dragging over f.
+func (p *mailPage) markFolderSpringActive(f sideFolder) {
+	p.spring.markActive(springAccountsSectionKey, springAccountKey(f.AccountID))
+	if f.key == "" {
+		return
+	}
+	for i := 0; i < len(f.key); i++ {
+		if f.key[i] == 0 {
+			p.spring.markActive(springFolderKey(f.AccountID, f.key[:i]))
+		}
+	}
+	if f.kids {
+		p.spring.markActive(springFolderKey(f.AccountID, f.key))
+	}
 }
 
 // boolAt is m[k], first set to def: a pointer that outlives the frame, as kit.Collapsible needs.
