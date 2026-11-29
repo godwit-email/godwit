@@ -13,8 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The scope is stored as given, Settings.MCPScoped follows it, and SetSettings
-// with a stale snapshot cannot lift it.
+// The scope is stored as given, and SetSettings cannot lift it.
 func TestMCPScopeStored(t *testing.T) {
 	e := newSyncEnv(t)
 	e.sync(t)
@@ -27,7 +26,6 @@ func TestMCPScopeStored(t *testing.T) {
 
 	stale, err := e.s.GetSettings(bg)
 	require.NoError(t, err)
-	assert.False(t, stale.MCPScoped)
 
 	l, err := e.s.CreateLabel(bg, LabelInput{Name: "Project", Color: "gray", Icon: "folder-3"})
 	require.NoError(t, err)
@@ -41,14 +39,11 @@ func TestMCPScopeStored(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
 
-	st, err := e.s.GetSettings(bg)
-	require.NoError(t, err)
-	assert.True(t, st.MCPScoped)
 	_, err = e.s.SetSettings(bg, stale)
 	require.NoError(t, err)
-	st, err = e.s.GetSettings(bg)
+	got, err = e.s.MCPScope(bg)
 	require.NoError(t, err)
-	assert.True(t, st.MCPScoped, "only SetMCPScope changes it")
+	assert.Equal(t, want, got, "only SetMCPScope changes it")
 
 	require.NoError(t, e.s.SetMCPScope(bg, MCPScope{}))
 	got, err = e.s.MCPScope(bg)

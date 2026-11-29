@@ -83,9 +83,6 @@ type Settings struct {
 	// MCPSend is what godwit mcp's send_draft does (通过 MCP 发送):
 	// MCPSendOff, MCPSendConfirm (the default; "" too) or MCPSendDirect.
 	MCPSend string
-	// MCPScoped says the mcp role reads only its access scope (ADR 0045),
-	// MCPScope. Read, never saved: SetMCPScope changes it, on this device only.
-	MCPScoped bool
 	// SignatureDelimiter puts the RFC 3676 "-- " line before a new draft's
 	// signature, which clients such as Mutt and Thunderbird recognize and
 	// fold; off by default.
@@ -403,8 +400,7 @@ func (s *Service) loadSettings(ctx context.Context) (Settings, error) {
 	if ref != "" {
 		st.DefaultModel, st.DefaultModelBy = ref, by
 	}
-	st.MCPScoped, err = s.mcpScoped(ctx)
-	return st, err
+	return st, nil
 }
 
 // storedSettings is the settings as saved, the user's own default model in them.
@@ -483,7 +479,7 @@ func (s *Service) SetSettings(ctx context.Context, st Settings) (Settings, error
 	if gw != "" || st.DefaultModelBy != "" {
 		st.DefaultModel = stored.DefaultModel
 	}
-	st.DefaultModelBy, st.MCPScoped = "", false
+	st.DefaultModelBy = ""
 	if err := st.validate(stored.MaskRules); err != nil { // an old rule under a built-in kind must not stop saving the rest
 		return Settings{}, err
 	}
@@ -554,8 +550,7 @@ func (s *Service) SetSettings(ctx context.Context, st Settings) (Settings, error
 	if gw != "" {
 		st.DefaultModel, st.DefaultModelBy = gw, gwBy
 	}
-	st.MCPScoped, err = s.mcpScoped(ctx)
-	return st, err
+	return st, nil
 }
 
 func mcpSendRank(level string) int {
