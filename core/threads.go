@@ -65,7 +65,8 @@ func (s *Service) ListThreads(ctx context.Context, v View, cursor string, limit 
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	where := "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND " + cond + " AND " + s.accessScope(ctx).messages("m") + ")"
+	sc := s.accessScope(ctx)
+	where := "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND " + cond + " AND " + sc.messages("m") + ") AND " + sc.folder(v.FolderID)
 	if cursor != "" {
 		d, id, err := decodeCursor(cursor)
 		if err != nil {
@@ -75,6 +76,7 @@ func (s *Service) ListThreads(ctx context.Context, v View, cursor string, limit 
 		args = append(args, d, d, id)
 	}
 	limit = clampLimit(limit)
+	// shortcut: subject and last date are the conversation's (its first and newest message), in the mcp scope or not; derive them from the mail in the scope if a reply's subject must not show its thread's.
 	rows, err := s.db.Query(ctx, "SELECT t.id, t.subject, t.last_date FROM threads t WHERE "+where+
 		" ORDER BY t.last_date DESC, t.id DESC LIMIT ?", append(args, limit+1)...)
 	if err != nil {
@@ -89,7 +91,7 @@ func (s *Service) ListThreads(ctx context.Context, v View, cursor string, limit 
 		}
 		page.Items = append(page.Items, ThreadSummary{ID: store.Int(r[0]), Subject: store.Str(r[1]), LastDate: time.Unix(store.Int(r[2]), 0)})
 	}
-	if err := s.fillThreads(ctx, page.Items, ""); err != nil {
+	if err := s.fillThreads(ctx, page.Items, sc.messages("m")); err != nil { // counts, snippet and people of the mail in the scope
 		return ThreadPage{}, err
 	}
 	return page, nil

@@ -346,6 +346,15 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 		if local, err := s.localArchive(ctx, d.AccountID); local || err != nil {
 			return Draft{}, cmp.Or(err, ErrLocalArchive)
 		}
+		if d.SourceMessageID != 0 { // outside the mcp scope as missing (ADR 0045): a reply would carry its headers
+			rows, err := s.db.Query(ctx, "SELECT 1 FROM messages m WHERE m.id = ? AND "+s.accessScope(ctx).messages("m"), d.SourceMessageID)
+			if err != nil {
+				return Draft{}, err
+			}
+			if len(rows.Values) == 0 {
+				return Draft{}, fmt.Errorf("message %d not found", d.SourceMessageID)
+			}
+		}
 		r, err := s.db.Execute(ctx, `INSERT INTO drafts(account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs,
 			reply_to, subject, body_html, updated_at, from_program) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			d.AccountID, d.Mode, nullID(d.SourceMessageID), encodeList(d.To), encodeList(d.Cc), encodeList(d.Bcc),
