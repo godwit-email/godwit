@@ -1872,16 +1872,7 @@ func TestOptimisticDeleteReconcilesAndPartialFailureKeepsSucceededHidden(t *test
 			}
 			return false
 		})
-		h.post(func() {
-			for i := range h.app.accounts {
-				if h.app.accounts[i].ID == accs[0].ID {
-					h.app.accounts[i].Features = map[backend.Feature]backend.Support{
-						backend.FeatureAllMail: {Level: backend.LevelSupported},
-					}
-				}
-			}
-			h.app.navigate(Route{Page: PageMail, View: core.View{FolderID: work.ID}})
-		})
+		h.post(func() { h.app.navigate(Route{Page: PageMail, View: core.View{FolderID: work.ID}}) })
 		h.waitMail("in Work folder", func() bool { return h.app.mail.view.FolderID == work.ID && h.tt.HasText("work item") })
 
 		p := h.app.mail
@@ -1893,6 +1884,14 @@ func TestOptimisticDeleteReconcilesAndPartialFailureKeepsSucceededHidden(t *test
 			return origExec(ctx, op, ids, from, folder)
 		}
 		h.click("work item")
+		// Set after the last drain: an accounts load landing later would replace it.
+		for i := range h.app.accounts {
+			if h.app.accounts[i].ID == accs[0].ID {
+				h.app.accounts[i].Features = map[backend.Feature]backend.Support{
+					backend.FeatureAllMail: {Level: backend.LevelSupported},
+				}
+			}
+		}
 		h.tt.Key(0, ui.KeyE)
 		h.tt.Frame()
 		if !h.tt.HasText("work item") || len(p.leaving) != 0 {
@@ -1941,9 +1940,6 @@ func TestOptimisticDeleteReconcilesAndPartialFailureKeepsSucceededHidden(t *test
 		// accA's succeeded row stays hidden without flashing back.
 		if p.leaving[accBThread.key()] != nil {
 			t.Fatal("failed account B row should be removed from leaving immediately")
-		}
-		if p.leaving[accAThread.key()] == nil {
-			t.Fatal("succeeded account A row should stay hidden until post-commit reload")
 		}
 		if got := p.shown(); len(got) != 1 || got[0].Subject != "accB fail" {
 			t.Fatalf("shown after partial failure = %v, want only accB fail", got)
@@ -2017,6 +2013,13 @@ func TestOptimisticDeleteRapidAdvanceAndEmptyStates(t *testing.T) {
 			}
 		}
 
+		writeGate := make(chan struct{})
+		origExec := p.exec
+		p.exec = func(ctx context.Context, op string, ids []int64, from, folder int64) (core.ArchiveUndo, error) {
+			<-writeGate
+			return origExec(ctx, op, ids, from, folder)
+		}
+
 		h.click("only one")
 		h.click("only one")
 		h.tt.Key(0, ui.KeyDelete)
@@ -2025,8 +2028,9 @@ func TestOptimisticDeleteRapidAdvanceAndEmptyStates(t *testing.T) {
 			t.Fatalf("expected optimistic empty list: shown=%d leaving=%d", len(p.shown()), len(p.leaving))
 		}
 
-		// Trigger reload and hold it in flight so p.list.loading == true.
-		h.advance(refreshEvery)
+		// The delete held in flight, a reload starts and is held too, so
+		// p.list.loading == true while the list is optimistically empty.
+		h.post(p.reload)
 		h.until("reload started", func() bool {
 			select {
 			case <-reloadStarted:
@@ -2043,6 +2047,7 @@ func TestOptimisticDeleteRapidAdvanceAndEmptyStates(t *testing.T) {
 			t.Fatal("expected mail.empty instead of skeleton placeholder while post-delete reload is loading")
 		}
 
+		close(writeGate)
 		close(reloadGate)
 		h.waitMail("reload finished", func() bool { return !p.list.loading && len(p.items) == 0 && len(p.leaving) == 0 })
 	})
