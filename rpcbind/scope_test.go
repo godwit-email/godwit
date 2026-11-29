@@ -65,6 +65,31 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 			db.Close()
 		}
 	}
+	// C is given as its INBOX and a label: its other folders, the mail with
+	// another label and the drafts that are not of its chosen mail carry the marker.
+	c := e.AddAccount(t, "cora@example.com")
+	e.Deliver(t, c.ID, "INBOX", coretest.Msg("dave@example.com", "cora@example.com", "Cora plan", "Shown.", coretest.MessageID("cora-plan@x")))
+	e.Deliver(t, c.ID, "Archive", coretest.Msg("Zq7 Reply <zq7r@leak.example>", "cora@example.com", "Re: Cora plan", "Zq7 reply body.", coretest.InReplyTo("cora-plan@x")))
+	e.Deliver(t, c.ID, "Archive", coretest.Msg("Zq7 Archived <zq7a@leak.example>", "cora@example.com", "Zq7 archived", "Zq7 archived body, please reply by Friday."))
+	var cInbox, cArchive int64
+	for _, f := range must(t)(e.Svc.ListFolders(ctx, c.ID)).([]core.Folder) {
+		switch f.Name {
+		case "INBOX":
+			cInbox = f.ID
+		case "Archive":
+			cArchive = f.ID
+		}
+	}
+	archived := must(t)(e.Svc.ListMessages(ctx, core.View{FolderID: cArchive}, "", 0)).(core.MessagePage).Items
+	require.Len(t, archived, 2)
+	cReply, cArchived := archived[1], archived[0] // newest first
+	chosen := must(t)(e.Svc.CreateLabel(ctx, core.LabelInput{Name: "Chosen", Color: "gray", Icon: "folder-3"})).(core.Label)
+	other := must(t)(e.Svc.CreateLabel(ctx, core.LabelInput{Name: "Other", Color: "gray", Icon: "folder-3"})).(core.Label)
+	require.NoError(t, e.Svc.SetLabel(ctx, []int64{cArchived.ID}, other.ID, true))
+	cDraft := must(t)(e.Svc.NewDraft(ctx, c.ID, "new", 0)).(core.Draft) // the user's own
+	cDraft.To, cDraft.Subject = []string{"zq7@leak.example"}, "Zq7 draft"
+	cDraft = must(t)(e.Svc.SaveDraft(ctx, cDraft)).(core.Draft)
+	cReplyDraft := must(t)(e.Svc.NewDraft(ctx, c.ID, "reply", cArchived.ID)).(core.Draft)
 	viewID := must(t)(e.Svc.SaveView(ctx, core.SavedView{Name: "All", Icon: "team", Doc: core.SavedViewDoc{Match: core.MatchAll}})).(int64)
 	img := filepath.Join(t.TempDir(), "dot.png")
 	require.NoError(t, os.WriteFile(img, pngDot(), 0o600))
@@ -80,36 +105,55 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 		}
 		return gone
 	}
-	rev := func() int64 { return must(t)(e.Svc.GetDraft(ctx, bDraft.ID)).(core.Draft).Revision }
+	revOf := func(id int64) int64 { return must(t)(e.Svc.GetDraft(ctx, id)).(core.Draft).Revision }
+	rev := func() int64 { return revOf(bDraft.ID) }
 	tomorrow := time.Now().AddDate(0, 0, 1).Format(time.DateOnly)
 	// Each call is made with B's IDs (true) and with gone in their place.
 	cases := map[string][]func(withB bool) []any{
 		"ListAccounts": {func(bool) []any { return nil }},
-		"ListFolders":  {func(w bool) []any { return []any{pick(w, b.ID)} }},
+		"ListFolders":  {func(w bool) []any { return []any{pick(w, b.ID)} }, func(bool) []any { return []any{c.ID} }},
 		"ListThreads": {
 			func(w bool) []any { return []any{core.View{FolderID: pick(w, bMsg.FolderID)}, "", 50} },
 			func(w bool) []any {
 				return []any{core.View{Unified: "starred:" + strconv.FormatInt(pick(w, b.ID), 10)}, "", 50}
 			},
 			func(bool) []any { return []any{core.View{Unified: "inbox"}, "", 50} },
+			func(w bool) []any { return []any{core.View{FolderID: pick(w, cArchive)}, "", 50} },
+			func(w bool) []any { return []any{core.View{LabelID: pick(w, other.ID)}, "", 50} },
 		},
 		"ListMessages": {
 			func(w bool) []any { return []any{core.View{FolderID: pick(w, bMsg.FolderID)}, "", 50} },
 			func(bool) []any { return []any{core.View{Unified: "inbox"}, "", 50} },
+			func(w bool) []any { return []any{core.View{FolderID: pick(w, cArchive)}, "", 50} },
 		},
-		"GetThread":      {func(w bool) []any { return []any{pick(w, bMsg.ThreadID)} }, func(bool) []any { return []any{aMsg.ThreadID} }},
-		"GetMessageText": {func(w bool) []any { return []any{pick(w, bMsg.ID)} }},
+		"GetThread": {
+			func(w bool) []any { return []any{pick(w, bMsg.ThreadID)} },
+			func(bool) []any { return []any{aMsg.ThreadID} },
+			func(w bool) []any { return []any{pick(w, cArchived.ThreadID)} },
+			func(bool) []any { return []any{cReply.ThreadID} },
+		},
+		"GetMessageText": {
+			func(w bool) []any { return []any{pick(w, bMsg.ID)} },
+			func(w bool) []any { return []any{pick(w, cArchived.ID)} },
+			func(w bool) []any { return []any{pick(w, cReply.ID)} },
+		},
 		"Search": {
 			func(w bool) []any { return []any{pick(w, b.ID), "zq7", 50} },
 			func(bool) []any { return []any{0, "zq7", 50} },
 			func(bool) []any { return []any{0, "Hello", 50} },
+			func(bool) []any { return []any{c.ID, "zq7", 50} },
 		},
 		"SearchContacts": {func(bool) []any { return []any{"zq7", 50} }, func(bool) []any { return []any{"", 50} }},
-		"ListDrafts":     {func(w bool) []any { return []any{pick(w, b.ID)} }},
-		"GetDraft":       {func(w bool) []any { return []any{pick(w, bDraft.ID)} }},
+		"ListDrafts":     {func(w bool) []any { return []any{pick(w, b.ID)} }, func(bool) []any { return []any{c.ID} }},
+		"GetDraft": {
+			func(w bool) []any { return []any{pick(w, bDraft.ID)} },
+			func(w bool) []any { return []any{pick(w, cDraft.ID)} },
+			func(w bool) []any { return []any{pick(w, cReplyDraft.ID)} },
+		},
 		"NewDraft": {
 			func(w bool) []any { return []any{pick(w, b.ID), "new", 0} },
 			func(w bool) []any { return []any{a.ID, "reply", pick(w, bMsg.ID)} },
+			func(w bool) []any { return []any{c.ID, "reply", pick(w, cArchived.ID)} },
 		},
 		"SaveDraft": {
 			func(w bool) []any {
@@ -117,15 +161,32 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 			},
 			func(w bool) []any { return []any{core.Draft{ID: pick(w, bDraft.ID), Subject: "edited"}} },
 			func(w bool) []any { return []any{core.Draft{AccountID: pick(w, b.ID), Mode: "new", Subject: "edited"}} },
+			func(w bool) []any { return []any{core.Draft{ID: pick(w, cDraft.ID), Subject: "edited"}} },
+			// A new draft answering mail outside the scope would carry its headers.
+			func(w bool) []any {
+				return []any{core.Draft{AccountID: c.ID, Mode: "reply", SourceMessageID: pick(w, cArchived.ID), Subject: "edited"}}
+			},
 		},
-		"AddAttachmentAt": {func(w bool) []any { return []any{pick(w, bDraft.ID), rev(), img, true} }},
-		"RequestMCPSend":  {func(w bool) []any { return []any{pick(w, bDraft.ID), rev()} }},
+		"AddAttachmentAt": {
+			func(w bool) []any { return []any{pick(w, bDraft.ID), rev(), img, true} },
+			func(w bool) []any { return []any{pick(w, cDraft.ID), revOf(cDraft.ID), img, true} },
+		},
+		"RequestMCPSend": {
+			func(w bool) []any { return []any{pick(w, bDraft.ID), rev()} },
+			func(w bool) []any { return []any{pick(w, cDraft.ID), revOf(cDraft.ID)} },
+		},
 		"SetThreadDeadline": {
 			func(w bool) []any {
 				return []any{pick(w, bMsg.ThreadID), core.Deadline{Date: tomorrow, MessageID: pick(w, bMsg.ID)}}
 			},
 			func(w bool) []any {
 				return []any{aMsg.ThreadID, core.Deadline{Date: tomorrow, MessageID: pick(w, bMsg.ID)}}
+			},
+			func(w bool) []any {
+				return []any{pick(w, cArchived.ThreadID), core.Deadline{Date: tomorrow, MessageID: pick(w, cArchived.ID)}}
+			},
+			func(w bool) []any {
+				return []any{cReply.ThreadID, core.Deadline{Date: tomorrow, MessageID: pick(w, cReply.ID)}}
 			},
 		},
 		"SavedViews":    {func(bool) []any { return nil }},
@@ -172,8 +233,12 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 		return saw
 	}
 
-	require.NoError(t, e.Svc.SetMCPScope(ctx, core.MCPScope{Scoped: true, Accounts: []core.MCPScopeAccount{{AccountID: a.ID, Whole: true}}}))
-	before := call(full, "GetDraft", []any{bDraft.ID})
+	require.NoError(t, e.Svc.SetMCPScope(ctx, core.MCPScope{Scoped: true, Accounts: []core.MCPScopeAccount{
+		{AccountID: a.ID, Whole: true}, {AccountID: c.ID, FolderIDs: []int64{cInbox}, LabelIDs: []int64{chosen.ID}}}}))
+	drafts := func() string {
+		return call(full, "GetDraft", []any{bDraft.ID}) + call(full, "GetDraft", []any{cDraft.ID}) + call(full, "ListDrafts", []any{c.ID})
+	}
+	before := drafts()
 	for method, calls := range cases {
 		for i, args := range calls {
 			withB, without := call(mcp, method, args(true)), call(mcp, method, args(false))
@@ -186,16 +251,26 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	must(t)(e.Svc.SetSettings(ctx, settings))
 	withB, without := call(mcp, "RequestMCPSend", []any{bDraft.ID, rev()}), call(mcp, "RequestMCPSend", []any{gone, rev()})
 	assert.True(t, same(withB, without), "sent at once, B's draft is missing all the same:\n%s\n%s", withB, without)
+	withB = call(mcp, "RequestMCPSend", []any{cDraft.ID, revOf(cDraft.ID)})
+	assert.True(t, same(withB, without), "sent at once, C's own draft is missing all the same:\n%s\n%s", withB, without)
 	settings.MCPSend = core.MCPSendConfirm
 	must(t)(e.Svc.SetSettings(ctx, settings))
-	assert.Equal(t, before, call(full, "GetDraft", []any{bDraft.ID}), "nothing written to B's draft")
+	assert.Equal(t, before, drafts(), "nothing written to B's and C's drafts")
 	assert.Empty(t, e.Sent(b.ID))
-	assert.Empty(t, must(t)(e.Svc.PendingMCPSends(ctx)), "no send of B's draft asked for")
+	assert.Empty(t, e.Sent(c.ID))
+	assert.Empty(t, must(t)(e.Svc.PendingMCPSends(ctx)), "no send of B's or C's draft asked for")
 
 	var accs []core.Account
 	require.NoError(t, mcp.Call(ctx, "ListAccounts", &accs))
-	require.Len(t, accs, 1)
-	assert.Equal(t, a.ID, accs[0].ID)
+	require.Len(t, accs, 2)
+	assert.Equal(t, []int64{a.ID, c.ID}, []int64{accs[0].ID, accs[1].ID}, "C, given in part, is listed")
+	var folders []core.Folder
+	require.NoError(t, mcp.Call(ctx, "ListFolders", &folders, c.ID))
+	require.Len(t, folders, 1)
+	assert.Equal(t, cInbox, folders[0].ID, "only C's chosen folder")
+	var th core.Thread
+	require.NoError(t, mcp.Call(ctx, "GetThread", &th, cReply.ThreadID))
+	require.Len(t, th.Messages, 1, "the reply in C's Archive is left out")
 	assert.True(t, sees(full), "full is not scoped")
 	assert.True(t, sees(ui), "ui is not scoped")
 	require.NoError(t, e.Svc.SetMCPScope(ctx, core.MCPScope{}))

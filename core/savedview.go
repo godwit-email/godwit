@@ -301,7 +301,7 @@ func (s *Service) newViewEval(ctx context.Context) (*viewEval, error) {
 	slices.Sort(out)
 	inSent := strings.Join(sent, ",")
 	unread := `instr(COALESCE(m.flags, ''), '\Seen') = 0 AND NOT ` + shownIn("("+inSent+")")
-	notIn := notPurgedCond
+	notIn := notPurgedCond + " AND " + s.accessScope(ctx).messages("m") // a view's members, groups and counts come of the mail in the scope
 	if len(out) > 0 {
 		notIn += " AND NOT " + shownIn("("+strings.Join(out, ",")+")")
 	}
