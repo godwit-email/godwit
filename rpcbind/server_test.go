@@ -829,6 +829,56 @@ func TestAuditSendSettingsAndGrants(t *testing.T) {
 	}, auditRows(t, e.DataDir))
 }
 
+// Widening the mcp role's access scope is audited when full does it, in the
+// same write; narrowing and Godwit's interface are not, and mcp cannot change
+// its own scope (ADR 0045).
+func TestAuditMCPScopeWidening(t *testing.T) {
+	e := coretest.New(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	a, b := e.AddAccount(t, "alice@example.com"), e.AddAccount(t, "bob@example.com")
+	require.NoError(t, e.Svc.SyncNow(ctx, a.ID))
+	folders, err := e.Svc.ListFolders(ctx, a.ID)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(folders), 2)
+	f1, f2 := folders[0].ID, folders[1].ID
+	dir := listen(t, e.Svc)
+	full, ui, mcp := dial(t, dir, rpc.RoleFull), dial(t, dir, rpc.RoleUI), dial(t, dir, rpc.RoleMCP)
+
+	set := func(c *rpc.Client, accounts ...core.MCPScopeAccount) {
+		t.Helper()
+		require.NoError(t, c.Call(ctx, "SetMCPScope", nil, core.MCPScope{Scoped: true, Accounts: accounts}))
+	}
+	whole := func(id int64) core.MCPScopeAccount { return core.MCPScopeAccount{AccountID: id, Whole: true} }
+	part := func(folders ...int64) core.MCPScopeAccount {
+		return core.MCPScopeAccount{AccountID: a.ID, FolderIDs: folders}
+	}
+	set(full, whole(a.ID), whole(b.ID))                                     // all -> two whole accounts: narrowing
+	set(full, part(f1))                                                     // narrowing
+	set(full, part(f1, f2))                                                 // a folder added: audited
+	set(full, part(f2))                                                     // narrowing
+	set(full, whole(a.ID))                                                  // partial -> whole: audited
+	set(full, whole(a.ID), whole(b.ID))                                     // an account added: audited
+	set(full, whole(a.ID), whole(b.ID))                                     // unchanged
+	require.NoError(t, full.Call(ctx, "SetMCPScope", nil, core.MCPScope{})) // limit lifted: audited
+	set(ui, part(f1))
+	require.NoError(t, ui.Call(ctx, "SetMCPScope", nil, core.MCPScope{})) // ui: never audited
+
+	var sc core.MCPScope
+	require.NoError(t, full.Call(ctx, "MCPScope", &sc))
+	assert.Equal(t, core.MCPScope{}, sc)
+	for _, m := range []string{"MCPScope", "SetMCPScope"} {
+		var we *rpc.WireError
+		require.ErrorAs(t, mcp.Call(ctx, m, nil), &we, m)
+		assert.Equal(t, rpc.CodeForbidden, we.Code, m)
+	}
+	assert.Equal(t, [][]any{
+		{"local_api", "SetMCPScope", nil, ""},
+		{"local_api", "SetMCPScope", nil, ""},
+		{"local_api", "SetMCPScope", nil, ""},
+		{"local_api", "SetMCPScope", nil, ""},
+	}, auditRows(t, e.DataDir))
+}
+
 // When audit_log cannot be written, widening MCPSend or granting an extension
 // or MCP tool is refused before changing state.
 func TestAuditGrantFailureStopsCall(t *testing.T) {
