@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "和「接入 AI 應用 › AI 工具能存取的郵件」是同一份設定，兩邊改哪邊都行。能執行命令的 AI 工具（如 Claude Code）和指令碼可以繞過。",
   "settings_account_mcp_narrowed": "AI 工具改為只能存取選定的帳戶",
   "settings_account_mcp_narrowed_one": "{arg1} 照舊能存取。",
+  "settings_account_mcp_narrowed_part": "這個帳戶改為只給勾選的資料夾和標籤。{arg1}",
   "settings_account_mcp_narrowed_many": "其餘 {arg1, number, ::group-off} 個帳戶照舊能存取。",
   "onboarding_mcp_allow": "允許 AI 工具存取這個帳戶",
   "onboarding_mcp_allow_help": "你限定了 AI 工具能存取的郵件，新帳戶預設不給。",

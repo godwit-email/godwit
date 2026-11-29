@@ -181,7 +181,7 @@ func TestMCPScopeFolderTree(t *testing.T) {
 		t.Helper()
 		h.untilScope(core.MCPScope{Scoped: true, Accounts: []core.MCPScopeAccount{{AccountID: alice.ID, FolderIDs: folders, LabelIDs: labels}, whole(bob.ID)[0]}})
 	}
-	h.click("范围") // alice's: the first
+	h.click("范围 · alice@example.com")
 	h.click("部分文件夹和标签")
 	all := h.folderIDs(alice.ID)
 	part(all, nil)
@@ -202,6 +202,34 @@ func TestMCPScopeFolderTree(t *testing.T) {
 	h.see("2 个账户的部分邮件")
 }
 
+// Unticking an account's last folder and label takes the account out of the
+// scope, as unticking the account would.
+func TestMCPScopeUntickLast(t *testing.T) {
+	h, alice, bob := scopeHarness(t, &core.MCPScope{Scoped: true, Accounts: whole(0, 1)})
+	if err := h.env.IMAP(alice.ID).User.Create("Projects", nil); err != nil {
+		t.Fatal(err)
+	}
+	l, err := h.env.Svc.CreateLabel(context.Background(), core.LabelInput{Name: "Acme 报销", Color: "red", Icon: "bill"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.syncNow(alice)
+	h.untilFolder(alice.ID, "Projects")
+	projects := slices.DeleteFunc(h.folderIDs(alice.ID), func(id int64) bool { return slices.Contains(h.folderIDs(alice.ID, "Projects"), id) }) // Projects alone
+	sc := core.MCPScope{Scoped: true, Accounts: []core.MCPScopeAccount{{AccountID: alice.ID, FolderIDs: projects, LabelIDs: []int64{l.ID}}, whole(bob.ID)[0]}}
+	if err := h.env.Svc.SetMCPScope(context.Background(), sc); err != nil {
+		t.Fatal(err)
+	}
+	h.post(func() { h.app.load() })
+	h.until("the scope read", func() bool { return sameScope(h.app.mcpScope, sc) })
+	h.openSettings("mcpscope")
+	h.click("Projects")
+	h.untilScope(core.MCPScope{Scoped: true, Accounts: []core.MCPScopeAccount{{AccountID: alice.ID, LabelIDs: []int64{l.ID}}, whole(bob.ID)[0]}})
+	h.click("Acme 报销")
+	h.untilScope(core.MCPScope{Scoped: true, Accounts: whole(bob.ID)})
+	h.see("不给 AI 工具")
+}
+
 // An account page's 范围 offers 部分文件夹和标签: chosen under 全部邮件, the
 // other accounts stay whole; a row then sums the folders and labels up and
 // opens the scope's page, where they are ticked.
@@ -215,6 +243,7 @@ func TestMCPScopeAccountPageFolders(t *testing.T) {
 	all := h.folderIDs(alice.ID)
 	h.untilScope(core.MCPScope{Scoped: true, Accounts: []core.MCPScopeAccount{{AccountID: alice.ID, FolderIDs: all}, whole(bob.ID)[0]}})
 	h.see("AI 工具改为只能访问选定的账户")
+	h.see("这个账户改为只给勾选的文件夹和标签。bob@example.com 照旧能访问。")
 	h.see("在「AI 工具能访问的邮件」里勾选。")
 	h.see(fmt.Sprintf("%d 个文件夹", len(all)))
 	h.click("文件夹和标签")
@@ -263,6 +292,9 @@ func TestMCPScopeAddAccount(t *testing.T) {
 	h.untilScope(core.MCPScope{Scoped: true, Accounts: whole(alice.ID)})
 	dave := h.addAccount("dave@example.com", true)
 	h.untilScope(core.MCPScope{Scoped: true, Accounts: whole(alice.ID, dave)})
+	if !sameScope(h.app.mcpScope, core.MCPScope{Scoped: true, Accounts: whole(alice.ID, dave)}) {
+		t.Fatalf("the App's scope %+v", h.app.mcpScope)
+	}
 }
 
 // Unscoped, 连接成功 asks nothing: every account is the AI tools'.

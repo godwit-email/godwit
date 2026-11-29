@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "Dezelfde instelling als AI-apps › E-mail voor AI-tools; je kunt hem op beide plekken wijzigen. AI-tools die opdrachten uitvoeren (zoals Claude Code) en scripts kunnen hem omzeilen.",
   "settings_account_mcp_narrowed": "AI-tools hebben nu alleen toegang tot gekozen accounts",
   "settings_account_mcp_narrowed_one": "{arg1} blijft toegankelijk.",
+  "settings_account_mcp_narrowed_part": "AI-tools kunnen van deze account nu alleen de aangevinkte mappen en labels lezen. {arg1}",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {De andere {arg1, number, ::group-off} account blijft toegankelijk.} other {De andere {arg1, number, ::group-off} accounts blijven toegankelijk.}}",
   "onboarding_mcp_allow": "AI-tools toegang geven tot deze account",
   "onboarding_mcp_allow_help": "Je hebt de e-mail voor AI-tools beperkt, dus nieuwe accounts vallen erbuiten tenzij je dit aanvinkt.",

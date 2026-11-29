@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "É a mesma configuração de Apps de IA › E-mails para ferramentas de IA; mude em qualquer um dos dois. Ferramentas de IA que executam comandos (como Claude Code) e scripts podem contorná-la.",
   "settings_account_mcp_narrowed": "As ferramentas de IA agora só acessam as contas escolhidas",
   "settings_account_mcp_narrowed_one": "{arg1} continua acessível.",
+  "settings_account_mcp_narrowed_part": "Agora as ferramentas de IA só podem ler as pastas e marcadores marcados desta conta. {arg1}",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {A outra {arg1, number, ::group-off} conta continua acessível.} many {As outras {arg1, number, ::group-off} contas continuam acessíveis.} other {As outras {arg1, number, ::group-off} contas continuam acessíveis.}}",
   "onboarding_mcp_allow": "Permitir que ferramentas de IA acessem esta conta",
   "onboarding_mcp_allow_help": "Você limitou os e-mails para ferramentas de IA, então contas novas ficam de fora por padrão.",

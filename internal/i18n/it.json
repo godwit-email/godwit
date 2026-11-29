@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "È la stessa impostazione di App IA › Email per gli strumenti IA: puoi cambiarla da entrambe le parti. Gli strumenti IA che eseguono comandi (come Claude Code) e gli script possono aggirarla.",
   "settings_account_mcp_narrowed": "Ora gli strumenti IA accedono solo agli account scelti",
   "settings_account_mcp_narrowed_one": "{arg1} resta accessibile.",
+  "settings_account_mcp_narrowed_part": "Ora gli strumenti IA possono leggere solo le cartelle e le etichette selezionate di questo account. {arg1}",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {L’altro {arg1, number, ::group-off} account resta accessibile.} many {Gli altri {arg1, number, ::group-off} account restano accessibili.} other {Gli altri {arg1, number, ::group-off} account restano accessibili.}}",
   "onboarding_mcp_allow": "Consenti agli strumenti IA di accedere a questo account",
   "onboarding_mcp_allow_help": "Hai limitato le email per gli strumenti IA, quindi i nuovi account restano esclusi se non lo selezioni.",

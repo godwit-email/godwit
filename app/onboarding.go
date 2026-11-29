@@ -645,7 +645,7 @@ func (o *onboarding) finish(again bool) {
 	if !o.sheet || o.noContacts {
 		link = ""
 	}
-	var linkErr, scopeErr error
+	var linkErr error
 	allow := o.mcpAllow && a.mcpScope.Scoped
 	a.do(func(ctx context.Context) error {
 		if id == 0 {
@@ -657,15 +657,16 @@ func (o *onboarding) finish(again bool) {
 			if link != "" { // the same sign-in, for its address book; the account stays without it
 				linkErr = a.linkAddressBook(ctx, id, link, in.Email)
 			}
-			if allow { // the account stays out of the scope if this fails
-				scopeErr = addToScope(ctx, a.svc, id)
-			}
 		}
 		return nil
 	}, func(err error) {
 		o.adding = false
 		if id != 0 && o.addedID == 0 {
 			o.addedID, o.flowID = id, "" // the account took the sign-in
+			if allow {
+				// Whole, saved as every scope change is: a failure shows, and the account stays out.
+				a.setMCPScope(scopeWith(a.mcpScope, a.accounts, id, true))
+			}
 			a.load()
 		}
 		if link == core.PresetGoogle {
@@ -673,9 +674,6 @@ func (o *onboarding) finish(again bool) {
 		}
 		if linkErr != nil && !errors.Is(linkErr, context.Canceled) {
 			a.toastErr(linkErr)
-		}
-		if scopeErr != nil {
-			a.toastErr(scopeErr)
 		}
 		if gen != o.gen { // the sheet closed meanwhile
 			return
@@ -696,16 +694,6 @@ func (o *onboarding) finish(again bool) {
 			a.history = nil // not back to the onboarding
 		}
 	})
-}
-
-// addToScope gives the account id, whole, to the AI tools' limited scope.
-func addToScope(ctx context.Context, svc Service, id int64) error {
-	sc, err := svc.MCPScope(ctx)
-	if err != nil || !sc.Scoped {
-		return err
-	}
-	sc.Accounts = append(sc.Accounts, core.MCPScopeAccount{AccountID: id, Whole: true})
-	return svc.SetMCPScope(ctx, sc)
 }
 
 // Content is the first-run window: the privacy promises on the window's

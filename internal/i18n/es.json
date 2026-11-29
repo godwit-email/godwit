@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "Es el mismo ajuste que Apps de IA › Correo para herramientas de IA; cámbialo en cualquiera de los dos. Las herramientas de IA que ejecutan comandos (como Claude Code) y los scripts pueden saltárselo.",
   "settings_account_mcp_narrowed": "Las herramientas de IA ahora solo acceden a las cuentas seleccionadas",
   "settings_account_mcp_narrowed_one": "{arg1} sigue igual.",
+  "settings_account_mcp_narrowed_part": "Ahora las herramientas de IA solo pueden leer las carpetas y etiquetas marcadas de esta cuenta. {arg1}",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {La otra {arg1, number, ::group-off} cuenta sigue igual.} many {Las otras {arg1, number, ::group-off} cuentas siguen igual.} other {Las otras {arg1, number, ::group-off} cuentas siguen igual.}}",
   "onboarding_mcp_allow": "Permitir a las herramientas de IA acceder a esta cuenta",
   "onboarding_mcp_allow_help": "Limitaste el correo para herramientas de IA, así que las cuentas nuevas no se incluyen por defecto.",

@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "Même réglage que Apps d’IA › E-mails pour les outils d’IA, modifiable des deux côtés. Les outils d’IA qui lancent des commandes (comme Claude Code) et les scripts peuvent le contourner.",
   "settings_account_mcp_narrowed": "Les outils d’IA n’accèdent plus qu’aux comptes choisis",
   "settings_account_mcp_narrowed_one": "{arg1} reste accessible.",
+  "settings_account_mcp_narrowed_part": "Les outils d’IA ne peuvent désormais lire que les dossiers et libellés cochés de ce compte. {arg1}",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {L’autre {arg1, number, ::group-off} compte reste accessible.} many {Les {arg1, number, ::group-off} autres comptes restent accessibles.} other {Les {arg1, number, ::group-off} autres comptes restent accessibles.}}",
   "onboarding_mcp_allow": "Autoriser les outils d’IA à accéder à ce compte",
   "onboarding_mcp_allow_help": "Vous avez limité les e-mails des outils d’IA : les nouveaux comptes n’y sont pas inclus par défaut.",

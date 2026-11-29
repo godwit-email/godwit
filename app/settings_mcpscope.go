@@ -37,29 +37,48 @@ func (a *App) setMCPScope(sc core.MCPScope) {
 		})
 }
 
-// scopeEntry is the account's place in sc: absent, whole, or some of its mail.
-func scopeEntry(sc core.MCPScope, id int64) (core.MCPScopeAccount, bool) {
-	i := slices.IndexFunc(sc.Accounts, func(e core.MCPScopeAccount) bool { return e.AccountID == id })
-	if i < 0 {
-		return core.MCPScopeAccount{}, false
+// scopeState is an account's place in a scope.
+type scopeState int
+
+const (
+	scopeAll   scopeState = iota // 全部邮件: every account, whole
+	scopeOut                     // not in the scope
+	scopeWhole                   // in it whole
+	scopePart                    // in it with some folders and labels
+)
+
+// scopeOf is the account's entry in sc (whole under 全部邮件) and its state.
+func scopeOf(sc core.MCPScope, id int64) (core.MCPScopeAccount, scopeState) {
+	if !sc.Scoped {
+		return core.MCPScopeAccount{AccountID: id, Whole: true}, scopeAll
 	}
-	return sc.Accounts[i], true
+	i := slices.IndexFunc(sc.Accounts, func(e core.MCPScopeAccount) bool { return e.AccountID == id })
+	switch {
+	case i < 0:
+		return core.MCPScopeAccount{AccountID: id}, scopeOut
+	case sc.Accounts[i].Whole:
+		return sc.Accounts[i], scopeWhole
+	}
+	return sc.Accounts[i], scopePart
+}
+
+// everyAccount is 选定的邮件 with every account whole: what 全部邮件 gives now.
+func everyAccount(accs []core.Account) core.MCPScope {
+	out := core.MCPScope{Scoped: true}
+	for _, acc := range accs {
+		out.Accounts = append(out.Accounts, core.MCPScopeAccount{AccountID: acc.ID, Whole: true})
+	}
+	return out
 }
 
 // scopeWith is sc with the account given whole (on) or taken out. Taken out
 // under 全部邮件, the scope becomes the other accounts, whole.
 func scopeWith(sc core.MCPScope, accs []core.Account, id int64, on bool) core.MCPScope {
-	out := core.MCPScope{Scoped: true}
-	switch {
-	case !sc.Scoped && on:
-		return sc
-	case !sc.Scoped:
-		for _, acc := range accs {
-			if acc.ID != id {
-				out.Accounts = append(out.Accounts, core.MCPScopeAccount{AccountID: acc.ID, Whole: true})
-			}
+	if !sc.Scoped {
+		if on {
+			return sc
 		}
-		return out
+		sc = everyAccount(accs)
 	}
 	return scopeSet(sc, core.MCPScopeAccount{AccountID: id, Whole: on})
 }
@@ -80,7 +99,7 @@ func scopeSet(sc core.MCPScope, e core.MCPScopeAccount) core.MCPScope {
 // 全部邮件 the other accounts stay whole.
 func (a *App) scopePart(sc core.MCPScope, id int64) core.MCPScope {
 	if !sc.Scoped {
-		sc = scopeWith(sc, a.accounts, 0, false) // every account (none has ID 0), whole
+		sc = everyAccount(a.accounts)
 	}
 	e := core.MCPScopeAccount{AccountID: id}
 	for _, f := range scopeFolders(id, a.accountFolders[id]) {
@@ -163,27 +182,27 @@ func (p *settingsPage) scopeLink(c *ui.Context, title, help, summary string) {
 	})
 }
 
-// scopeChoice is an account's 范围 select: 整个账户, or 部分文件夹和标签
+// scopeChoice is an account's 范围 select, named name: 整个账户, or 部分文件夹和标签
 // starting from the folders it has now. Chosen under 全部邮件 (an account
 // page), the scope narrows to the accounts, with scopeNarrowed's toast.
-func (p *settingsPage) scopeChoice(c *ui.Context, e core.MCPScopeAccount, in bool) ui.Element {
+func (p *settingsPage) scopeChoice(c *ui.Context, name string, e core.MCPScopeAccount, st scopeState) ui.Element {
 	a := p.a
 	sel := "whole"
-	if in && !e.Whole {
+	if st == scopePart {
 		sel = "part"
 	}
 	was := sel
-	el := settingSelect(c, i18n.T("settings.account.mcp.range"), &sel, []kit.Option[string]{
+	el := settingSelect(c, name, &sel, []kit.Option[string]{
 		{Value: "whole", Label: i18n.T("settings.mcp_scope.whole")},
 		{Value: "part", Label: i18n.T("settings.mcp_scope.part")},
-	}).Disabled(!in)
+	}).Disabled(st == scopeOut)
 	switch {
 	case sel == was:
 	case sel == "whole":
 		a.setMCPScope(scopeWith(a.mcpScope, a.accounts, e.AccountID, true))
-	case !a.mcpScope.Scoped:
+	case st == scopeAll:
 		a.setMCPScope(a.scopePart(a.mcpScope, e.AccountID))
-		p.scopeNarrowed(e.AccountID)
+		p.scopeNarrowed(e.AccountID, true)
 	default:
 		a.setMCPScope(a.scopePart(a.mcpScope, e.AccountID))
 	}
@@ -255,7 +274,7 @@ func (p *settingsPage) scopePage(c *ui.Context) {
 	case mode == 0 && sc.Scoped:
 		a.setMCPScope(core.MCPScope{})
 	case mode == 1 && !sc.Scoped: // what the AI tools see stays as it was
-		a.setMCPScope(scopeWith(sc, a.accounts, 0, false)) // every account (none has ID 0), whole
+		a.setMCPScope(everyAccount(a.accounts))
 	}
 	if !a.mcpScope.Scoped {
 		kit.Text(c, i18n.Tf("settings.mcp_scope.all.desc", len(a.accounts)), t.Text.Sm).TextColor(t.Muted).PaddingX(th.Space(4))
@@ -267,14 +286,9 @@ func (p *settingsPage) scopePage(c *ui.Context) {
 	rows := make([]func(), len(a.accounts))
 	for i, acc := range a.accounts {
 		rows[i] = func() {
-			e, in := scopeEntry(a.mcpScope, acc.ID)
-			desc := i18n.T("settings.mcp_scope.off")
-			switch {
-			case in && e.Whole:
-				desc = i18n.T("settings.mcp_scope.whole")
-			case in:
-				desc = partSummary(e)
-			}
+			e, st := scopeOf(a.mcpScope, acc.ID)
+			in := st != scopeOut
+			desc := map[scopeState]string{scopeOut: i18n.T("settings.mcp_scope.off"), scopeWhole: i18n.T("settings.mcp_scope.whole"), scopePart: partSummary(e)}[st]
 			ui.Row(c.Key(fmt.Sprint("scope-", acc.ID))).FillWidth().Gap(th.Space(3)).Padding(th.Space(2), th.Space(4)).MinHeight(th.Space(12)).AlignItems(ui.Center).Children(func() {
 				on := in
 				if kit.Checkbox(c, &on, "").Label(i18n.Tf("settings.mcp_scope.account.allow", accountAddr(acc))).Changed() && on != in {
@@ -285,9 +299,9 @@ func (p *settingsPage) scopePage(c *ui.Context) {
 					kit.Text(c, accountAddr(acc), t.Text.Sm).SingleLine()
 					kit.Text(c, desc, t.Text.Xs).TextColor(t.Muted).SingleLine()
 				})
-				p.scopeChoice(c, e, in)
+				p.scopeChoice(c, i18n.T("settings.account.mcp.range")+" · "+accountAddr(acc), e, st)
 			})
-			if in && !e.Whole {
+			if st == scopePart {
 				p.scopeTree(c, e)
 			}
 		}
@@ -301,36 +315,26 @@ func (p *settingsPage) scopePage(c *ui.Context) {
 func (p *settingsPage) accountScopeSection(c *ui.Context, acc core.Account) {
 	a := p.a
 	sc := a.mcpScope
-	e, in := scopeEntry(sc, acc.ID)
-	if !sc.Scoped {
-		e = core.MCPScopeAccount{AccountID: acc.ID, Whole: true}
-	}
-	on := !sc.Scoped || in // the AI tools read some of its mail
-	help := i18n.T("settings.account.mcp.allow.off")
-	switch {
-	case !sc.Scoped:
-		help = i18n.T("settings.account.mcp.allow.all")
-	case in && e.Whole:
-		help = i18n.T("settings.account.mcp.allow.whole")
-	case in:
-		help = i18n.T("settings.account.mcp.allow.part")
-	}
+	e, st := scopeOf(sc, acc.ID)
+	on := st != scopeOut // the AI tools read some of its mail
+	help := map[scopeState]string{scopeAll: i18n.T("settings.account.mcp.allow.all"), scopeOut: i18n.T("settings.account.mcp.allow.off"),
+		scopeWhole: i18n.T("settings.account.mcp.allow.whole"), scopePart: i18n.T("settings.account.mcp.allow.part")}[st]
 	rows := []func(){
 		func() {
 			was := on
 			if kit.FieldWith(c, kit.FieldOpts{Horizontal: true, Switch: &on}, i18n.T("settings.account.mcp.allow"), help, "", nil).Changed() && on != was {
 				a.setMCPScope(scopeWith(sc, a.accounts, acc.ID, on))
-				if !sc.Scoped {
-					p.scopeNarrowed(acc.ID)
+				if st == scopeAll {
+					p.scopeNarrowed(acc.ID, false)
 				}
 			}
 		},
 		func() {
 			settingRow(c, i18n.T("settings.account.mcp.range"), i18n.T("settings.account.mcp.range.help"), func() ui.Element {
-				return p.scopeChoice(c, e, on)
+				return p.scopeChoice(c, i18n.T("settings.account.mcp.range"), e, st)
 			})
 		}}
-	if in && !e.Whole {
+	if st == scopePart {
 		rows = append(rows, func() {
 			p.scopeLink(c, i18n.T("settings.account.mcp.folders"), i18n.T("settings.account.mcp.folders.help"), partSummary(e))
 		})
@@ -338,9 +342,10 @@ func (p *settingsPage) accountScopeSection(c *ui.Context, acc core.Account) {
 	settingsSection(c, i18n.T("settings.account.mcp"), i18n.T("settings.account.mcp.foot"), rows...)
 }
 
-// scopeNarrowed is the toast after an account page turned the account off
-// under 全部邮件: who still reads, and 撤销 back to 全部邮件.
-func (p *settingsPage) scopeNarrowed(id int64) {
+// scopeNarrowed is the toast after an account page turned the account off,
+// or to some of its folders and labels (part), under 全部邮件: who still
+// reads, and 撤销 back to 全部邮件.
+func (p *settingsPage) scopeNarrowed(id int64, part bool) {
 	a := p.a
 	var others []string
 	for _, acc := range a.accounts {
@@ -355,6 +360,9 @@ func (p *settingsPage) scopeNarrowed(id int64) {
 		desc = i18n.Tf("settings.account.mcp.narrowed.one", others[0])
 	default:
 		desc = i18n.Tf("settings.account.mcp.narrowed.many", len(others))
+	}
+	if part {
+		desc = strings.TrimSpace(i18n.Tf("settings.account.mcp.narrowed.part", desc))
 	}
 	title := i18n.T("settings.account.mcp.narrowed")
 	a.toasts = append(a.toasts, ui.Toast{ID: title, Title: title, Description: desc, Action: i18n.T("compose.undo"),

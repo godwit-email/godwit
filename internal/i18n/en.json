@@ -4337,6 +4337,7 @@
   "settings_account_mcp_foot": "The same setting as AI apps › Mail AI tools can access: change it in either place. AI tools that can run commands (such as Claude Code) and scripts can get around it.",
   "settings_account_mcp_narrowed": "AI tools can now access only the selected accounts",
   "settings_account_mcp_narrowed_one": "{arg1} still can.",
+  "settings_account_mcp_narrowed_part": "AI tools can now read only the ticked folders and labels of this account. {arg1}",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {The other {arg1, number, ::group-off} account still can.} other {The other {arg1, number, ::group-off} accounts still can.}}",
   "@settings_account_mcp_narrowed_many": {
     "placeholders": {

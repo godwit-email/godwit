@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "「AI アプリ › AI ツールがアクセスできるメール」と同じ設定で、どちらで変えても構いません。コマンドを実行できる AI ツール（Claude Code など）とスクリプトは回避できます。",
   "settings_account_mcp_narrowed": "AI ツールは選んだアカウントだけにアクセスするようになりました",
   "settings_account_mcp_narrowed_one": "{arg1} は引き続きアクセスできます。",
+  "settings_account_mcp_narrowed_part": "AI ツールはこのアカウントで選んだフォルダとラベルだけを読めるようになりました。{arg1}",
   "settings_account_mcp_narrowed_many": "ほかの {arg1, number, ::group-off} 個のアカウントは引き続きアクセスできます。",
   "onboarding_mcp_allow": "AI ツールにこのアカウントへのアクセスを許可",
   "onboarding_mcp_allow_help": "AI ツールがアクセスできるメールを限定しているため、新しいアカウントは既定では含まれません。",

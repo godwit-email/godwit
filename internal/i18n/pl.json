@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "To samo ustawienie co Aplikacje AI › Poczta dla narzędzi AI; można je zmienić w obu miejscach. Narzędzia AI uruchamiające polecenia (np. Claude Code) i skrypty mogą je obejść.",
   "settings_account_mcp_narrowed": "Narzędzia AI mają teraz dostęp tylko do wybranych kont",
   "settings_account_mcp_narrowed_one": "{arg1} nadal jest dostępne.",
+  "settings_account_mcp_narrowed_part": "Narzędzia AI mogą teraz czytać tylko zaznaczone foldery i etykiety tego konta. {arg1}",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {Pozostałe {arg1, number, ::group-off} konto nadal jest dostępne.} few {Pozostałe {arg1, number, ::group-off} konta nadal są dostępne.} many {Pozostałe {arg1, number, ::group-off} kont nadal jest dostępnych.} other {Pozostałe {arg1, number, ::group-off} konta nadal są dostępne.}}",
   "onboarding_mcp_allow": "Zezwól narzędziom AI na dostęp do tego konta",
   "onboarding_mcp_allow_help": "Ograniczono pocztę dla narzędzi AI, więc nowe konta domyślnie nie są dołączane.",

@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "Cùng một cài đặt với Ứng dụng AI › Thư cho công cụ AI, đổi ở bên nào cũng được. Công cụ AI chạy được lệnh (như Claude Code) và tập lệnh có thể vượt qua.",
   "settings_account_mcp_narrowed": "Công cụ AI giờ chỉ truy cập các tài khoản đã chọn",
   "settings_account_mcp_narrowed_one": "{arg1} vẫn truy cập được.",
+  "settings_account_mcp_narrowed_part": "Giờ công cụ AI chỉ đọc được các thư mục và nhãn đã chọn của tài khoản này. {arg1}",
   "settings_account_mcp_narrowed_many": "{arg1, number, ::group-off} tài khoản còn lại vẫn truy cập được.",
   "onboarding_mcp_allow": "Cho phép công cụ AI truy cập tài khoản này",
   "onboarding_mcp_allow_help": "Bạn đã giới hạn thư cho công cụ AI nên tài khoản mới mặc định không được đưa vào.",

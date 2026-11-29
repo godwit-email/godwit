@@ -2509,6 +2509,7 @@
   "settings_account_mcp_foot": "Yapay zeka uygulamaları › Yapay zeka araçlarının e-postaları ile aynı ayardır; ikisinden birinde değiştirebilirsiniz. Komut çalıştırabilen yapay zeka araçları (Claude Code gibi) ve betikler bunu aşabilir.",
   "settings_account_mcp_narrowed": "Yapay zeka araçları artık yalnızca seçili hesaplara erişebilir",
   "settings_account_mcp_narrowed_one": "{arg1} erişilebilir kalıyor.",
+  "settings_account_mcp_narrowed_part": "Yapay zeka araçları artık bu hesapta yalnızca seçili klasörleri ve etiketleri okuyabilir. {arg1}",
   "settings_account_mcp_narrowed_many": "Diğer {arg1, number, ::group-off} hesap erişilebilir kalıyor.",
   "onboarding_mcp_allow": "Yapay zeka araçlarının bu hesaba erişmesine izin ver",
   "onboarding_mcp_allow_help": "Yapay zeka araçlarının e-postalarını sınırladınız; yeni hesaplar varsayılan olarak dahil edilmez.",
