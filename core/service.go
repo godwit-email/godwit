@@ -1086,6 +1086,8 @@ func (s *Service) ListFolders(ctx context.Context, accountID int64) ([]Folder, e
 			id, det, over := store.Int(r[0]), store.Str(r[3]), store.Str(r[4])
 			pri := 0
 			switch {
+			case over == role && det == role:
+				pri = 4
 			case over == role:
 				pri = 3
 			case over == "" && det == role:

@@ -721,12 +721,7 @@ func (p *mailPage) advance(gone []mailItem) {
 	}
 	nextKey := base[next].key()
 	rows := p.shown()
-	nextRow := slices.IndexFunc(rows, func(it mailItem) bool { return it.key() == nextKey })
-	if nextRow < 0 {
-		rt.ThreadID, rt.MessageID = 0, 0
-		p.reader.sync(false)
-		return
-	}
+	nextRow := slices.IndexFunc(rows, func(it mailItem) bool { return it.key() == nextKey }) // never -1: skip excludes leaving rows
 	// Chosen as a click chooses it: the list keeps cur on a row its selection holds.
 	l := p.ls()
 	l.sel.Clear()

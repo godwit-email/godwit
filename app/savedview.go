@@ -209,7 +209,7 @@ func (p *mailPage) viewEntries(rows []mailItem) []listEntry {
 				grp = append(grp, i)
 			}
 		}
-		if len(grp) == 0 && hidden[g.id] > 0 {
+		if len(grp) == 0 && hidden[g.id] > 0 && g.total <= hidden[g.id] {
 			continue
 		}
 		out = append(out, listEntry{head: cmp.Or(g.name, i18n.T("view.other")), group: g.id, count: max(0, g.total-hidden[g.id])})
