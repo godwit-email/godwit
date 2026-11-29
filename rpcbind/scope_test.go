@@ -88,7 +88,9 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 		"ListFolders":  {func(w bool) []any { return []any{pick(w, b.ID)} }},
 		"ListThreads": {
 			func(w bool) []any { return []any{core.View{FolderID: pick(w, bMsg.FolderID)}, "", 50} },
-			func(w bool) []any { return []any{core.View{Unified: "starred:" + strconv.FormatInt(pick(w, b.ID), 10)}, "", 50} },
+			func(w bool) []any {
+				return []any{core.View{Unified: "starred:" + strconv.FormatInt(pick(w, b.ID), 10)}, "", 50}
+			},
 			func(bool) []any { return []any{core.View{Unified: "inbox"}, "", 50} },
 		},
 		"ListMessages": {
@@ -110,15 +112,21 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 			func(w bool) []any { return []any{a.ID, "reply", pick(w, bMsg.ID)} },
 		},
 		"SaveDraft": {
-			func(w bool) []any { return []any{core.Draft{ID: pick(w, bDraft.ID), Revision: rev(), Subject: "edited"}} },
+			func(w bool) []any {
+				return []any{core.Draft{ID: pick(w, bDraft.ID), Revision: rev(), Subject: "edited"}}
+			},
 			func(w bool) []any { return []any{core.Draft{ID: pick(w, bDraft.ID), Subject: "edited"}} },
 			func(w bool) []any { return []any{core.Draft{AccountID: pick(w, b.ID), Mode: "new", Subject: "edited"}} },
 		},
 		"AddAttachmentAt": {func(w bool) []any { return []any{pick(w, bDraft.ID), rev(), img, true} }},
 		"RequestMCPSend":  {func(w bool) []any { return []any{pick(w, bDraft.ID), rev()} }},
 		"SetThreadDeadline": {
-			func(w bool) []any { return []any{pick(w, bMsg.ThreadID), core.Deadline{Date: tomorrow, MessageID: pick(w, bMsg.ID)}} },
-			func(w bool) []any { return []any{aMsg.ThreadID, core.Deadline{Date: tomorrow, MessageID: pick(w, bMsg.ID)}} },
+			func(w bool) []any {
+				return []any{pick(w, bMsg.ThreadID), core.Deadline{Date: tomorrow, MessageID: pick(w, bMsg.ID)}}
+			},
+			func(w bool) []any {
+				return []any{aMsg.ThreadID, core.Deadline{Date: tomorrow, MessageID: pick(w, bMsg.ID)}}
+			},
 		},
 		"SavedViews":    {func(bool) []any { return nil }},
 		"ViewContents":  {func(bool) []any { return []any{viewID, 50} }},
