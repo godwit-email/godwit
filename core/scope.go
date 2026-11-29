@@ -3,7 +3,10 @@ package core
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/godwit-email/godwit/core/events"
@@ -125,6 +128,64 @@ func (s *Service) SetMCPScope(ctx context.Context, sc MCPScope) error {
 	s.bus.Publish(events.Event{Type: events.SettingsChanged})
 	return nil
 }
+
+// accessScope is the mcp role's scope for one call (ADR 0045), read from the
+// database each time so a change applies to the next call; nil, no limit, for
+// every other caller and while the user set none. Its predicates go into a
+// method's own WHERE: what is outside the scope takes the same path as what
+// does not exist. A scope it cannot read gives nothing.
+type accessScope struct {
+	whole string // the IDs of the accounts given whole, as an SQL list
+}
+
+func (s *Service) accessScope(ctx context.Context) *accessScope {
+	if src, _ := ctx.Value(externalSourceKey{}).(string); src != AuditMCP || uiSessionFromContext(ctx) != nil {
+		return nil
+	}
+	sc, err := s.mcpScope(ctx)
+	if err != nil {
+		slog.Default().Warn("could not read the MCP scope: the call sees no mail", "err", err)
+		return &accessScope{}
+	}
+	if !sc.Scoped {
+		return nil
+	}
+	var ids []string
+	for _, a := range sc.Accounts {
+		// shortcut: an account given in part (folders, labels) is outside every predicate, no mail at all, until #932 adds them.
+		if a.Whole {
+			ids = append(ids, strconv.FormatInt(a.AccountID, 10))
+		}
+	}
+	return &accessScope{whole: strings.Join(ids, ",")}
+}
+
+// in is col IN the whole accounts; "1" for no limit.
+func (sc *accessScope) in(col string) string {
+	if sc == nil {
+		return "1"
+	}
+	return col + " IN (" + sc.whole + ")" // SQLite takes an empty list: nothing
+}
+
+// accounts is the condition on an account ID column that the account is in the scope.
+func (sc *accessScope) accounts(col string) string { return sc.in(col) }
+
+// folders is the condition on folders alias f that the folder is in the scope.
+func (sc *accessScope) folders(f string) string { return sc.in(f + ".account_id") }
+
+// messages is the condition on messages alias m that the message is in the scope.
+func (sc *accessScope) messages(m string) string { return sc.in(m + ".account_id") }
+
+// threads is the condition on threads alias t that the conversation has mail in the scope.
+func (sc *accessScope) threads(t string) string { return sc.in(t + ".account_id") }
+
+// drafts is the condition on drafts alias d that the draft is in the scope.
+func (sc *accessScope) drafts(d string) string { return sc.in(d + ".account_id") }
+
+// books is the condition on address_books alias ab that its contacts are in
+// the scope: only books bound to an account given whole, never a standalone one.
+func (sc *accessScope) books(ab string) string { return sc.in(ab + ".account_id") }
 
 // widenedBy says whether next lets the mcp role read anything prev does not.
 func (prev MCPScope) widenedBy(next MCPScope) bool {

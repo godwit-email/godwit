@@ -335,7 +335,8 @@ func (s *Service) deadlinesIn(ctx context.Context, now time.Time, statuses map[i
 	rows, err := s.db.Query(ctx, `SELECT d.thread_id, COALESCE(d.due_date, ''), d.due_time, d.source, COALESCE(d.message_id, 0), d.quote, d.set_at,
 		COALESCE(m.thread_id, 0), COALESCE(m.date, 0), COALESCE(a.archived_at, 0), d.set_version, COALESCE(a.archived_version, 0)
 		FROM thread_deadlines d LEFT JOIN messages m ON m.id = d.message_id
-		LEFT JOIN archive_marks a ON a.thread_id = d.thread_id WHERE d.thread_id IN (SELECT value FROM json_each(?))`, intList(threadIDs))
+		LEFT JOIN archive_marks a ON a.thread_id = d.thread_id WHERE d.thread_id IN (SELECT value FROM json_each(?))
+		AND EXISTS (SELECT 1 FROM threads t WHERE t.id = d.thread_id AND `+s.accessScope(ctx).threads("t")+`)`, intList(threadIDs))
 	if err != nil {
 		return nil, err
 	}

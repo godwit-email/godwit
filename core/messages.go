@@ -126,7 +126,7 @@ func (s *Service) addressBookNames(ctx context.Context, keys []string) (map[stri
 			JOIN address_book_cards c ON c.id = e.card_id
 			JOIN address_book_collections col ON col.id = c.collection_id AND col.enabled = 1
 			JOIN address_books ab ON ab.id = col.address_book_id
-			WHERE e.addr_key IN (`+placeholders(len(c))+`) AND c.fn <> ''
+			WHERE e.addr_key IN (`+placeholders(len(c))+`) AND c.fn <> '' AND `+s.accessScope(ctx).books("ab")+`
 			ORDER BY `+abPriority+`, col.id ASC, c.href ASC`, args...)
 		if err != nil {
 			return nil, err
@@ -317,6 +317,7 @@ func (s *Service) ListMessages(ctx context.Context, v View, cursor string, limit
 		from, date, id = "message_locations l JOIN messages m ON m.id = l.message_id", "l.date", "l.message_id"
 		cond, args = "l.folder_id = ? AND l.shown = 1 AND "+notPurgedCond, []any{v.FolderID}
 	}
+	cond += " AND " + s.accessScope(ctx).messages("m")
 	if cursor != "" {
 		d, i, err := decodeCursor(cursor)
 		if err != nil {
@@ -423,7 +424,7 @@ func (s *Service) withSenders(ctx context.Context, q SearchQuery) (SearchQuery, 
 
 // searchMessages lists the messages (alias m) matching cond, newest first.
 func (s *Service) searchMessages(ctx context.Context, cond string, args []any, limit int) ([]MessageSummary, error) {
-	rows, err := s.db.Query(ctx, "SELECT "+msgCols+" FROM messages m WHERE "+cond+" ORDER BY m.date DESC, m.id DESC LIMIT ?",
+	rows, err := s.db.Query(ctx, "SELECT "+msgCols+" FROM messages m WHERE ("+cond+") AND "+s.accessScope(ctx).messages("m")+" ORDER BY m.date DESC, m.id DESC LIMIT ?",
 		append(args, clampLimit(limit))...)
 	if err != nil {
 		return nil, err

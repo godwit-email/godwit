@@ -70,7 +70,8 @@ var ErrStaleDraft = errors.New("draft changed since it was loaded")
 // checkWritable is ErrStaleDraft while an outbox item holds the draft. The
 // caller holds editMu, so no Send queues the draft until it unlocks.
 func (s *Service) checkWritable(ctx context.Context, draftID int64) error {
-	rows, err := s.db.Query(ctx, "SELECT 1 FROM outbox WHERE draft_id = ? LIMIT 1", draftID)
+	rows, err := s.db.Query(ctx, "SELECT 1 FROM outbox WHERE draft_id = ? AND EXISTS (SELECT 1 FROM drafts d WHERE d.id = outbox.draft_id AND "+
+		s.accessScope(ctx).drafts("d")+") LIMIT 1", draftID)
 	if err != nil {
 		return err
 	}
@@ -246,7 +247,7 @@ func signatureHTML(sig string, cids map[string]bool, delim bool) string {
 // sourceMessage rebuilds what replying and forwarding need from the stored message.
 func (s *Service) sourceMessage(ctx context.Context, accountID, id int64) (*mail.Parsed, error) {
 	rows, err := s.db.Query(ctx, `SELECT message_id, subject, from_addr, reply_to, to_addrs, cc_addrs, date, body_text, body_html
-		FROM messages WHERE id = ? AND (account_id = ? OR account_id IN (SELECT id FROM accounts WHERE kind = ?))`, id, accountID, KindLocalArchive) // a local archive's mail is answered from another account (ADR 0036)
+		FROM messages m WHERE id = ? AND (account_id = ? OR account_id IN (SELECT id FROM accounts WHERE kind = ?)) AND `+s.accessScope(ctx).messages("m"), id, accountID, KindLocalArchive) // a local archive's mail is answered from another account (ADR 0036)
 	if err != nil {
 		return nil, err
 	}
@@ -357,8 +358,9 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 	if err := s.checkWritable(ctx, d.ID); err != nil {
 		return Draft{}, err
 	}
+	inScope := s.accessScope(ctx).drafts("drafts")
 	q, args := `UPDATE drafts SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, reply_to = ?, subject = ?,
-		body_html = ?, updated_at = ?, revision = revision + 1, from_program = MAX(from_program, ?) WHERE id = ?`,
+		body_html = ?, updated_at = ?, revision = revision + 1, from_program = MAX(from_program, ?) WHERE id = ? AND `+inScope,
 		[]any{encodeList(d.To), encodeList(d.Cc), encodeList(d.Bcc), d.ReplyTo, d.Subject, d.HTML, now, fromProgram(ctx), d.ID}
 	if d.Revision != 0 {
 		q, args = q+" AND revision = ?", append(args, d.Revision)
@@ -368,7 +370,7 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 		return Draft{}, err
 	}
 	if r.Changes == 0 && d.Revision != 0 {
-		rows, err := s.db.Query(ctx, "SELECT 1 FROM drafts WHERE id = ?", d.ID)
+		rows, err := s.db.Query(ctx, "SELECT 1 FROM drafts WHERE id = ? AND "+inScope, d.ID)
 		if err != nil {
 			return Draft{}, err
 		}
@@ -385,7 +387,7 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 // ListDrafts returns the account's drafts, most recently saved first. Drafts
 // in the outbox are not listed.
 func (s *Service) ListDrafts(ctx context.Context, accountID int64) ([]Draft, error) {
-	rows, err := s.db.Query(ctx, `SELECT id FROM drafts WHERE account_id = ?
+	rows, err := s.db.Query(ctx, `SELECT id FROM drafts WHERE account_id = ? AND `+s.accessScope(ctx).drafts("drafts")+`
 		AND id NOT IN (SELECT draft_id FROM outbox WHERE draft_id IS NOT NULL) ORDER BY updated_at DESC, id DESC`, accountID)
 	if err != nil {
 		return nil, err
@@ -424,7 +426,7 @@ func (s *Service) DraftForApproval(ctx context.Context, approvalID int64) (int64
 // read, covering rows stored before SaveDraft sanitized.
 func (s *Service) GetDraft(ctx context.Context, id int64) (Draft, error) {
 	rows, err := s.db.Query(ctx, `SELECT account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs, reply_to,
-		subject, body_html, updated_at, revision, from_program, scheduled_for FROM drafts WHERE id = ?`, id)
+		subject, body_html, updated_at, revision, from_program, scheduled_for FROM drafts WHERE id = ? AND `+s.accessScope(ctx).drafts("drafts"), id)
 	if err != nil {
 		return Draft{}, err
 	}
@@ -556,7 +558,7 @@ func (s *Service) addAttachment(ctx context.Context, draftID, rev int64, filenam
 
 // draftRevision is the draft's stored revision.
 func (s *Service) draftRevision(ctx context.Context, draftID int64) (int64, error) {
-	rows, err := s.db.Query(ctx, "SELECT revision FROM drafts WHERE id = ?", draftID)
+	rows, err := s.db.Query(ctx, "SELECT revision FROM drafts WHERE id = ? AND "+s.accessScope(ctx).drafts("drafts"), draftID)
 	if err != nil {
 		return 0, err
 	}

@@ -554,7 +554,7 @@ func (s *Service) placed(ctx context.Context, e *viewEval, viewID int64, d Saved
 	}
 	cols := []string{"t.id", "COALESCE(t.last_date, 0)", groupCase + " AS g", e.inThread(e.unread), addedSQL}
 	args = append(args, addedArg)
-	where := e.inThread("1")
+	where := e.inThread("1") + " AND " + s.accessScope(ctx).threads("t")
 	if needsStatus(d.Match, d.Conditions) {
 		// Only conversations with a 回复状态 can meet them, so all history isn't walked.
 		ids := slices.Clone(exceptions[ViewExceptionAdded])

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -68,6 +69,56 @@ func TestMCPScopeRejectsMismatch(t *testing.T) {
 	got, err := e.s.MCPScope(bg)
 	require.NoError(t, err)
 	assert.Equal(t, MCPScope{}, got, "nothing written")
+}
+
+// The mcp role reads what the scope gives and fails closed (ADR 0045): an
+// account added later stays out, an account given only in part gives no
+// mail until folder and label predicates exist (#932), and with the only
+// account listed deleted the mcp role sees nothing, not everything; the
+// other callers still read every account.
+func TestMCPScopeFailsClosed(t *testing.T) {
+	mcp := WithExternalSource(bg, AuditMCP)
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", eml("a@x", "Bob <bob@example.com>", "alice@example.com", "for alice", "Mon, 05 Oct 2026 09:00:00 +0000", "b"))
+	e.sync(t)
+	require.NoError(t, e.s.SetMCPScope(bg, MCPScope{Scoped: true, Accounts: []MCPScopeAccount{{AccountID: e.acc.ID, Whole: true}}}))
+	b := e.second(t)
+	b.put(t, "INBOX", eml("c@x", "Bob <bob@example.com>", "carol@example.com", "for carol", "Mon, 05 Oct 2026 10:00:00 +0000", "b"))
+	b.sync(t)
+	sees := func(ctx context.Context) (accounts []int64, subjects []string) {
+		accs, err := e.s.ListAccounts(ctx)
+		require.NoError(t, err)
+		for _, a := range accs {
+			accounts = append(accounts, a.ID)
+		}
+		p, err := e.s.ListThreads(ctx, View{Unified: "inbox"}, "", 50)
+		require.NoError(t, err)
+		for _, it := range p.Items {
+			subjects = append(subjects, it.Subject)
+		}
+		return accounts, subjects
+	}
+
+	accs, subjects := sees(mcp)
+	assert.Equal(t, []int64{e.acc.ID}, accs, "added later, carol's account stays out")
+	assert.Equal(t, []string{"for alice"}, subjects)
+	accs, subjects = sees(bg)
+	assert.Len(t, accs, 2)
+	assert.Len(t, subjects, 2)
+
+	require.NoError(t, e.s.SetMCPScope(bg, MCPScope{Scoped: true, Accounts: []MCPScopeAccount{{AccountID: b.acc.ID, FolderIDs: []int64{b.folderID(t, "INBOX")}}}}))
+	accs, subjects = sees(mcp)
+	assert.Empty(t, accs, "a partial account gives nothing yet")
+	assert.Empty(t, subjects)
+
+	require.NoError(t, e.s.SetMCPScope(bg, MCPScope{Scoped: true, Accounts: []MCPScopeAccount{{AccountID: e.acc.ID, Whole: true}}}))
+	require.NoError(t, e.s.RemoveAccount(bg, e.acc.ID))
+	accs, subjects = sees(mcp)
+	assert.Empty(t, accs, "nothing, not everything")
+	assert.Empty(t, subjects)
+	accs, subjects = sees(bg)
+	assert.Equal(t, []int64{b.acc.ID}, accs)
+	assert.Equal(t, []string{"for carol"}, subjects)
 }
 
 // The scope only narrows as data changes (ADR 0045): an account added later
