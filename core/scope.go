@@ -135,9 +135,16 @@ func (s *Service) SetMCPScope(ctx context.Context, sc MCPScope) error {
 // method's own WHERE: what is outside the scope takes the same path as what
 // does not exist. A scope it cannot read gives nothing.
 type accessScope struct {
-	whole, part string   // the IDs of the accounts given whole and in part, as SQL lists
-	chosen      string   // the IDs of the chosen folders
-	labels      []string // per account given labels: the condition on message_labels sml, %[1]s the messages alias
+	whole, part string        // the IDs of the accounts given whole and in part, as SQL lists
+	chosen      string        // the IDs of the chosen folders
+	labels      []scopeLabels // the accounts given in part with labels
+}
+
+// scopeLabels are an account's chosen labels: labels are not an account's
+// own, so the account says whose mail they reach.
+type scopeLabels struct {
+	account int64
+	ids     []int64
 }
 
 func (s *Service) accessScope(ctx context.Context) *accessScope {
@@ -153,15 +160,15 @@ func (s *Service) accessScope(ctx context.Context) *accessScope {
 		return nil
 	}
 	var whole, part, folders []int64
-	var labels []string
+	var labels []scopeLabels
 	for _, a := range sc.Accounts {
 		if a.Whole {
 			whole = append(whole, a.AccountID)
 			continue
 		}
 		part, folders = append(part, a.AccountID), append(folders, a.FolderIDs...)
-		if len(a.LabelIDs) > 0 { // labels are not an account's own: the account says whose mail
-			labels = append(labels, "%[1]s.account_id = "+strconv.FormatInt(a.AccountID, 10)+" AND sml.label_id IN ("+sqlList(a.LabelIDs)+")")
+		if len(a.LabelIDs) > 0 {
+			labels = append(labels, scopeLabels{a.AccountID, a.LabelIDs})
 		}
 	}
 	return &accessScope{whole: sqlList(whole), part: sqlList(part), chosen: sqlList(folders), labels: labels}
@@ -183,23 +190,25 @@ func (sc *accessScope) in(col string) string {
 	return col + " IN (" + sc.whole + ")" // SQLite takes an empty list: nothing
 }
 
-// orPart is in(col), or col IN the accounts given in part and cond holds.
-func (sc *accessScope) orPart(col, cond string) string {
-	if sc == nil || sc.part == "" {
+// orPart is in(col), or col IN the accounts given in part and cond holds;
+// cond is built only when an account is.
+func (sc *accessScope) orPart(col string, cond func() string) string {
+	if !sc.hasPart() {
 		return sc.in(col)
 	}
-	return "(" + sc.in(col) + " OR " + col + " IN (" + sc.part + ") AND " + cond + ")"
+	return "(" + sc.in(col) + " OR " + col + " IN (" + sc.part + ") AND " + cond() + ")"
 }
 
+func (sc *accessScope) hasPart() bool { return sc != nil && sc.part != "" }
+
 // accounts is the condition on an account ID column that the account is in the scope.
-func (sc *accessScope) accounts(col string) string { return sc.orPart(col, "1") }
+func (sc *accessScope) accounts(col string) string {
+	return sc.orPart(col, func() string { return "1" })
+}
 
 // folders is the condition on folders alias f that the folder is in the scope.
 func (sc *accessScope) folders(f string) string {
-	if sc == nil || sc.part == "" {
-		return sc.in(f + ".account_id")
-	}
-	return sc.orPart(f+".account_id", f+".id IN ("+sc.chosen+")")
+	return sc.orPart(f+".account_id", func() string { return f + ".id IN (" + sc.chosen + ")" })
 }
 
 // folder is the condition that folder id, when set, is in the scope: a
@@ -215,20 +224,48 @@ func (sc *accessScope) folder(id int64) string {
 // scope: its account is given whole, or it shows in a chosen folder, or it
 // carries a chosen label.
 func (sc *accessScope) messages(m string) string {
-	if sc == nil || sc.part == "" {
-		return sc.in(m + ".account_id")
-	}
-	cond := "EXISTS (SELECT 1 FROM message_locations sl WHERE sl.message_id = " + m + ".id AND sl.shown AND sl.folder_id IN (" + sc.chosen + "))"
-	if len(sc.labels) > 0 {
-		cond = "(" + cond + " OR EXISTS (SELECT 1 FROM message_labels sml WHERE sml.message_id = " + m + ".id AND sml.active = 1 AND (" +
-			fmt.Sprintf(strings.Join(sc.labels, " OR "), m) + ")))"
-	}
-	return sc.orPart(m+".account_id", cond)
+	return sc.orPart(m+".account_id", func() string {
+		cond := "EXISTS (SELECT 1 FROM message_locations sl WHERE sl.message_id = " + m + ".id AND sl.shown AND sl.folder_id IN (" + sc.chosen + "))"
+		if len(sc.labels) == 0 {
+			return cond
+		}
+		of := make([]string, len(sc.labels))
+		for i, l := range sc.labels {
+			of[i] = m + ".account_id = " + strconv.FormatInt(l.account, 10) + " AND sml.label_id IN (" + sqlList(l.ids) + ")"
+		}
+		return "(" + cond + " OR EXISTS (SELECT 1 FROM message_labels sml WHERE sml.message_id = " + m + ".id AND sml.active = 1 AND (" +
+			strings.Join(of, " OR ") + ")))"
+	})
 }
 
 // threads is the condition on threads alias t that the conversation has mail in the scope.
 func (sc *accessScope) threads(t string) string {
-	return sc.orPart(t+".account_id", "EXISTS (SELECT 1 FROM messages sm WHERE sm.thread_id = "+t+".id AND "+sc.messages("sm")+")")
+	return sc.orPart(t+".account_id", func() string {
+		return "EXISTS (SELECT 1 FROM messages sm WHERE sm.thread_id = " + t + ".id AND " + sc.messages("sm") + ")"
+	})
+}
+
+// subject and lastDate are conversation t's subject and newest date as the
+// scope shows it: of an account given in part, those of its mail in the
+// scope (the first message's subject), which may not be the conversation's.
+func (sc *accessScope) subject(t string) string {
+	return sc.ofPart(t, "subject", func() string {
+		return "SELECT sm.subject FROM messages sm WHERE sm.thread_id = " + t + ".id AND " + sc.messages("sm") + " ORDER BY sm.date, sm.id LIMIT 1"
+	})
+}
+
+func (sc *accessScope) lastDate(t string) string {
+	return sc.ofPart(t, "last_date", func() string {
+		return "SELECT max(sm.date) FROM messages sm WHERE sm.thread_id = " + t + ".id AND " + sc.messages("sm")
+	})
+}
+
+// ofPart is t's column col, or what q reads for an account given in part.
+func (sc *accessScope) ofPart(t, col string, q func() string) string {
+	if !sc.hasPart() {
+		return t + "." + col
+	}
+	return "CASE WHEN " + t + ".account_id IN (" + sc.part + ") THEN (" + q() + ") ELSE " + t + "." + col + " END"
 }
 
 // drafts is the condition on drafts alias d that the draft is in the scope:
@@ -236,7 +273,9 @@ func (sc *accessScope) threads(t string) string {
 // or a program's new one; the user's own new ones say nothing of which mail
 // they belong with (ADR 0045).
 func (sc *accessScope) drafts(d string) string {
-	return sc.orPart(d+".account_id", "("+d+".mode = 'new' AND "+d+".from_program = 1 OR EXISTS (SELECT 1 FROM messages sm WHERE sm.id = "+d+".source_message_id AND "+sc.messages("sm")+"))")
+	return sc.orPart(d+".account_id", func() string {
+		return "(" + d + ".mode = 'new' AND " + d + ".from_program = 1 OR EXISTS (SELECT 1 FROM messages sm WHERE sm.id = " + d + ".source_message_id AND " + sc.messages("sm") + "))"
+	})
 }
 
 // books is the condition on address_books alias ab that its contacts are in

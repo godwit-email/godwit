@@ -67,18 +67,18 @@ func (s *Service) ListThreads(ctx context.Context, v View, cursor string, limit 
 	}
 	sc := s.accessScope(ctx)
 	where := "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND " + cond + " AND " + sc.messages("m") + ") AND " + sc.folder(v.FolderID)
+	last := sc.lastDate("t") // the mail in the scope's: so a page is ordered, and a cursor reads
 	if cursor != "" {
 		d, id, err := decodeCursor(cursor)
 		if err != nil {
 			return ThreadPage{}, err
 		}
-		where += " AND (t.last_date < ? OR (t.last_date = ? AND t.id < ?))"
+		where += " AND (" + last + " < ? OR (" + last + " = ? AND t.id < ?))"
 		args = append(args, d, d, id)
 	}
 	limit = clampLimit(limit)
-	// shortcut: subject and last date are the conversation's (its first and newest message), in the mcp scope or not; derive them from the mail in the scope if a reply's subject must not show its thread's.
-	rows, err := s.db.Query(ctx, "SELECT t.id, t.subject, t.last_date FROM threads t WHERE "+where+
-		" ORDER BY t.last_date DESC, t.id DESC LIMIT ?", append(args, limit+1)...)
+	rows, err := s.db.Query(ctx, "SELECT t.id, "+sc.subject("t")+", "+last+" FROM threads t WHERE "+where+
+		" ORDER BY "+last+" DESC, t.id DESC LIMIT ?", append(args, limit+1)...)
 	if err != nil {
 		return ThreadPage{}, err
 	}
@@ -184,7 +184,7 @@ func (s *Service) fillThreads(ctx context.Context, items []ThreadSummary, only s
 // GetThread returns the thread's messages by date ascending.
 func (s *Service) GetThread(ctx context.Context, id int64) (Thread, error) {
 	sc := s.accessScope(ctx)
-	rows, err := s.db.Query(ctx, "SELECT t.subject, a.email, a.id FROM threads t JOIN accounts a ON a.id = t.account_id WHERE t.id = ? AND "+sc.threads("t"), id)
+	rows, err := s.db.Query(ctx, "SELECT "+sc.subject("t")+", a.email, a.id FROM threads t JOIN accounts a ON a.id = t.account_id WHERE t.id = ? AND "+sc.threads("t"), id)
 	if err != nil {
 		return Thread{}, err
 	}

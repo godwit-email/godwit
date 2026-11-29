@@ -117,7 +117,9 @@ func (s *Service) mailPeople(ctx context.Context, roles map[int64]string) (mailP
 			sent = append(sent, id)
 		}
 	}
-	rows, err := s.db.Query(ctx, "SELECT from_addr, to_addrs, cc_addrs FROM messages m WHERE "+shownIn("(SELECT value FROM json_each(?))")+" ORDER BY date DESC LIMIT ?", intList(sent), sentMailRead)
+	// To the mcp role, only the sent mail in its scope says who the user wrote to.
+	rows, err := s.db.Query(ctx, "SELECT from_addr, to_addrs, cc_addrs FROM messages m WHERE "+shownIn("(SELECT value FROM json_each(?))")+" AND "+
+		s.accessScope(ctx).messages("m")+" ORDER BY date DESC LIMIT ?", intList(sent), sentMailRead)
 	if err != nil {
 		return p, err
 	}
@@ -146,7 +148,8 @@ func (s *Service) replyStatuses(ctx context.Context, now int64) (map[int64]reply
 	if err != nil {
 		return nil, err
 	}
-	threads, err := s.logicalMails(ctx, roles, "t.last_date >= ?", cutoff)
+	// To the mcp role a conversation is its mail in the scope: a reply outside it never shows in its status.
+	threads, err := s.logicalMails(ctx, roles, "t.last_date >= ? AND "+s.accessScope(ctx).messages("m"), cutoff)
 	if err != nil {
 		return nil, err
 	}
@@ -214,10 +217,13 @@ func (s *Service) logicalMails(ctx context.Context, roles map[int64]string, cond
 	return threads, nil
 }
 
-// repliedAt is, by conversation, when a reply was last queued here (not failed).
+// repliedAt is, by conversation, when a reply was last queued here (not
+// failed). To the mcp role, only of the accounts given whole: of one given in
+// part, the reply shows once its copy in a chosen folder does.
 func (s *Service) repliedAt(ctx context.Context) (map[int64]int64, error) {
 	replied, err := s.db.Query(ctx, `SELECT r.thread_id, max(r.at) FROM reply_records r LEFT JOIN outbox o ON o.id = r.outbox_id
-		WHERE COALESCE(o.state, '') != 'failed' GROUP BY r.thread_id`)
+		WHERE COALESCE(o.state, '') != 'failed' AND EXISTS (SELECT 1 FROM threads t WHERE t.id = r.thread_id AND `+s.accessScope(ctx).in("t.account_id")+`)
+		GROUP BY r.thread_id`)
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/godwit-email/godwit/core/internal/testmail"
@@ -150,6 +151,69 @@ func TestMCPScopeNarrowsOnDelete(t *testing.T) {
 	got, err = e.s.MCPScope(bg)
 	require.NoError(t, err)
 	assert.Equal(t, MCPScope{Scoped: true}, got, "nothing, not everything; %d stays out", b.acc.ID)
+}
+
+// A conversation of an account given in part reads as its mail in the scope
+// alone (ADR 0045): the user's reply in Sent, not given, moves neither its date
+// nor its place, and leaves it 未回复 to the mcp role, whose views and reply
+// dates read so, and whose view of who the user wrote to leaves that reply out.
+func TestMCPScopeConversationOfItsMailInScope(t *testing.T) {
+	mcp := WithExternalSource(bg, AuditMCP)
+	e := newSendEnv(t, false)
+	hour := func(h float64) string { return e.viewAt(h / 24) }
+	e.put(t, "INBOX", eml("ask@x", "Erin <erin@example.com>", "alice@example.com", "Ask", hour(3), "Can you?"))
+	e.put(t, "Sent", eml("re@x", "alice@example.com", "erin@example.com", "Re: Ask", hour(1), "Yes.", "In-Reply-To: <ask@x>"))
+	e.put(t, "INBOX", eml("later@x", "Frank <frank@example.com>", "alice@example.com", "Later", hour(2), "Hi."))
+	e.sync(t)
+	require.NoError(t, e.s.SetMCPScope(bg, MCPScope{Scoped: true, Accounts: []MCPScopeAccount{{AccountID: e.acc.ID, FolderIDs: []int64{e.folderID(t, "INBOX")}}}}))
+	ask := e.idOf(t, "ask@x")
+
+	first, err := e.s.ListThreads(mcp, View{Unified: "inbox"}, "", 1)
+	require.NoError(t, err)
+	require.Len(t, first.Items, 1)
+	assert.Equal(t, "Later", first.Items[0].Subject, "ordered by the mail in the scope")
+	next, err := e.s.ListThreads(mcp, View{Unified: "inbox"}, first.NextCursor, 1)
+	require.NoError(t, err)
+	require.Len(t, next.Items, 1)
+	assert.Equal(t, "Ask", next.Items[0].Subject)
+	msg, err := e.s.GetMessageText(bg, ask)
+	require.NoError(t, err)
+	assert.Equal(t, msg.Date.Unix(), next.Items[0].LastDate.Unix(), "its date is the newest mail in the scope")
+	all, err := e.s.ListThreads(bg, View{Unified: "inbox"}, "", 1)
+	require.NoError(t, err)
+	assert.Equal(t, "Ask", all.Items[0].Subject, "unscoped, the reply makes it the newest")
+
+	shown := func(ctx context.Context, c RuleCondition) []string {
+		id, err := e.s.SaveView(bg, SavedView{Name: c.Field, Icon: "team", Doc: flatDoc(MatchAll, c)})
+		require.NoError(t, err)
+		got, err := e.s.ViewContents(ctx, id, 50)
+		require.NoError(t, err)
+		var out []string
+		for _, g := range got.Groups {
+			for _, r := range g.Items {
+				out = append(out, r.Subject)
+			}
+		}
+		return out
+	}
+	assert.Equal(t, []string{"Later", "Ask"}, shown(mcp, condUnreplied), "the reply not given, Ask waits on the user")
+	assert.Equal(t, []string{"Later"}, shown(bg, condUnreplied))
+	assert.Empty(t, shown(mcp, cond(FieldWrote, OpIs, RuleYes)), "that the user wrote to Erin is in the reply")
+	assert.Equal(t, []string{"Ask"}, shown(bg, cond(FieldWrote, OpIs, RuleYes)))
+
+	thread := e.threadOf(t, "ask@x")
+	date := Deadline{Date: e.clock.Now().AddDate(0, 0, 2).Format(time.DateOnly), MessageID: ask, Quote: "Can you?"}
+	_, err = e.s.SetThreadDeadline(WithExternalSource(bg, AuditLocalAPI), thread, date)
+	assert.ErrorIs(t, err, ErrDeadlineNotWaiting)
+	_, err = e.s.SetThreadDeadline(mcp, thread, date)
+	assert.NoError(t, err, "to the mcp role, Ask waits on the user")
+
+	// A reply sent from here is as far outside the scope as its copy in Sent.
+	d, err := e.s.NewDraft(bg, e.acc.ID, "reply", e.idOf(t, "later@x"))
+	require.NoError(t, err)
+	require.NoError(t, e.s.Send(bg, d.ID))
+	assert.Empty(t, shown(bg, condUnreplied))
+	assert.Equal(t, []string{"Ask", "Later"}, shown(mcp, condUnreplied), "Ask first, by its reply date")
 }
 
 // An account given as folders and labels (ADR 0045): a message is in the

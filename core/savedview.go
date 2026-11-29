@@ -552,9 +552,11 @@ func (s *Service) placed(ctx context.Context, e *viewEval, viewID int64, d Saved
 		}
 		groupCase = "CASE " + strings.Join(whens, " ") + " ELSE -1 END"
 	}
-	cols := []string{"t.id", "COALESCE(t.last_date, 0)", groupCase + " AS g", e.inThread(e.unread), addedSQL}
+	sc := s.accessScope(ctx)
+	last := sc.lastDate("t") // of the mail in the scope
+	cols := []string{"t.id", "COALESCE(" + last + ", 0)", groupCase + " AS g", e.inThread(e.unread), addedSQL}
 	args = append(args, addedArg)
-	where := e.inThread("1") + " AND " + s.accessScope(ctx).threads("t")
+	where := e.inThread("1") + " AND " + sc.threads("t")
 	if needsStatus(d.Match, d.Conditions) {
 		// Only conversations with a 回复状态 can meet them, so all history isn't walked.
 		ids := slices.Clone(exceptions[ViewExceptionAdded])
@@ -573,7 +575,7 @@ func (s *Service) placed(ctx context.Context, e *viewEval, viewID int64, d Saved
 	args = append(append(args, a...), addedArg)
 	where += " AND t.id NOT IN (SELECT value FROM json_each(?))"
 	args = append(args, intList(exceptions[ViewExceptionRemoved]))
-	rows, err := s.db.Query(ctx, "SELECT "+strings.Join(cols, ", ")+" FROM threads t WHERE "+where+" ORDER BY t.last_date DESC, t.id DESC", args...)
+	rows, err := s.db.Query(ctx, "SELECT "+strings.Join(cols, ", ")+" FROM threads t WHERE "+where+" ORDER BY "+last+" DESC, t.id DESC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -745,7 +747,7 @@ func (s *Service) threadSubjects(ctx context.Context, items []ThreadSummary) (ma
 	for i, t := range items {
 		args[i] = t.ID
 	}
-	rows, err := s.db.Query(ctx, "SELECT id, subject FROM threads WHERE id IN ("+placeholders(len(args))+")", args...)
+	rows, err := s.db.Query(ctx, "SELECT t.id, "+s.accessScope(ctx).subject("t")+" FROM threads t WHERE t.id IN ("+placeholders(len(args))+")", args...)
 	if err != nil {
 		return nil, err
 	}

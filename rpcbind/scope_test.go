@@ -83,6 +83,27 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	archived := must(t)(e.Svc.ListMessages(ctx, core.View{FolderID: cArchive}, "", 0)).(core.MessagePage).Items
 	require.Len(t, archived, 2)
 	cReply, cArchived := archived[1], archived[0] // newest first
+	// A conversation C's INBOX holds one message of: begun (so named) and last
+	// answered in Projects, which C does not give, the answer asking for a reply date.
+	require.NoError(t, e.IMAP(c.ID).User.Create("Projects", nil))
+	now := time.Now()
+	e.Deliver(t, c.ID, "Projects", coretest.Msg("Zq7 Lead <zq7l@leak.example>", "cora@example.com", "Zq7 kickoff", "Zq7 kickoff body.",
+		coretest.MessageID("zq7-kick@x"), coretest.Date(now.Add(-3*time.Hour))))
+	e.Deliver(t, c.ID, "INBOX", coretest.Msg("dave@example.com", "cora@example.com", "Cora status", "Status.",
+		coretest.MessageID("cora-status@x"), coretest.InReplyTo("zq7-kick@x"), coretest.Date(now.Add(-2*time.Hour))))
+	e.Deliver(t, c.ID, "Projects", coretest.Msg("Zq7 Lead <zq7l@leak.example>", "cora@example.com", "Re: Cora status", "Zq7 asks: reply by Friday.",
+		coretest.InReplyTo("cora-status@x"), coretest.Date(now.Add(-time.Hour))))
+	var cStatus, cAsk core.MessageSummary
+	for _, m := range must(t)(e.Svc.Search(ctx, c.ID, "Cora status", 50)).([]core.MessageSummary) {
+		switch m.Subject {
+		case "Cora status":
+			cStatus = m
+		case "Re: Cora status":
+			cAsk = m
+		}
+	}
+	require.NotZero(t, cAsk.ID)
+	require.Equal(t, cStatus.ThreadID, cAsk.ThreadID)
 	chosen := must(t)(e.Svc.CreateLabel(ctx, core.LabelInput{Name: "Chosen", Color: "gray", Icon: "folder-3"})).(core.Label)
 	other := must(t)(e.Svc.CreateLabel(ctx, core.LabelInput{Name: "Other", Color: "gray", Icon: "folder-3"})).(core.Label)
 	require.NoError(t, e.Svc.SetLabel(ctx, []int64{cArchived.ID}, other.ID, true))
@@ -97,6 +118,9 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	mcp, full, ui := dial(t, dir, rpc.RoleMCP), dial(t, dir, rpc.RoleFull), dial(t, dir, rpc.RoleUI)
 	// The user's own 期限 on B's thread, which outranks a program's.
 	require.NoError(t, ui.Call(ctx, "SetThreadDeadline", nil, bMsg.ThreadID, core.Deadline{Date: time.Now().AddDate(0, 0, 3).Format(time.DateOnly)}))
+	// A program's, quoting the answer C does not give.
+	require.NoError(t, full.Call(ctx, "SetThreadDeadline", nil, cAsk.ThreadID,
+		core.Deadline{Date: time.Now().AddDate(0, 0, 2).Format(time.DateOnly), MessageID: cAsk.ID, Quote: "Zq7 asks: reply by Friday."}))
 
 	const gone = 987654 // an ID nothing ever had
 	pick := func(withB bool, id int64) int64 {
@@ -131,6 +155,7 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 			func(bool) []any { return []any{aMsg.ThreadID} },
 			func(w bool) []any { return []any{pick(w, cArchived.ThreadID)} },
 			func(bool) []any { return []any{cReply.ThreadID} },
+			func(bool) []any { return []any{cStatus.ThreadID} },
 		},
 		"GetMessageText": {
 			func(w bool) []any { return []any{pick(w, bMsg.ID)} },
