@@ -420,6 +420,32 @@ func TestMailDragThreadKeepsSentReplyInSent(t *testing.T) {
 
 // TestMailDragFromStarredKeepsRowOpen moves a starred message from the Starred
 // view into a custom folder while keeping it visible and open in Starred.
+// A drop on Archive from a view that is not a folder (Starred here) archives
+// as the Archive action does, with its Undo toast.
+func TestMailDragFromStarredToArchiveOffersUndo(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	acc := accs[0]
+	h.put(acc, "INBOX", coretest.Msg("bob@example.com", acc.Email, "StarArchive", "body"))
+	h.syncNow(acc)
+	h.waitMail("StarArchive in Inbox", func() bool { return h.tt.HasText("StarArchive") })
+	inbox, archive := h.folderOf(acc, "inbox"), h.folderOf(acc, "archive")
+	page, err := h.env.Svc.ListMessages(context.Background(), core.View{FolderID: inbox.ID}, "", 10)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("inbox messages = %+v, err = %v", page.Items, err)
+	}
+	if err := h.env.Svc.SetFlags(context.Background(), []int64{page.Items[0].ID}, []string{`\Flagged`}, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.click(i18n.T("mail.unified.starred"))
+	h.waitMail("StarArchive in Starred", func() bool {
+		return h.app.route.View.Unified == "starred" && h.tt.HasText("StarArchive")
+	})
+	h.dragMail("StarArchive", i18n.T("mail.folder.archive"))
+	h.waitMail("archived with undo toast", func() bool {
+		return h.countIn(archive) == 1 && h.countIn(inbox) == 0 && h.tt.HasText(i18n.T("compose.undo"))
+	})
+}
+
 func TestMailDragFromStarredKeepsRowOpen(t *testing.T) {
 	h, accs := mailHarness(t, nil, "alice@example.com")
 	acc := accs[0]

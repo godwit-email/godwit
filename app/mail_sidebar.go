@@ -714,8 +714,10 @@ func (p *mailPage) dropOnFolder(d mailDrag, f core.Folder) {
 	p.spring.closeAll(p)
 	leaves := p.dropLeavesView(d, f)
 	if f.Role == "archive" {
-		archiveIntent := d.saved || (!d.searched && d.fromView.Unified == "inbox")
-		if !archiveIntent && !d.searched && d.fromView.FolderID != 0 {
+		// Only a folder view other than Inbox (a rescue from Trash, Junk or a
+		// custom folder) moves plainly; every other view archives as Archive does.
+		archiveIntent := d.saved || d.searched || d.fromView.FolderID == 0
+		if !archiveIntent {
 			if src, ok := p.folder(d.fromView.FolderID); ok && src.Role == "inbox" {
 				archiveIntent = true
 			}
@@ -914,6 +916,8 @@ func (s *sidebarSpring) closeAll(p *mailPage) {
 		s.openStop = nil
 	}
 	s.pendingKey = ""
+	// closeAll runs mid-frame on a drop: endFrame must not start a spring for it.
+	s.frameHoverKey, s.frameHover = "", springEntry{}
 	for k, stop := range s.closeStops {
 		stop()
 		delete(s.closeStops, k)
