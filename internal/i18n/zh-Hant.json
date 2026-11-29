@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "AI 工具能讀到這個帳戶裡勾選的資料夾和標籤。",
   "settings_account_mcp_allow_off": "關掉後，透過 MCP 接入的 AI 工具看不到這個帳戶的郵件、草稿和聯絡人。",
   "settings_account_mcp_range": "範圍",
-  "settings_account_mcp_range_help": "整個帳戶包括之後新建的資料夾。",
+  "settings_account_mcp_range_help": "整個帳戶包括之後新建的資料夾；部分資料夾和標籤只包括勾選的那些。",
   "settings_account_mcp_foot": "和「接入 AI 應用 › AI 工具能存取的郵件」是同一份設定，兩邊改哪邊都行。能執行命令的 AI 工具（如 Claude Code）和指令碼可以繞過。",
   "settings_account_mcp_narrowed": "AI 工具改為只能存取選定的帳戶",
   "settings_account_mcp_narrowed_one": "{arg1} 照舊能存取。",
   "settings_account_mcp_narrowed_many": "其餘 {arg1, number, ::group-off} 個帳戶照舊能存取。",
   "onboarding_mcp_allow": "允許 AI 工具存取這個帳戶",
-  "onboarding_mcp_allow_help": "你限定了 AI 工具能存取的郵件，新帳戶預設不給。"
+  "onboarding_mcp_allow_help": "你限定了 AI 工具能存取的郵件，新帳戶預設不給。",
+  "settings_mcp_scope_folder_list": "資料夾",
+  "settings_mcp_scope_folders": "{arg1, number, ::group-off} 個資料夾",
+  "settings_mcp_scope_labels": "{arg1, number, ::group-off} 個標籤",
+  "settings_account_mcp_folders": "資料夾和標籤",
+  "settings_account_mcp_folders_help": "在「AI 工具能存取的郵件」裡勾選。"
 }

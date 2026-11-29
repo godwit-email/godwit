@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "Gli strumenti IA possono leggere le cartelle e le etichette selezionate di questo account.",
   "settings_account_mcp_allow_off": "Disattivato, gli strumenti IA collegati tramite MCP non vedono email, bozze e contatti di questo account.",
   "settings_account_mcp_range": "Ambito",
-  "settings_account_mcp_range_help": "L’intero account include le cartelle create in seguito.",
+  "settings_account_mcp_range_help": "L’intero account include le cartelle create in seguito; alcune cartelle ed etichette solo quelle selezionate.",
   "settings_account_mcp_foot": "È la stessa impostazione di App IA › Email per gli strumenti IA: puoi cambiarla da entrambe le parti. Gli strumenti IA che eseguono comandi (come Claude Code) e gli script possono aggirarla.",
   "settings_account_mcp_narrowed": "Ora gli strumenti IA accedono solo agli account scelti",
   "settings_account_mcp_narrowed_one": "{arg1} resta accessibile.",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {L’altro {arg1, number, ::group-off} account resta accessibile.} many {Gli altri {arg1, number, ::group-off} account restano accessibili.} other {Gli altri {arg1, number, ::group-off} account restano accessibili.}}",
   "onboarding_mcp_allow": "Consenti agli strumenti IA di accedere a questo account",
-  "onboarding_mcp_allow_help": "Hai limitato le email per gli strumenti IA, quindi i nuovi account restano esclusi se non lo selezioni."
+  "onboarding_mcp_allow_help": "Hai limitato le email per gli strumenti IA, quindi i nuovi account restano esclusi se non lo selezioni.",
+  "settings_mcp_scope_folder_list": "Cartelle",
+  "settings_mcp_scope_folders": "{arg1, plural, one {{arg1, number, ::group-off} cartella} many {{arg1, number, ::group-off} cartelle} other {{arg1, number, ::group-off} cartelle}}",
+  "settings_mcp_scope_labels": "{arg1, plural, one {{arg1, number, ::group-off} etichetta} many {{arg1, number, ::group-off} etichette} other {{arg1, number, ::group-off} etichette}}",
+  "settings_account_mcp_folders": "Cartelle ed etichette",
+  "settings_account_mcp_folders_help": "Selezionale in «Email per gli strumenti IA»."
 }

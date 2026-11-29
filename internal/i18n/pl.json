@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "Narzędzia AI mogą czytać zaznaczone foldery i etykiety tego konta.",
   "settings_account_mcp_allow_off": "Po wyłączeniu narzędzia AI połączone przez MCP nie widzą poczty, wersji roboczych ani kontaktów z tego konta.",
   "settings_account_mcp_range": "Zakres",
-  "settings_account_mcp_range_help": "Całe konto obejmuje też foldery utworzone później.",
+  "settings_account_mcp_range_help": "Całe konto obejmuje też foldery utworzone później; niektóre foldery i etykiety tylko zaznaczone.",
   "settings_account_mcp_foot": "To samo ustawienie co Aplikacje AI › Poczta dla narzędzi AI; można je zmienić w obu miejscach. Narzędzia AI uruchamiające polecenia (np. Claude Code) i skrypty mogą je obejść.",
   "settings_account_mcp_narrowed": "Narzędzia AI mają teraz dostęp tylko do wybranych kont",
   "settings_account_mcp_narrowed_one": "{arg1} nadal jest dostępne.",
   "settings_account_mcp_narrowed_many": "{arg1, plural, one {Pozostałe {arg1, number, ::group-off} konto nadal jest dostępne.} few {Pozostałe {arg1, number, ::group-off} konta nadal są dostępne.} many {Pozostałe {arg1, number, ::group-off} kont nadal jest dostępnych.} other {Pozostałe {arg1, number, ::group-off} konta nadal są dostępne.}}",
   "onboarding_mcp_allow": "Zezwól narzędziom AI na dostęp do tego konta",
-  "onboarding_mcp_allow_help": "Ograniczono pocztę dla narzędzi AI, więc nowe konta domyślnie nie są dołączane."
+  "onboarding_mcp_allow_help": "Ograniczono pocztę dla narzędzi AI, więc nowe konta domyślnie nie są dołączane.",
+  "settings_mcp_scope_folder_list": "Foldery",
+  "settings_mcp_scope_folders": "{arg1, plural, one {{arg1, number, ::group-off} folder} few {{arg1, number, ::group-off} foldery} many {{arg1, number, ::group-off} folderów} other {{arg1, number, ::group-off} foldery}}",
+  "settings_mcp_scope_labels": "{arg1, plural, one {{arg1, number, ::group-off} etykieta} few {{arg1, number, ::group-off} etykiety} many {{arg1, number, ::group-off} etykiet} other {{arg1, number, ::group-off} etykiety}}",
+  "settings_account_mcp_folders": "Foldery i etykiety",
+  "settings_account_mcp_folders_help": "Zaznacz je w „Poczta dla narzędzi AI”."
 }

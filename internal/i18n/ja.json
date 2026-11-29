@@ -2505,11 +2505,16 @@
   "settings_account_mcp_allow_part": "AI ツールはこのアカウントで選んだフォルダとラベルを読めます。",
   "settings_account_mcp_allow_off": "オフの間、MCP で接続した AI ツールはこのアカウントのメール、下書き、連絡先を見られません。",
   "settings_account_mcp_range": "範囲",
-  "settings_account_mcp_range_help": "アカウント全体には今後作るフォルダも含まれます。",
+  "settings_account_mcp_range_help": "アカウント全体には今後作るフォルダも含まれます。一部のフォルダとラベルは選んだものだけです。",
   "settings_account_mcp_foot": "「AI アプリ › AI ツールがアクセスできるメール」と同じ設定で、どちらで変えても構いません。コマンドを実行できる AI ツール（Claude Code など）とスクリプトは回避できます。",
   "settings_account_mcp_narrowed": "AI ツールは選んだアカウントだけにアクセスするようになりました",
   "settings_account_mcp_narrowed_one": "{arg1} は引き続きアクセスできます。",
   "settings_account_mcp_narrowed_many": "ほかの {arg1, number, ::group-off} 個のアカウントは引き続きアクセスできます。",
   "onboarding_mcp_allow": "AI ツールにこのアカウントへのアクセスを許可",
-  "onboarding_mcp_allow_help": "AI ツールがアクセスできるメールを限定しているため、新しいアカウントは既定では含まれません。"
+  "onboarding_mcp_allow_help": "AI ツールがアクセスできるメールを限定しているため、新しいアカウントは既定では含まれません。",
+  "settings_mcp_scope_folder_list": "フォルダ",
+  "settings_mcp_scope_folders": "{arg1, number, ::group-off} 個のフォルダ",
+  "settings_mcp_scope_labels": "{arg1, number, ::group-off} 個のラベル",
+  "settings_account_mcp_folders": "フォルダとラベル",
+  "settings_account_mcp_folders_help": "「AI ツールがアクセスできるメール」で選びます。"
 }

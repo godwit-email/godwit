@@ -4333,7 +4333,7 @@
   "settings_account_mcp_allow_part": "AI tools can read the folders and labels ticked in this account.",
   "settings_account_mcp_allow_off": "While this is off, AI tools connected over MCP can't see this account's mail, drafts or contacts.",
   "settings_account_mcp_range": "Scope",
-  "settings_account_mcp_range_help": "The whole account includes folders created later.",
+  "settings_account_mcp_range_help": "The whole account includes folders created later; some folders and labels covers only the ones ticked.",
   "settings_account_mcp_foot": "The same setting as AI apps › Mail AI tools can access: change it in either place. AI tools that can run commands (such as Claude Code) and scripts can get around it.",
   "settings_account_mcp_narrowed": "AI tools can now access only the selected accounts",
   "settings_account_mcp_narrowed_one": "{arg1} still can.",
@@ -4346,5 +4346,24 @@
     }
   },
   "onboarding_mcp_allow": "Let AI tools access this account",
-  "onboarding_mcp_allow_help": "You limited the mail AI tools can access, so new accounts are left out unless you tick this."
+  "onboarding_mcp_allow_help": "You limited the mail AI tools can access, so new accounts are left out unless you tick this.",
+  "settings_mcp_scope_folder_list": "Folders",
+  "settings_mcp_scope_folders": "{arg1, plural, one {{arg1, number, ::group-off} folder} other {{arg1, number, ::group-off} folders}}",
+  "@settings_mcp_scope_folders": {
+    "placeholders": {
+      "arg1": {
+        "type": "int"
+      }
+    }
+  },
+  "settings_mcp_scope_labels": "{arg1, plural, one {{arg1, number, ::group-off} label} other {{arg1, number, ::group-off} labels}}",
+  "@settings_mcp_scope_labels": {
+    "placeholders": {
+      "arg1": {
+        "type": "int"
+      }
+    }
+  },
+  "settings_account_mcp_folders": "Folders and labels",
+  "settings_account_mcp_folders_help": "Tick them in Mail AI tools can access."
 }
