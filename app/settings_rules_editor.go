@@ -526,7 +526,7 @@ func (v *rulesView) ifSection(c *ui.Context, labels []kit.Option[string]) {
 		{Value: core.OpNotContains, Label: i18n.T("settings.rules.op.not_contains")}, {Value: core.OpIs, Label: i18n.T("settings.rules.op.is")}}
 	setOps := []kit.Option[string]{ops[2], ops[1]} // a label or folder is or is not the message's
 	yesNo := []kit.Option[string]{{Value: core.RuleYes, Label: i18n.T("settings.rules.attachments.yes")}, {Value: core.RuleNo, Label: i18n.T("settings.rules.attachments.no")}}
-	roles := folderOptions(v.a, d.Account)
+	roles := folderOptions(v.a, v.folders, d.Account)
 	row := func(cd *core.RuleCondition) {
 		th := c.Theme()
 		was := cd.Field

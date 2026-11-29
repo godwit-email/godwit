@@ -40,6 +40,8 @@ type rulesView struct {
 	edit    core.Rule // the rule in the editor; ID 0 a new one
 	menu    bool      // the add-action menu is open
 
+	folders map[int64][]core.Folder // every account's, for folder conditions: the mail page's are not refreshed here
+
 	// The confirmation of forward recipients not confirmed yet, before saving.
 	confirming  bool
 	unconfirmed []string
@@ -139,9 +141,9 @@ const rulePreviewShown = 6
 var ruleRoles = []string{"inbox", "archive", "junk", "trash"}
 
 // folderOptions are what a folder condition offers: ruleRoles, then by ID
-// every other folder of account (of every account for 0), Gmail's labels
-// among them.
-func folderOptions(a *App, account int64) []kit.Option[string] {
+// every other folder in folders of account (of every account for 0), Gmail's
+// labels among them.
+func folderOptions(a *App, folders map[int64][]core.Folder, account int64) []kit.Option[string] {
 	var out []kit.Option[string]
 	for _, r := range ruleRoles {
 		out = append(out, kit.Option[string]{Value: r, Label: i18n.T("mail.folder." + r)})
@@ -150,7 +152,7 @@ func folderOptions(a *App, account int64) []kit.Option[string] {
 		if account != 0 && acc.ID != account {
 			continue
 		}
-		for _, f := range a.mail.folders[acc.ID] {
+		for _, f := range folders[acc.ID] {
 			if slices.Contains(ruleRoles, f.Role) {
 				continue // offered by its role
 			}
@@ -182,6 +184,25 @@ func (v *rulesView) load() {
 	if v.open != 0 {
 		v.loadHits()
 	}
+	v.loadFolders()
+}
+
+// loadFolders reads every account's folders for folder conditions.
+func (v *rulesView) loadFolders() {
+	a, accs := v.a, v.a.accounts
+	folders := map[int64][]core.Folder{}
+	a.query(func(ctx context.Context) (err error) {
+		for _, acc := range accs {
+			if folders[acc.ID], err = a.svc.ListFolders(ctx, acc.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, func(err error) {
+		if err == nil {
+			v.folders = folders
+		}
+	})
 }
 
 func (v *rulesView) loadHits() {
@@ -620,7 +641,11 @@ func (v *rulesView) condText(cd core.RuleCondition) string {
 		if slices.Contains(ruleRoles, cd.Value) {
 			val = i18n.T("mail.folder." + cd.Value)
 		} else if id, err := strconv.ParseInt(cd.Value, 10, 64); err == nil {
-			if f, ok := v.a.mail.folder(id); ok {
+			f, ok := findFolder(v.folders, id)
+			if !ok { // a view's condition, on the mail page
+				f, ok = v.a.mail.folder(id)
+			}
+			if ok {
 				val = folderName(f)
 			}
 		}

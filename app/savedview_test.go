@@ -583,7 +583,7 @@ func TestViewFolderConditionOffersGmailLabels(t *testing.T) {
 
 	offered := func(account int64) map[string]string {
 		out := map[string]string{}
-		for _, o := range folderOptions(h.app, account) {
+		for _, o := range folderOptions(h.app, p.folders, account) {
 			out[o.Value] = o.Label
 		}
 		return out

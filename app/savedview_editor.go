@@ -454,7 +454,7 @@ func (e *viewEditor) condRow(c *ui.Context, cd *core.RuleCondition) {
 	for i, l := range a.labels {
 		labels[i] = kit.Option[string]{Value: l.Slug, Label: l.Name}
 	}
-	roles := folderOptions(a, e.box.Doc.Account)
+	roles := folderOptions(a, e.p.folders, e.box.Doc.Account)
 	was := cd.Field
 	ruleSelect(c, i18n.T("settings.rules.field"), &cd.Field, fields, theme.RuleFieldWidth)
 	if cd.Field != was {
