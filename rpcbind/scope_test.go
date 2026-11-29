@@ -1,0 +1,202 @@
+package rpcbind_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/godwit-email/godwit/core"
+	"github.com/godwit-email/godwit/core/coretest"
+	"github.com/godwit-email/godwit/core/store"
+	"github.com/godwit-email/godwit/rpc"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// The mcp role's access scope over the Local API (ADR 0045): with only
+// account A in it, no mcp method returns anything of account B, and each
+// call with B's IDs answers exactly as with IDs that never existed, writing
+// nothing; full and ui still see B, and so does mcp once the scope is lifted.
+func TestMCPScopeHidesOtherAccounts(t *testing.T) {
+	e := coretest.New(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	a := e.AddAccount(t, "alice@example.com")
+	b := e.AddAccount(t, "bert@leak.example")
+	e.Deliver(t, a.ID, "INBOX", coretest.Msg("carol@example.com", "alice@example.com", "Hello", "Plain text."))
+	e.Deliver(t, b.ID, "INBOX", coretest.Msg("Zq7 Sender <zq7@leak.example>", "bert@leak.example", "Zq7 subject", "Zq7 body, please reply by Friday.",
+		coretest.Attachment("zq7.txt", "text/plain", []byte("zq7"))))
+	inbox := func(acc int64) core.MessageSummary {
+		for _, f := range must(t)(e.Svc.ListFolders(ctx, acc)).([]core.Folder) {
+			if f.Role == "inbox" {
+				page := must(t)(e.Svc.ListMessages(ctx, core.View{FolderID: f.ID}, "", 0)).(core.MessagePage)
+				require.Len(t, page.Items, 1)
+				return page.Items[0]
+			}
+		}
+		t.Fatalf("no inbox in account %d", acc)
+		return core.MessageSummary{}
+	}
+	aMsg, bMsg := inbox(a.ID), inbox(b.ID)
+	bDraft := must(t)(e.Svc.NewDraft(ctx, b.ID, "new", 0)).(core.Draft)
+	bDraft.To, bDraft.Subject = []string{"zq7@leak.example"}, "Zq7 draft"
+	bDraft = must(t)(e.Svc.SaveDraft(ctx, bDraft)).(core.Draft)
+	// One book bound to B, one standalone that names A's bare sender.
+	for acc, card := range map[int64][2]string{b.ID: {"Zq7 Bound", "zq7b@leak.example"}, 0: {"Zq7 Carol", "carol@example.com"}} {
+		srv := e.StartCardDAV(t)
+		srv.PutCollection("c", "C")
+		srv.PutCard("c", "x", "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:"+card[0]+"\r\nEMAIL:"+card[1]+"\r\nEND:VCARD\r\n")
+		ab, err := e.Svc.AddAddressBook(ctx, core.AddressBookInput{Preset: "custom", URL: srv.URL(), Username: "alice", Password: "secret"})
+		require.NoError(t, err)
+		if acc != 0 { // bound as a provider's linked book would be, which the fake server cannot be
+			db, err := store.Open(ctx, filepath.Join(e.DataDir, "godwit.db"))
+			require.NoError(t, err)
+			_, err = db.Execute(ctx, "UPDATE address_books SET account_id = ? WHERE id = ?", acc, ab.ID)
+			require.NoError(t, err)
+			db.Close()
+		}
+	}
+	viewID := must(t)(e.Svc.SaveView(ctx, core.SavedView{Name: "All", Icon: "team", Doc: core.SavedViewDoc{Match: core.MatchAll}})).(int64)
+	img := filepath.Join(t.TempDir(), "dot.png")
+	require.NoError(t, os.WriteFile(img, pngDot(), 0o600))
+	dir := listen(t, e.Svc)
+	mcp, full, ui := dial(t, dir, rpc.RoleMCP), dial(t, dir, rpc.RoleFull), dial(t, dir, rpc.RoleUI)
+	// The user's own 期限 on B's thread, which outranks a program's.
+	require.NoError(t, ui.Call(ctx, "SetThreadDeadline", nil, bMsg.ThreadID, core.Deadline{Date: time.Now().AddDate(0, 0, 3).Format(time.DateOnly)}))
+
+	const gone = 987654 // an ID nothing ever had
+	pick := func(withB bool, id int64) int64 {
+		if withB {
+			return id
+		}
+		return gone
+	}
+	rev := func() int64 { return must(t)(e.Svc.GetDraft(ctx, bDraft.ID)).(core.Draft).Revision }
+	tomorrow := time.Now().AddDate(0, 0, 1).Format(time.DateOnly)
+	// Each call is made with B's IDs (true) and with gone in their place.
+	cases := map[string][]func(withB bool) []any{
+		"ListAccounts": {func(bool) []any { return nil }},
+		"ListFolders":  {func(w bool) []any { return []any{pick(w, b.ID)} }},
+		"ListThreads": {
+			func(w bool) []any { return []any{core.View{FolderID: pick(w, bMsg.FolderID)}, "", 50} },
+			func(w bool) []any { return []any{core.View{Unified: "starred:" + strconv.FormatInt(pick(w, b.ID), 10)}, "", 50} },
+			func(bool) []any { return []any{core.View{Unified: "inbox"}, "", 50} },
+		},
+		"ListMessages": {
+			func(w bool) []any { return []any{core.View{FolderID: pick(w, bMsg.FolderID)}, "", 50} },
+			func(bool) []any { return []any{core.View{Unified: "inbox"}, "", 50} },
+		},
+		"GetThread":      {func(w bool) []any { return []any{pick(w, bMsg.ThreadID)} }, func(bool) []any { return []any{aMsg.ThreadID} }},
+		"GetMessageText": {func(w bool) []any { return []any{pick(w, bMsg.ID)} }},
+		"Search": {
+			func(w bool) []any { return []any{pick(w, b.ID), "zq7", 50} },
+			func(bool) []any { return []any{0, "zq7", 50} },
+			func(bool) []any { return []any{0, "Hello", 50} },
+		},
+		"SearchContacts": {func(bool) []any { return []any{"zq7", 50} }, func(bool) []any { return []any{"", 50} }},
+		"ListDrafts":     {func(w bool) []any { return []any{pick(w, b.ID)} }},
+		"GetDraft":       {func(w bool) []any { return []any{pick(w, bDraft.ID)} }},
+		"NewDraft": {
+			func(w bool) []any { return []any{pick(w, b.ID), "new", 0} },
+			func(w bool) []any { return []any{a.ID, "reply", pick(w, bMsg.ID)} },
+		},
+		"SaveDraft": {
+			func(w bool) []any { return []any{core.Draft{ID: pick(w, bDraft.ID), Revision: rev(), Subject: "edited"}} },
+			func(w bool) []any { return []any{core.Draft{ID: pick(w, bDraft.ID), Subject: "edited"}} },
+			func(w bool) []any { return []any{core.Draft{AccountID: pick(w, b.ID), Mode: "new", Subject: "edited"}} },
+		},
+		"AddAttachmentAt": {func(w bool) []any { return []any{pick(w, bDraft.ID), rev(), img, true} }},
+		"RequestMCPSend":  {func(w bool) []any { return []any{pick(w, bDraft.ID), rev()} }},
+		"SetThreadDeadline": {
+			func(w bool) []any { return []any{pick(w, bMsg.ThreadID), core.Deadline{Date: tomorrow, MessageID: pick(w, bMsg.ID)}} },
+			func(w bool) []any { return []any{aMsg.ThreadID, core.Deadline{Date: tomorrow, MessageID: pick(w, bMsg.ID)}} },
+		},
+		"SavedViews":    {func(bool) []any { return nil }},
+		"ViewContents":  {func(bool) []any { return []any{viewID, 50} }},
+		"ViewGroupPage": {func(bool) []any { return []any{viewID, core.ViewGroupOther, "", 50} }},
+	}
+	params := []json.RawMessage{json.RawMessage(`1`), json.RawMessage(`"new"`), json.RawMessage(`0`), json.RawMessage(`true`)} // NewDraft's and AddAttachmentAt's allowed forms
+	var allowed, covered []string
+	for m := range reflect.TypeFor[*core.Service]().Methods() {
+		if rpc.MCPAllowed(m.Name, params) {
+			allowed = append(allowed, m.Name)
+		}
+	}
+	for m := range cases {
+		covered = append(covered, m)
+	}
+	require.ElementsMatch(t, allowed, covered, "every mcp method needs a case here: say what it does under a scope")
+
+	call := func(c *rpc.Client, method string, args []any) string {
+		var raw json.RawMessage
+		err := c.Call(ctx, method, &raw, args...)
+		if we := (*rpc.WireError)(nil); errors.As(err, &we) {
+			b, _ := json.Marshal(we)
+			return string(b)
+		}
+		require.NoError(t, err, method)
+		return string(raw)
+	}
+	digits := regexp.MustCompile(`[0-9]+`)
+	same := func(withB, without string) bool { // the IDs aside, which differ by construction
+		return digits.ReplaceAllString(withB, "N") == digits.ReplaceAllString(without, "N")
+	}
+	leaked := func(out string) bool {
+		l := strings.ToLower(out)
+		return strings.Contains(l, "zq7") || strings.Contains(l, "leak.example")
+	}
+	sees := func(c *rpc.Client) bool {
+		saw := false
+		for method, calls := range cases {
+			for _, args := range calls {
+				saw = leaked(call(c, method, args(true))) || saw
+			}
+		}
+		return saw
+	}
+
+	require.NoError(t, e.Svc.SetMCPScope(ctx, core.MCPScope{Scoped: true, Accounts: []core.MCPScopeAccount{{AccountID: a.ID, Whole: true}}}))
+	before := call(full, "GetDraft", []any{bDraft.ID})
+	for method, calls := range cases {
+		for i, args := range calls {
+			withB, without := call(mcp, method, args(true)), call(mcp, method, args(false))
+			assert.False(t, leaked(withB), "%s #%d: %s", method, i, withB)
+			assert.True(t, same(withB, without), "%s #%d: B's IDs must answer as missing ones:\n%s\n%s", method, i, withB, without)
+		}
+	}
+	settings := must(t)(e.Svc.GetSettings(ctx)).(core.Settings)
+	settings.MCPSend = core.MCPSendDirect
+	must(t)(e.Svc.SetSettings(ctx, settings))
+	withB, without := call(mcp, "RequestMCPSend", []any{bDraft.ID, rev()}), call(mcp, "RequestMCPSend", []any{gone, rev()})
+	assert.True(t, same(withB, without), "sent at once, B's draft is missing all the same:\n%s\n%s", withB, without)
+	settings.MCPSend = core.MCPSendConfirm
+	must(t)(e.Svc.SetSettings(ctx, settings))
+	assert.Equal(t, before, call(full, "GetDraft", []any{bDraft.ID}), "nothing written to B's draft")
+	assert.Empty(t, e.Sent(b.ID))
+	assert.Empty(t, must(t)(e.Svc.PendingMCPSends(ctx)), "no send of B's draft asked for")
+
+	var accs []core.Account
+	require.NoError(t, mcp.Call(ctx, "ListAccounts", &accs))
+	require.Len(t, accs, 1)
+	assert.Equal(t, a.ID, accs[0].ID)
+	assert.True(t, sees(full), "full is not scoped")
+	assert.True(t, sees(ui), "ui is not scoped")
+	require.NoError(t, e.Svc.SetMCPScope(ctx, core.MCPScope{}))
+	assert.True(t, sees(mcp), "unscoped, mcp reads every account")
+}
+
+// pngDot is a 1×1 PNG.
+func pngDot() []byte {
+	var buf bytes.Buffer
+	png.Encode(&buf, image.NewGray(image.Rect(0, 0, 1, 1)))
+	return buf.Bytes()
+}

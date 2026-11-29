@@ -65,7 +65,7 @@ func (s *Service) ListThreads(ctx context.Context, v View, cursor string, limit 
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	where := "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND " + cond + ")"
+	where := "EXISTS (SELECT 1 FROM messages m WHERE m.thread_id = t.id AND " + cond + " AND " + s.accessScope(ctx).messages("m") + ")"
 	if cursor != "" {
 		d, id, err := decodeCursor(cursor)
 		if err != nil {
@@ -181,7 +181,8 @@ func (s *Service) fillThreads(ctx context.Context, items []ThreadSummary, only s
 
 // GetThread returns the thread's messages by date ascending.
 func (s *Service) GetThread(ctx context.Context, id int64) (Thread, error) {
-	rows, err := s.db.Query(ctx, "SELECT t.subject, a.email, a.id FROM threads t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?", id)
+	sc := s.accessScope(ctx)
+	rows, err := s.db.Query(ctx, "SELECT t.subject, a.email, a.id FROM threads t JOIN accounts a ON a.id = t.account_id WHERE t.id = ? AND "+sc.threads("t"), id)
 	if err != nil {
 		return Thread{}, err
 	}
@@ -193,7 +194,7 @@ func (s *Service) GetThread(ctx context.Context, id int64) (Thread, error) {
 	if err != nil {
 		return Thread{}, err
 	}
-	ms, err := s.db.Query(ctx, "SELECT "+msgCols+", m.in_reply_to, m.refs, m.reply_to FROM messages m WHERE m.thread_id = ? AND "+notPurgedCond+" ORDER BY m.date, m.id", id)
+	ms, err := s.db.Query(ctx, "SELECT "+msgCols+", m.in_reply_to, m.refs, m.reply_to FROM messages m WHERE m.thread_id = ? AND "+notPurgedCond+" AND "+sc.messages("m")+" ORDER BY m.date, m.id", id)
 	if err != nil {
 		return Thread{}, err
 	}
@@ -215,7 +216,7 @@ func (s *Service) GetThread(ctx context.Context, id int64) (Thread, error) {
 		return Thread{}, err
 	}
 	ds, err := s.db.Query(ctx, `SELECT d.id FROM drafts d JOIN messages m ON m.id = d.source_message_id
-		WHERE m.thread_id = ? AND d.from_program = 1 AND d.id NOT IN (SELECT draft_id FROM outbox WHERE draft_id IS NOT NULL) ORDER BY d.id`, id)
+		WHERE m.thread_id = ? AND d.from_program = 1 AND `+sc.drafts("d")+` AND d.id NOT IN (SELECT draft_id FROM outbox WHERE draft_id IS NOT NULL) ORDER BY d.id`, id)
 	if err != nil {
 		return Thread{}, err
 	}
