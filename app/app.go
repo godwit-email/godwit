@@ -222,6 +222,9 @@ type App struct {
 	blocked       []string               // the blocked senders, as the last load read them or a block changed them
 	blockedVer    int                    // counts the blocks and unblocks made here: a load that began before one read the list without it
 	settings      core.Settings          // what the interface shows: the newest edit while one saves
+	mcpScope      core.MCPScope          // the mcp role's access scope (ADR 0045), as the last load read it or the newest edit set it
+	scopeVer      uint64                 // bumped per local scope change
+	scopeSavedVer uint64                 // the scopeVer whose save finished
 	taskModels    map[string]bool        // the reader's tasks ("summarize", "translate", "" quick replies) core has a model for, and "labels"
 	tasks         latest                 // refreshTasks' reads; only the newest answer counts
 
@@ -427,10 +430,16 @@ func (a *App) load() {
 	inbox := 0
 	fetch, ver, blockedVer := a.fetch, a.settingsVer, a.blockedVer
 	settled := ver == a.settingsSavedVer // no local change waits for its save
+	var scope core.MCPScope
+	scopeRead, scopeVer := false, a.scopeVer
+	scopeSettled := scopeVer == a.scopeSavedVer
 	a.loads.Run(a, func(ctx context.Context) error {
 		var err error
 		if st, accs, err = fetch(ctx); err != nil {
 			return err
+		}
+		if sc, err := a.svc.MCPScope(ctx); err == nil { // the settings pages' only: a failure keeps the last one
+			scope, scopeRead = sc, true
 		}
 		labels, _ = a.svc.ListLabels(ctx) // chips only: a failure keeps the last ones
 		accLabels, _ = a.svc.AllAccountLabels(ctx)
@@ -517,6 +526,9 @@ func (a *App) load() {
 		}
 		if accLabels != nil {
 			a.accountLabels = accLabels
+		}
+		if scopeRead && scopeSettled && scopeVer == a.scopeVer && scopeVer == a.scopeSavedVer { // else it may predate a local change
+			a.mcpScope = scope
 		}
 		if settled && ver == a.settingsVer && ver == a.settingsSavedVer { // else st may predate a local change
 			old := a.settings

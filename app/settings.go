@@ -335,6 +335,8 @@ func (p *settingsPage) Content(c *ui.Context) {
 						p.mcpPage(c)
 					case sec == "clients":
 						p.clientsPage(c)
+					case sec == "mcpscope":
+						p.scopePage(c)
 					case sec == "labels":
 						p.labels.view(c, p)
 					case sec == "rules":
@@ -562,7 +564,7 @@ func (a *App) localAPIPath() string {
 }
 
 // localAPIView is the Local API (本机 API), the 接入 AI 应用 page: its
-// switch and what godwit mcp may send, and the socket to copy while it runs;
+// switch, what godwit mcp may send and read, and the socket to copy while it runs;
 // then the AI apps and the MCP client config. What it can reach is the
 // section's footnote.
 func (p *settingsPage) localAPIView(c *ui.Context) {
@@ -596,7 +598,7 @@ func (p *settingsPage) localAPIView(c *ui.Context) {
 		if p.st.MCPSend == core.MCPSendDirect {
 			settingBlock(c, func() { kit.Alert(c, kit.ToneWarning, i18n.T("settings.local_api.send.risk"), nil) })
 		}
-	}}
+	}, func() { p.scopeRow(c) }}
 	path := a.localAPIPath()
 	if path != "" {
 		rows = append(rows, func() {
