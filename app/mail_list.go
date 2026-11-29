@@ -36,6 +36,7 @@ const (
 // mailItem is a row of the list: a thread, or a message (flat view, search).
 type mailItem struct {
 	ID                     int64
+	AccountID              int64 // owning account for thread rows (0 when unknown)
 	Thread                 bool
 	Who, Subject, Snippet  string
 	Date                   time.Time
@@ -55,7 +56,7 @@ type mailItem struct {
 }
 
 func threadItem(t core.ThreadSummary) mailItem {
-	return mailItem{ID: t.ID, Thread: true, Who: strings.Join(t.Participants, ", "), Subject: t.Subject, Snippet: t.Snippet,
+	return mailItem{ID: t.ID, AccountID: t.AccountID, Thread: true, Who: strings.Join(t.Participants, ", "), Subject: t.Subject, Snippet: t.Snippet,
 		Date: t.LastDate, Count: t.Count, Unread: t.Unread, Flagged: t.Flagged, Attach: t.HasAttachments,
 		Security: t.Security, Msg: core.MessageSummary{From: t.From}}
 }
@@ -227,7 +228,7 @@ func (p *mailPage) write(ctx context.Context, op string, ids []int64, from, fold
 		return core.ArchiveUndo{}, svc.Delete(ctx, ids)
 	case "junk":
 		return core.ArchiveUndo{}, svc.MoveToRole(ctx, ids, "junk")
-	case "inbox":
+	case "inbox", "move":
 		return core.ArchiveUndo{}, svc.MoveFrom(ctx, ids, from, folder)
 	case "purge":
 		return core.ArchiveUndo{}, svc.DeleteForever(ctx, ids)
@@ -564,7 +565,7 @@ func (p *mailPage) currentFolderRole() string {
 
 // removes reports whether op takes the messages out of the view.
 func removes(op string) bool {
-	return op == "archive" || op == "delete" || op == "junk" || op == "inbox" || op == "purge"
+	return op == "archive" || op == "delete" || op == "junk" || op == "inbox" || op == "move" || op == "purge"
 }
 
 // purgeDialog confirms Delete in Trash, which deletes permanently.
@@ -1028,6 +1029,24 @@ func (p *mailPage) listView(c *ui.Context) {
 		ls.list.Header = func(i int) bool { return es[i].head != "" }
 	}
 	ls.list.Selected, ls.list.Selection = &ls.cur, &ls.sel
+	ls.list.DragRows = func(idxs []int) any {
+		var dragged []mailItem
+		for _, idx := range idxs {
+			if idx < 0 || idx >= len(es) || es[idx].head != "" || es[idx].group != "" {
+				continue
+			}
+			dragged = append(dragged, rows[es[idx].row])
+		}
+		if len(dragged) == 0 {
+			return nil
+		}
+		return mailDrag{
+			rows:     dragged,
+			fromView: p.view,
+			searched: p.searched,
+			saved:    p.savedViewID() != 0 && !p.searched,
+		}
+	}
 	act, target := "", []mailItem(nil)
 	padR := th.Space(2)
 	if goos != "darwin" {
@@ -1964,6 +1983,13 @@ func (p *mailPage) batch(act string, rows []mailItem) {
 // batchScoped is batch whatever the list shows: with anywhere every message
 // counts as in view, as the palette's hits, which are in no view, need.
 func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
+	p.batchView(p.view, act, rows, anywhere, p.savedViewID() != 0, 0, removes(act))
+}
+
+// batchView runs act on rows from view v; targetFolder is the destination
+// folder for "move" (or an explicit "archive" drop), and clearSel removes the
+// acted rows from the list selection once finished.
+func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere, saved bool, targetFolder int64, clearSel bool) {
 	if len(rows) == 0 {
 		return
 	}
@@ -1985,12 +2011,12 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 			junk[acc] = junk[acc] || f.Role == "junk"
 		}
 	}
+	targetAcc := acctOf[targetFolder]
 	names := map[int64]string{}
 	for _, acc := range a.accounts {
 		names[acc.ID] = acc.Email
 	}
-	v, search := p.view, anywhere
-	saved := p.savedViewID() != 0
+	search := anywhere
 	var labeled map[int64][]core.AppliedLabel // a label view's messages' labels
 	inView := func(m core.MessageSummary) bool {
 		switch {
@@ -2017,10 +2043,14 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 	start := a.clock.Now() // a purge's undo window starts after this
 	// Expansions run in the order asked, so the writes they chain do too.
 	a.writes.Chain("mail:expand", func(ctx context.Context) error {
-		var msgs []core.MessageSummary
+		type expanded struct {
+			msg        core.MessageSummary
+			fromThread bool
+		}
+		var msgs []expanded
 		for _, it := range rows {
 			if !it.Thread {
-				msgs = append(msgs, it.Msg)
+				msgs = append(msgs, expanded{msg: it.Msg})
 				continue
 			}
 			th, err := a.svc.GetThread(ctx, it.ID)
@@ -2028,12 +2058,14 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 				failed += it.Count
 				continue
 			}
-			msgs = append(msgs, th.Messages...)
+			for _, m := range th.Messages {
+				msgs = append(msgs, expanded{msg: m, fromThread: true})
+			}
 		}
 		if v.LabelID != 0 && !search {
 			ids := make([]int64, len(msgs))
-			for i, m := range msgs {
-				ids[i] = m.ID
+			for i, e := range msgs {
+				ids[i] = e.msg.ID
 			}
 			var err error
 			if labeled, err = a.svc.MessageLabels(ctx, ids); err != nil {
@@ -2044,20 +2076,22 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 		switch act {
 		case "toggle_read":
 			op = "unread"
-			if slices.ContainsFunc(msgs, func(m core.MessageSummary) bool { return !slices.Contains(m.Flags, `\Seen`) }) {
+			if slices.ContainsFunc(msgs, func(e expanded) bool { return !slices.Contains(e.msg.Flags, `\Seen`) }) {
 				op = "read"
 			}
 		case "toggle_star":
 			op = "unstar"
-			if slices.ContainsFunc(msgs, func(m core.MessageSummary) bool { return !slices.Contains(m.Flags, `\Flagged`) }) {
+			if slices.ContainsFunc(msgs, func(e expanded) bool { return !slices.Contains(e.msg.Flags, `\Flagged`) }) {
 				op = "star"
 			}
 		}
-		for _, m := range msgs {
+		crossFolder := v.FolderID == 0 && !search
+		for _, e := range msgs {
+			m := e.msg
 			if removes(op) && !inView(m) {
 				continue
 			}
-			if saved && (op == "junk" || op == "inbox") && role[m.FolderID] == "sent" {
+			if e.fromThread && (saved || crossFolder) && (op == "junk" || op == "inbox" || (op == "move" && role[targetFolder] != "trash")) && role[m.FolderID] == "sent" {
 				continue // a whole conversation moves, but what the user sent stays sent
 			}
 			if m.FolderID == 0 {
@@ -2066,6 +2100,9 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 			acc, ok := acctOf[m.FolderID]
 			if !ok {
 				failed++
+				continue
+			}
+			if op == "move" && targetAcc != 0 && acc != targetAcc {
 				continue
 			}
 			byAcc[acc] = append(byAcc[acc], m.ID)
@@ -2083,7 +2120,7 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 			if len(skipped) > 0 {
 				a.toastAs(kit.ToastWarning, i18n.Tf("mail.no_"+op, strings.Join(skipped, i18n.T("mail.list_sep"))))
 			}
-			if removes(op) {
+			if clearSel {
 				for _, it := range rows { // not the row advance chose meanwhile
 					l.sel.Remove(it.key())
 				}
@@ -2107,8 +2144,15 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 			}
 			pending++
 			folder, from := archive[acc], int64(0)
-			if op == "inbox" {
+			switch op {
+			case "inbox":
 				folder = inbox[acc]
+			case "move":
+				folder = targetFolder
+			case "archive":
+				if targetFolder != 0 && targetAcc == acc {
+					folder = targetFolder
+				}
 			}
 			if !search {
 				from = v.FolderID

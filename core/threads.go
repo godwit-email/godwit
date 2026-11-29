@@ -24,7 +24,7 @@ type View struct {
 
 // ThreadSummary is a conversation as listed. Count, Unread and Flagged cover the whole thread.
 type ThreadSummary struct {
-	ID               int64
+	ID, AccountID    int64
 	Subject, Snippet string
 	From             string
 	Participants     []string
@@ -75,7 +75,7 @@ func (s *Service) ListThreads(ctx context.Context, v View, cursor string, limit 
 		args = append(args, d, d, id)
 	}
 	limit = clampLimit(limit)
-	rows, err := s.db.Query(ctx, "SELECT t.id, t.subject, t.last_date FROM threads t WHERE "+where+
+	rows, err := s.db.Query(ctx, "SELECT t.id, t.subject, t.last_date, t.account_id FROM threads t WHERE "+where+
 		" ORDER BY t.last_date DESC, t.id DESC LIMIT ?", append(args, limit+1)...)
 	if err != nil {
 		return ThreadPage{}, err
@@ -87,7 +87,7 @@ func (s *Service) ListThreads(ctx context.Context, v View, cursor string, limit 
 			page.NextCursor = encodeCursor(last.LastDate.Unix(), last.ID)
 			break
 		}
-		page.Items = append(page.Items, ThreadSummary{ID: store.Int(r[0]), Subject: store.Str(r[1]), LastDate: time.Unix(store.Int(r[2]), 0)})
+		page.Items = append(page.Items, ThreadSummary{ID: store.Int(r[0]), AccountID: store.Int(r[3]), Subject: store.Str(r[1]), LastDate: time.Unix(store.Int(r[2]), 0)})
 	}
 	if err := s.fillThreads(ctx, page.Items, ""); err != nil {
 		return ThreadPage{}, err
@@ -111,7 +111,7 @@ func (s *Service) fillThreads(ctx context.Context, items []ThreadSummary, only s
 	}
 	ms, err := s.db.Query(ctx, `SELECT thread_id, from_addr, snippet, flags, has_attachments, auth_results, security_status, security_reason, security_scanned_at,
 		(SELECT email FROM accounts WHERE id = m.account_id),
-		(SELECT COALESCE(NULLIF(role_override, ''), role, '') FROM folders WHERE id = `+shownFolder+`), `+shownFolders+` FROM messages m
+		(SELECT COALESCE(NULLIF(role_override, ''), role, '') FROM folders WHERE id = `+shownFolder+`), `+shownFolders+`, m.account_id FROM messages m
 		WHERE thread_id IN (`+strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")+`) AND `+notPurgedCond+only+` ORDER BY date DESC, id DESC`, ids...)
 	if err != nil {
 		return err
@@ -136,6 +136,9 @@ func (s *Service) fillThreads(ctx context.Context, items []ThreadSummary, only s
 	seen := map[string]bool{}
 	for _, r := range ms.Values {
 		t := &items[idx[store.Int(r[0])]]
+		if t.AccountID == 0 {
+			t.AccountID = store.Int(r[12])
+		}
 		fromAddr := store.Str(r[1])
 		secStatus := store.Str(r[6])
 		secReason := store.Str(r[7])

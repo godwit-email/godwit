@@ -271,6 +271,7 @@ func (p *mailPage) inboxAccountRow(c *ui.Context, acc core.Account, f core.Folde
 		Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: 4,
 		OnClick: func() { p.a.navigate(Route{Page: PageMail, View: v}) },
 	}).Label(name + " · " + i18n.T("mail.folder.inbox"))
+	p.folderDrop(c, item, f)
 	item.Children(func() {
 		p.a.accountMark(c, acc)
 		ui.Text(c, name).SingleLine().Grow(1).Shrink(1).Role(ui.RoleNone)
@@ -303,8 +304,9 @@ func (p *mailPage) navItem(c *ui.Context, icon, label string, v core.View, count
 	t := theme.Of(c)
 	on := p.viewShown(v)
 	item := kit.SidebarItem(c, kit.SidebarItemOpts{Selected: on, Covered: p.viewEdit != nil, OnClick: func() { p.a.navigate(Route{Page: PageMail, View: v}) }})
+	dropOver := v.Unified == "inbox" && p.allInboxesDrop(c, item)
 	item.Children(func() {
-		kit.SidebarIcon(c, item, icon, on)
+		kit.SidebarIcon(c, item, icon, on || dropOver)
 		ui.Text(c, label).SingleLine().Grow(1).Shrink(1)
 		if count > 0 {
 			kit.Text(c, strconv.Itoa(count), t.Text.Xs).TextColor(t.Muted)
@@ -408,8 +410,9 @@ func (p *mailPage) folderRow(c *ui.Context, f sideFolder, open *bool) {
 		click = toggle
 	}
 	item := kit.SidebarItem(c, kit.SidebarItemOpts{Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: 4 * float32(f.depth), OnClick: click})
+	dropOver := p.folderDrop(c, item, f.Folder)
 	item.Children(func() {
-		kit.SidebarIcon(c, item, cmp.Or(folderIcons[f.Role], "folder"), on)
+		kit.SidebarIcon(c, item, cmp.Or(folderIcons[f.Role], "folder"), on || dropOver)
 		ui.Text(c, f.name).SingleLine().Grow(1).Shrink(1)
 		n := f.Unread
 		if f.kids && !*open {
@@ -552,6 +555,184 @@ func (p *mailPage) accountLabelsNav(c *ui.Context, accID int64) {
 				})
 			}
 		}})
+}
+
+// mailDrag is one or more mail list rows being dragged onto a sidebar folder.
+type mailDrag struct {
+	rows     []mailItem
+	fromView core.View
+	searched bool
+	saved    bool
+}
+
+// dragItemAccount is the owning account of a dragged row, or 0 when unknown.
+func (p *mailPage) dragItemAccount(d mailDrag, it mailItem) int64 {
+	if it.AccountID != 0 {
+		return it.AccountID
+	}
+	if it.Msg.FolderID != 0 {
+		return p.accountOf(it.Msg.FolderID)
+	}
+	if d.searched {
+		return 0
+	}
+	return p.viewAccount(d.fromView)
+}
+
+func messageSolelyIn(it mailItem, folderID int64) bool {
+	if it.Thread {
+		return false
+	}
+	if len(it.Msg.FolderIDs) > 0 {
+		return len(it.Msg.FolderIDs) == 1 && it.Msg.FolderIDs[0] == folderID
+	}
+	return it.Msg.FolderID == folderID
+}
+
+// folderDroppable reports whether f is a real folder that can receive moved mail.
+func folderDroppable(f core.Folder) bool {
+	return f.ID != 0 && f.Role != "drafts" && f.Role != "sent" && f.Role != "flagged"
+}
+
+// canDropOnFolder reports whether d may drop onto folder f: f must be a real
+// writable folder of the same account, not already the view's folder, and the
+// account must support moving mail.
+func (p *mailPage) canDropOnFolder(d mailDrag, f core.Folder) bool {
+	if len(d.rows) == 0 || !folderDroppable(f) {
+		return false
+	}
+	if !d.searched && d.fromView.FolderID == f.ID {
+		return false
+	}
+	if !d.searched && d.fromView.Unified == "inbox" && f.Role == "inbox" {
+		return false
+	}
+	if p.a.unsupported(f.AccountID, backend.FeatureMove) != "" {
+		return false
+	}
+	allAlreadyThere := true
+	for _, it := range d.rows {
+		if acc := p.dragItemAccount(d, it); acc != 0 && acc != f.AccountID {
+			return false
+		}
+		if !messageSolelyIn(it, f.ID) {
+			allAlreadyThere = false
+		}
+	}
+	return !allAlreadyThere
+}
+
+// canDropOnAllInboxes reports whether d may drop onto the unified All Inboxes
+// row, moving each item to its own account's Inbox.
+func (p *mailPage) canDropOnAllInboxes(d mailDrag) bool {
+	if len(d.rows) == 0 {
+		return false
+	}
+	if !d.searched && d.fromView.Unified == "inbox" {
+		return false
+	}
+	if !d.searched && d.fromView.FolderID != 0 {
+		if cur, ok := p.folder(d.fromView.FolderID); ok && cur.Role == "inbox" {
+			return false
+		}
+	}
+	allAlreadyInInbox := true
+	for _, it := range d.rows {
+		acc := p.dragItemAccount(d, it)
+		if acc == 0 {
+			allAlreadyInInbox = false
+			continue
+		}
+		inbox, ok := p.inboxFolder(acc)
+		if !ok || p.a.unsupported(acc, backend.FeatureMove) != "" {
+			return false
+		}
+		if !messageSolelyIn(it, inbox.ID) {
+			allAlreadyInInbox = false
+		}
+	}
+	return !allAlreadyInInbox
+}
+
+// dropLeavesView reports whether moving d to target removes its rows from d.fromView.
+func (p *mailPage) dropLeavesView(d mailDrag, target core.Folder) bool {
+	if d.searched {
+		return false
+	}
+	if d.fromView.FolderID != 0 || d.fromView.Unified == "inbox" {
+		return true
+	}
+	if d.saved {
+		return target.Role == "archive" || target.Role == "trash" || target.Role == "junk"
+	}
+	return d.fromView.LabelID != 0 && (target.Role == "trash" || target.Role == "junk")
+}
+
+// dropOnFolder moves dragged rows d into folder f.
+func (p *mailPage) dropOnFolder(d mailDrag, f core.Folder) {
+	leaves := p.dropLeavesView(d, f)
+	if f.Role == "archive" {
+		archiveIntent := d.saved || (!d.searched && d.fromView.Unified == "inbox")
+		if !archiveIntent && !d.searched && d.fromView.FolderID != 0 {
+			if src, ok := p.folder(d.fromView.FolderID); ok && src.Role == "inbox" {
+				archiveIntent = true
+			}
+		}
+		if archiveIntent {
+			if d.saved {
+				p.archiveThreads(d.rows)
+			} else {
+				p.batchView(d.fromView, "archive", d.rows, d.searched || d.saved, d.saved, f.ID, leaves)
+			}
+			if leaves && d.fromView == p.view && d.searched == p.searched {
+				p.advance(d.rows)
+			}
+			return
+		}
+	}
+	p.batchView(d.fromView, "move", d.rows, d.searched || d.saved, d.saved, f.ID, leaves)
+	if leaves && d.fromView == p.view && d.searched == p.searched {
+		p.advance(d.rows)
+	}
+}
+
+// dropOnAllInboxes moves dragged rows d to each message's own account Inbox.
+func (p *mailPage) dropOnAllInboxes(d mailDrag) {
+	leaves := p.dropLeavesView(d, core.Folder{Role: "inbox"})
+	p.batchView(d.fromView, "inbox", d.rows, d.searched || d.saved, d.saved, 0, leaves)
+	if leaves && d.fromView == p.view && d.searched == p.searched {
+		p.advance(d.rows)
+	}
+}
+
+// folderDrop makes a sidebar folder row accept dragged mail, highlighting it
+// while a valid drag hovers and moving the mail on drop.
+func (p *mailPage) folderDrop(c *ui.Context, item ui.Element, f core.Folder) bool {
+	if !folderDroppable(f) {
+		return false
+	}
+	over := false
+	if d, ok := ui.DragOver[mailDrag](item); ok && p.canDropOnFolder(d, f) {
+		kit.SidebarDropHighlight(c, item)
+		over = true
+	}
+	if d, ok := ui.Drop[mailDrag](item); ok && p.canDropOnFolder(d, f) {
+		p.dropOnFolder(d, f)
+	}
+	return over
+}
+
+// allInboxesDrop makes the unified All Inboxes row accept dragged mail.
+func (p *mailPage) allInboxesDrop(c *ui.Context, item ui.Element) bool {
+	over := false
+	if d, ok := ui.DragOver[mailDrag](item); ok && p.canDropOnAllInboxes(d) {
+		kit.SidebarDropHighlight(c, item)
+		over = true
+	}
+	if d, ok := ui.Drop[mailDrag](item); ok && p.canDropOnAllInboxes(d) {
+		p.dropOnAllInboxes(d)
+	}
+	return over
 }
 
 // boolAt is m[k], first set to def: a pointer that outlives the frame, as kit.Collapsible needs.
