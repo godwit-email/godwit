@@ -169,12 +169,17 @@ type listAvatar struct {
 
 // listSel is a list's place and choice, kept on its items by key.
 type listSel struct {
-	list *ui.ListState // replaced, never zeroed: the last frame's tree still points at the old one
-	sel  ui.Selection[string]
-	cur  int // the row last chosen, -1 for none; the list keeps it on its item
+	list   *ui.ListState   // replaced, never zeroed: the last frame's tree still points at the old one
+	scroll *ui.ScrollState // replaced, never zeroed: the last frame's tree still points at the old one
+	sel    ui.Selection[string]
+	cur    int  // the row last chosen, -1 for none; the list keeps it on its item
+	atTop  bool // scrolled to the very top on the last mounted frame
+	topKey any  // key of entry 0 on the last frame, to stay at the top when new mail prepends
 }
 
-func (l *listSel) reset() { *l = listSel{list: &ui.ListState{}, cur: -1} }
+func (l *listSel) reset() {
+	*l = listSel{list: &ui.ListState{}, scroll: &ui.ScrollState{}, cur: -1, atTop: true}
+}
 
 // key is the row's identity in the list and its choice: thread and message
 // IDs are separate sequences.
@@ -1025,6 +1030,22 @@ func (p *mailPage) listView(c *ui.Context) {
 		}
 		return rows[es[i].row].key()
 	}
+	// If the list is scrolled to the very top and a new entry prepends ahead of
+	// the old top row, stay at row 0 instead of anchoring to the shifted row.
+	if ls.list.Bounds(c).H > 0 && ls.scroll != nil {
+		ls.atTop = ls.scroll.Y <= 0.5
+	} else {
+		ls.scroll = &ui.ScrollState{}
+	}
+	if len(es) > 0 {
+		topKey := ls.list.Key(0)
+		if ls.atTop && ls.topKey != nil && topKey != ls.topKey {
+			ls.list.ScrollTo(0, ui.Start)
+		}
+		ls.topKey = topKey
+	} else {
+		ls.topKey = nil
+	}
 	ls.list.Header = nil
 	if !p.searched {
 		ls.list.Header = func(i int) bool { return es[i].head != "" }
@@ -1053,7 +1074,7 @@ func (p *mailPage) listView(c *ui.Context) {
 	if goos != "darwin" {
 		padR = th.Space(3) // keep selected row pills clear of always-visible Windows/Linux scrollbars
 	}
-	l := kit.List(c, ls.list, len(es), func(i int) {
+	l := kit.List(c.Key(p.searched), ls.list, len(es), func(i int) {
 		if es[i].group != "" {
 			viewHeading(c, es[i])
 			return
@@ -1161,7 +1182,7 @@ func (p *mailPage) listView(c *ui.Context) {
 				}
 			}
 		})
-	}).Grow(1).Padding(0, padR, 0, th.Space(2)).Gap(theme.Stroke) // rows a hairline apart: two chosen ones stay two
+	}).Grow(1).Padding(0, padR, 0, th.Space(2)).Gap(theme.Stroke).TrackScroll(ls.scroll) // rows a hairline apart: two chosen ones stay two
 	// The list's own space, past its rows, and its date headings, which have no
 	// menu of their own: the action the sidebar gives the view too.
 	if !p.searched {
