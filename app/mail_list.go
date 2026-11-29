@@ -106,7 +106,8 @@ type mailPage struct {
 	folders                  map[int64][]core.Folder // by account
 	outbox                   []outboxEntry           // every account's
 	scheduled                []outboxEntry           // every account's, sent later (isScheduled); not in outbox
-	drafts                   []core.Draft            // the drafts folder's account's, when it shows
+	drafts                   []core.Draft            // the drafts folder's account's (every account's in allDrafts), when it shows
+	draftCount               int                     // every account's but archives', for the sidebar
 	draftList                *ui.ListState           // replaced, never zeroed: the last frame's tree still points at the old one
 	draftSel                 int64                   // the draft the pane shows; 0 for none
 	draftView                map[int64]draftInfo     // by draft, made when the drafts load
@@ -281,6 +282,7 @@ func (p *mailPage) reload() {
 		outbox       []outboxEntry
 		scheduled    []outboxEntry
 		drafts       []core.Draft
+		draftCount   int
 		items        []mailItem
 		cursor       string
 		threads      bool
@@ -311,6 +313,17 @@ func (p *mailPage) reload() {
 		if starredByAcc, starredTotal, err = a.svc.StarredCounts(ctx); err != nil {
 			return err
 		}
+		byAcc, err := a.svc.DraftCounts(ctx)
+		if err != nil {
+			return err
+		}
+		var sendable []int64 // archives send nothing: their drafts are not counted
+		for _, acc := range accs {
+			if !isArchive(acc) {
+				sendable = append(sendable, acc.ID)
+				draftCount += byAcc[acc.ID]
+			}
+		}
 		st, err := a.svc.GetSettings(ctx)
 		if err != nil {
 			return err
@@ -329,7 +342,20 @@ func (p *mailPage) reload() {
 		case viewList:
 			items, viewGroups, err = fetchView(ctx, a.svc, savedViewID, viewWant)
 		case isDrafts:
-			drafts, err = a.svc.ListDrafts(ctx, draftsAcc)
+			ids := []int64{draftsAcc}
+			if v == allDrafts {
+				ids = sendable
+			}
+			for _, id := range ids {
+				var ds []core.Draft
+				if ds, err = a.svc.ListDrafts(ctx, id); err != nil {
+					break
+				}
+				drafts = append(drafts, ds...)
+			}
+			slices.SortStableFunc(drafts, func(x, y core.Draft) int { // as ListDrafts orders one account's
+				return cmp.Or(y.UpdatedAt.Compare(x.UpdatedAt), cmp.Compare(y.ID, x.ID))
+			})
 			for i := range drafts { // shown, never saved: signature images as data: (richtext's only kind)
 				if err == nil {
 					drafts[i].HTML, err = a.svc.InlineSignatureImages(ctx, drafts[i].HTML)
@@ -351,6 +377,7 @@ func (p *mailPage) reload() {
 			p.main.reset() // thread IDs and message IDs do not mix
 		}
 		p.folders, p.outbox, p.scheduled, p.drafts, p.threads = folders, outbox, scheduled, drafts, threads
+		p.draftCount = draftCount
 		p.starredUnread, p.starredUnreadTotal = starredByAcc, starredTotal
 		if viewList && cached {
 			items, viewGroups, cursor = p.items, p.viewGroups, ""
@@ -593,6 +620,9 @@ func localDrafts(acc int64) core.View {
 	return core.View{Unified: "drafts:" + strconv.FormatInt(acc, 10)}
 }
 
+// allDrafts lists the drafts of every account but archives, newest first.
+var allDrafts = core.View{Unified: "drafts"}
+
 // accountStarred is the starred view of an account.
 func accountStarred(acc int64) core.View {
 	return core.View{Unified: "starred:" + strconv.FormatInt(acc, 10)}
@@ -608,8 +638,11 @@ func starredOf(v core.View) (int64, bool) {
 }
 
 // draftsOf returns the account whose drafts v lists: a drafts-role folder's,
-// or a localDrafts entry's.
+// or a localDrafts entry's; 0 for allDrafts.
 func draftsOf(folders map[int64][]core.Folder, v core.View) (int64, bool) {
+	if v == allDrafts {
+		return 0, true
+	}
 	if id, ok := strings.CutPrefix(v.Unified, "drafts:"); ok {
 		n, err := strconv.ParseInt(id, 10, 64)
 		return n, err == nil

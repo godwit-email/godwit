@@ -1025,11 +1025,12 @@ func TestDraftsListRoute(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h.waitMail("the drafts folder", func() bool { return h.tt.HasText("草稿") })
-	if n := slices.Index(h.tt.Texts(), "草稿"); n < 0 || slices.Contains(h.tt.Texts()[n+1:], "草稿") {
-		t.Fatalf("one 草稿 entry expected: %q", h.tt.Texts())
+	h.waitMail("the drafts counted", func() bool { return h.app.mail.draftCount == 2 })
+	h.tt.Frame()
+	if n := h.countTexts("草稿"); n != 2 {
+		t.Fatalf("%d 草稿 entries, want every account's and the account's one: %q", n, h.tt.Texts())
 	}
-	h.click("草稿")
+	h.app.navigate(Route{Page: PageMail, View: core.View{FolderID: h.folderOf(accs[0], "drafts").ID}})
 	h.see("Draft hello")
 	h.see("bob@example.com")
 	if err := h.tt.RightClick("Draft bye"); err != nil {
