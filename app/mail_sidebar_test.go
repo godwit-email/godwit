@@ -738,12 +738,14 @@ func TestMailDragSpringOpenAccountAndCloseWithoutSaving(t *testing.T) {
 	h.tt.Move(bobRow.X+bobRow.W/2, bobRow.Y+bobRow.H/2)
 	h.tt.Frame()
 	h.advance(springOpenDelay)
-	h.until("BobWork visible after spring open", func() bool {
-		h.tt.Scroll(100, 400, 0, 60)
+	h.until("Bob sprang open again", func() bool {
 		h.tt.Frame()
-		r, ok := h.tt.Find("BobWork")
-		return ok && r.H > 0
+		return *h.app.mail.accountOpen(bob.ID)
 	})
+	// Finish the expand animation at once: stepping it per frame can outlast
+	// until's real-time deadline under -race on a slow runner.
+	h.tt.Advance(time.Second)
+	h.tt.Frame()
 	bw := h.findSidebar("BobWork")
 	tx, ty := bw.X+bw.W/2, bw.Y+bw.H/2
 	h.tt.Move(tx, ty)
