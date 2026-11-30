@@ -89,7 +89,11 @@ func (s *Service) SetThreadDeadline(ctx context.Context, threadID int64, d Deadl
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
 	before := RemovedDeadline{ThreadID: threadID}
-	stmts, err := s.deadlineWrites(ctx, source, threadID, d, &before)
+	prev := &before
+	if s.accessScope(ctx) != nil { // the row may cite mail outside the caller's scope; only the ui undoes (ADR 0045)
+		prev = nil
+	}
+	stmts, err := s.deadlineWrites(ctx, source, threadID, d, prev)
 	if err != nil {
 		return before, err
 	}

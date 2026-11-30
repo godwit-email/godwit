@@ -297,6 +297,11 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	var th core.Thread
 	require.NoError(t, mcp.Call(ctx, "GetThread", &th, cReply.ThreadID))
 	require.Len(t, th.Messages, 1, "the reply in C's Archive is left out")
+	// Replacing the program's 期限 that quotes C's unchosen mail hands back none of it.
+	var removed core.RemovedDeadline
+	require.NoError(t, mcp.Call(ctx, "SetThreadDeadline", &removed, cAsk.ThreadID,
+		core.Deadline{Date: tomorrow, MessageID: cStatus.ID, Quote: "Status."}))
+	assert.Equal(t, core.RemovedDeadline{ThreadID: cAsk.ThreadID}, removed)
 	assert.True(t, sees(full), "full is not scoped")
 	assert.True(t, sees(ui), "ui is not scoped")
 	require.NoError(t, e.Svc.SetMCPScope(ctx, core.MCPScope{}))
