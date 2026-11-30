@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/godwit-email/godwit/backend"
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/events"
 	gomail "github.com/godwit-email/godwit/core/mail"
@@ -96,9 +97,17 @@ type mailPage struct {
 	list    latest // a page or a refresh in flight: one at a time; a reload drops the one before
 	stalled bool   // the last page failed: no more pages until a refresh
 	older   olderLoad
-	// leaving are the rows advance moved off and the list still shows, until
-	// the next reload: a second action before it must not move back to one.
-	leaving map[string]bool
+	// leaving are rows optimistically hidden while a removing write is in flight
+	// (or waiting for its post-commit reload) so deletes/archives disappear at once
+	// and rapid actions never move back to or flash a removed row.
+	leaving    map[string]*leavingRow
+	leavingGen uint64
+	// advanced are rows advance already stepped off since the last reload, so
+	// rapid actions in views that don't hide optimistically (e.g. search,
+	// starred, saved-view archive) still skip them instead of bouncing back.
+	advanced  map[string]bool
+	reloadSeq uint64
+	searchSeq uint64
 
 	main   listSel // the list's choice and place
 	found  listSel // the search results', apart: they are other rows
@@ -166,6 +175,11 @@ type mailPage struct {
 // while it loads or when no image is permitted/available (leaves the initial).
 type listAvatar struct {
 	img ui.ImageSource
+}
+
+type leavingRow struct {
+	inflight int    // removing writes currently in flight for this row
+	doneAt   uint64 // activeSeq when the latest write finished
 }
 
 // listSel is a list's place and choice, kept on its items by key.
@@ -274,6 +288,7 @@ func (p *mailPage) reload() {
 	if reset {
 		p.view, p.items, p.cursor, p.stalled = v, nil, "", false
 		p.viewGroups = nil
+		p.clearLeaving()
 		p.stopOlder()
 		p.main.reset()
 		p.closeSearch()
@@ -284,6 +299,8 @@ func (p *mailPage) reload() {
 	if p.searched {
 		p.search()
 	}
+	p.reloadSeq++
+	seq := p.reloadSeq
 	hook := p.fetched
 	var (
 		folders      = map[int64][]core.Folder{}
@@ -385,6 +402,7 @@ func (p *mailPage) reload() {
 		}
 		if threads != p.threads {
 			p.main.reset() // thread IDs and message IDs do not mix
+			p.clearLeaving()
 		}
 		p.folders, p.outbox, p.scheduled, p.drafts, p.threads = folders, outbox, scheduled, drafts, threads
 		p.draftCount = draftCount
@@ -392,7 +410,11 @@ func (p *mailPage) reload() {
 		if viewList && cached {
 			items, viewGroups, cursor = p.items, p.viewGroups, ""
 		}
-		p.items, p.cursor, p.stalled, p.leaving = items, cursor, false, nil
+		p.items, p.cursor, p.stalled = items, cursor, false
+		if !p.searched && !(viewList && cached) {
+			p.pruneLeaving(seq, p.items)
+			p.advanced = nil
+		}
 		p.viewGroups = viewGroups
 		if !cached {
 			p.views, p.viewsKnown, p.viewsReading = saved, true, false
@@ -499,9 +521,9 @@ func (p *mailPage) loadMore() {
 	})
 }
 
-// shown are the rows the list shows: the search's results, or the items,
-// only unread ones under the unread filter.
-func (p *mailPage) shown() []mailItem {
+// visibleBase are the rows of the active list before hiding rows optimistically
+// removed by in-flight writes.
+func (p *mailPage) visibleBase() []mailItem {
 	switch {
 	case p.searched:
 		return p.results
@@ -523,6 +545,174 @@ func (p *mailPage) openKey() string {
 		return mailItem{ID: rt.MessageID}.key()
 	default:
 		return mailItem{ID: rt.ThreadID, Thread: true}.key()
+	}
+}
+
+// shown are the rows the list shows: the search's results, or the items,
+// only unread ones under the unread filter, excluding rows optimistically hidden
+// while a removing write is in flight.
+func (p *mailPage) shown() []mailItem {
+	rows := p.visibleBase()
+	if len(p.leaving) == 0 {
+		return rows
+	}
+	return slices.DeleteFunc(slices.Clone(rows), func(it mailItem) bool { return p.leaving[it.key()] != nil })
+}
+
+func (p *mailPage) clearLeaving() {
+	p.leaving = nil
+	p.advanced = nil
+	p.leavingGen++
+}
+
+func (p *mailPage) activeSeq() uint64 {
+	if p.searched {
+		return p.searchSeq
+	}
+	return p.reloadSeq
+}
+
+func (p *mailPage) isAllMailAccount(accID int64) bool {
+	acc, ok := p.a.accountByID(accID)
+	if !ok {
+		return false
+	}
+	if acc.Features != nil {
+		return acc.Features[backend.FeatureAllMail].Level == backend.LevelSupported
+	}
+	return acc.Provider == "gmail"
+}
+
+// leavesView reports whether op removes acted rows from the currently shown view.
+func (p *mailPage) leavesView(op string) bool {
+	if op == "purge" {
+		return true
+	}
+	if p.searched {
+		return false
+	}
+	if p.view.FolderID != 0 {
+		role := p.currentFolderRole()
+		switch op {
+		case "delete":
+			return role != "trash"
+		case "junk":
+			return role != "junk"
+		case "archive":
+			if role == "archive" {
+				return false
+			}
+			// On Gmail / All-Mail accounts, archiving only strips INBOX and leaves
+			// messages in custom folders, Sent, Trash, and Junk.
+			if role != "inbox" && p.isAllMailAccount(p.accountOf(p.view.FolderID)) {
+				return false
+			}
+			return true
+		case "inbox":
+			return role != "inbox"
+		}
+		return false
+	}
+	if p.view.Unified == "inbox" {
+		return op == "delete" || op == "junk" || op == "archive"
+	}
+	if p.view.LabelID != 0 || p.savedViewID() != 0 {
+		return op == "delete" || op == "junk"
+	}
+	return false
+}
+
+func (p *mailPage) markLeaving(rows []mailItem) []string {
+	if len(rows) == 0 {
+		return nil
+	}
+	base := p.visibleBase()
+	present := make(map[string]bool, len(base))
+	for _, it := range base {
+		present[it.key()] = true
+	}
+	var keys []string
+	seen := map[string]bool{}
+	for _, it := range rows {
+		k := it.key()
+		if !present[k] || seen[k] {
+			continue
+		}
+		seen[k] = true
+		keys = append(keys, k)
+		if p.leaving == nil {
+			p.leaving = map[string]*leavingRow{}
+		}
+		e := p.leaving[k]
+		if e == nil {
+			e = &leavingRow{}
+			p.leaving[k] = e
+		}
+		e.inflight++
+	}
+	return keys
+}
+
+func (p *mailPage) finishLeaving(keys []string, ok bool, startSeq uint64) {
+	if len(keys) == 0 {
+		return
+	}
+	base := p.visibleBase()
+	present := make(map[string]bool, len(base))
+	for _, it := range base {
+		present[it.key()] = true
+	}
+	seq := p.activeSeq()
+	needsReload := false
+	for _, k := range keys {
+		e := p.leaving[k]
+		if e == nil {
+			continue
+		}
+		e.inflight--
+		if !ok {
+			if e.inflight <= 0 {
+				delete(p.leaving, k)
+				delete(p.advanced, k)
+			}
+			continue
+		}
+		if e.inflight <= 0 && !present[k] {
+			delete(p.leaving, k)
+			continue
+		}
+		if seq > e.doneAt {
+			e.doneAt = seq
+		}
+		if e.inflight <= 0 && seq > startSeq {
+			needsReload = true
+		}
+	}
+	if needsReload {
+		pendingMailRefresh := p.a.refreshStop != nil && p.a.route.Page == PageMail &&
+			slices.ContainsFunc(p.a.dirty, func(ev events.Event) bool { return ev.Type == events.MessagesChanged })
+		if !pendingMailRefresh {
+			if p.searched {
+				p.search()
+			} else {
+				p.reload()
+			}
+		}
+	}
+}
+
+func (p *mailPage) pruneLeaving(seq uint64, rows []mailItem) {
+	if len(p.leaving) == 0 {
+		return
+	}
+	present := make(map[string]bool, len(rows))
+	for _, it := range rows {
+		present[it.key()] = true
+	}
+	for k, e := range p.leaving {
+		if e.inflight <= 0 && (seq > e.doneAt || !present[k]) {
+			delete(p.leaving, k)
+		}
 	}
 }
 
@@ -551,23 +741,26 @@ func (p *mailPage) advance(gone []mailItem) {
 	if open == "" || !slices.ContainsFunc(gone, func(g mailItem) bool { return g.key() == open }) {
 		return
 	}
-	if p.leaving == nil {
-		p.leaving = map[string]bool{}
+	if p.advanced == nil {
+		p.advanced = map[string]bool{}
 	}
 	for _, g := range gone {
-		p.leaving[g.key()] = true
+		p.advanced[g.key()] = true
 	}
-	leaving := func(it mailItem) bool { return p.leaving[it.key()] }
-	rows := p.shown()
-	at := slices.IndexFunc(rows, func(it mailItem) bool { return it.key() == open })
+	skip := func(it mailItem) bool {
+		k := it.key()
+		return p.advanced[k] || p.leaving[k] != nil
+	}
+	base := p.visibleBase()
+	at := slices.IndexFunc(base, func(it mailItem) bool { return it.key() == open })
 	next := -1
-	for i := at + 1; at >= 0 && i < len(rows) && next < 0; i++ {
-		if !leaving(rows[i]) {
+	for i := at + 1; at >= 0 && i < len(base) && next < 0; i++ {
+		if !skip(base[i]) {
 			next = i
 		}
 	}
 	for i := at - 1; i >= 0 && next < 0; i-- {
-		if !leaving(rows[i]) {
+		if !skip(base[i]) {
 			next = i
 		}
 	}
@@ -576,12 +769,15 @@ func (p *mailPage) advance(gone []mailItem) {
 		p.reader.sync(false)
 		return
 	}
+	nextKey := base[next].key()
+	rows := p.shown()
+	nextRow := slices.IndexFunc(rows, func(it mailItem) bool { return it.key() == nextKey }) // never -1: skip excludes leaving rows
 	// Chosen as a click chooses it: the list keeps cur on a row its selection holds.
 	l := p.ls()
 	l.sel.Clear()
-	l.sel.Add(rows[next].key())
-	l.cur = slices.IndexFunc(p.entries(rows), func(e listEntry) bool { return e.head == "" && e.group == "" && e.row == next })
-	p.open(rows, next)
+	l.sel.Add(nextKey)
+	l.cur = slices.IndexFunc(p.entries(rows), func(e listEntry) bool { return e.head == "" && e.group == "" && e.row == nextRow })
+	p.open(rows, nextRow)
 }
 
 // chosen are the rows chosen, or the one open when none is.
@@ -1250,7 +1446,7 @@ func (p *mailPage) listView(c *ui.Context) {
 	// Unless the view still counts unread mail beyond the loaded pages: then it pages on, behind placeholder rows.
 	_, unread := p.Title()
 	paging := p.filter != 0 && unread != "" && p.cursor != "" && !p.stalled && !p.searched
-	placeholder := len(rows) == 0 && (loading && p.filter == 0 || paging)
+	placeholder := len(rows) == 0 && len(p.leaving) == 0 && (loading && p.filter == 0 || paging)
 	l.Children(func() {
 		if placeholder { // the first load: placeholder rows
 			for range 6 {
@@ -1816,6 +2012,7 @@ func (p *mailPage) skeletonRow(c *ui.Context) {
 // account's in a unified view) or the account chip's, with the filters.
 func (p *mailPage) runSearch() {
 	p.found.reset() // new results, a new choice
+	p.clearLeaving()
 	p.search()
 }
 
@@ -1826,10 +2023,13 @@ func (p *mailPage) search() {
 	if sq.Text == "" && !sq.Filtered() {
 		p.searching.Stop()
 		p.searched, p.results = false, nil
+		p.clearLeaving()
 		return
 	}
 	a := p.a
 	q := sq.Text
+	p.searchSeq++
+	seq := p.searchSeq
 	var found []core.MessageSummary
 	labels := map[int64][]core.AppliedLabel{}
 	p.searching.Run(a, func(ctx context.Context) (err error) {
@@ -1864,6 +2064,8 @@ func (p *mailPage) search() {
 			p.results = append(p.results, it)
 		}
 		p.searched = true
+		p.pruneLeaving(seq, p.results)
+		p.advanced = nil
 	})
 }
 
@@ -1879,6 +2081,7 @@ func (p *mailPage) closeSearch() {
 	p.searchOpen, p.searched, p.query, p.results = false, false, "", nil
 	p.sf = searchFilters{}
 	p.found.reset()
+	p.clearLeaving()
 }
 
 // canReply reports whether replying to it is sensible: never in junk or trash.
@@ -2091,6 +2294,17 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 		names[acc.ID] = acc.Email
 	}
 	search := anywhere
+	l, exec := p.ls(), p.exec
+	startSeq, leavingGen := p.activeSeq(), p.leavingGen
+	var leavingKeys []string
+	leavingSet := map[string]bool{}
+	if p.leavesView(act) {
+		leavingKeys = p.markLeaving(rows)
+		for _, k := range leavingKeys {
+			leavingSet[k] = true
+			l.sel.Remove(k)
+		}
+	}
 	var labeled map[int64][]core.AppliedLabel // a label view's messages' labels
 	inView := func(m core.MessageSummary) bool {
 		switch {
@@ -2111,20 +2325,22 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 		}
 		return slices.Contains(m.FolderIDs, v.FolderID)
 	}
-	l, exec := p.ls(), p.exec
 	var op string
 	failed, byAcc := 0, map[int64][]int64{}
+	rowKeysByAcc, claimedKeys := map[int64][]string{}, map[string]bool{}
 	start := a.clock.Now() // a purge's undo window starts after this
 	// Expansions run in the order asked, so the writes they chain do too.
 	a.writes.Chain("mail:expand", func(ctx context.Context) error {
 		type expanded struct {
 			msg        core.MessageSummary
 			fromThread bool
+			rowKey     string
 		}
 		var msgs []expanded
 		for _, it := range rows {
+			rk := it.key()
 			if !it.Thread {
-				msgs = append(msgs, expanded{msg: it.Msg})
+				msgs = append(msgs, expanded{msg: it.Msg, rowKey: rk})
 				continue
 			}
 			th, err := a.svc.GetThread(ctx, it.ID)
@@ -2133,7 +2349,7 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 				continue
 			}
 			for _, m := range th.Messages {
-				msgs = append(msgs, expanded{msg: m, fromThread: true})
+				msgs = append(msgs, expanded{msg: m, fromThread: true, rowKey: rk})
 			}
 		}
 		if v.LabelID != 0 && !search {
@@ -2180,9 +2396,23 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 				continue
 			}
 			byAcc[acc] = append(byAcc[acc], m.ID)
+			if leavingSet[e.rowKey] && !claimedKeys[e.rowKey] {
+				claimedKeys[e.rowKey] = true
+				rowKeysByAcc[acc] = append(rowKeysByAcc[acc], e.rowKey)
+			}
 		}
 		return nil
 	}, func(error) {
+		sameLeaving := func() bool { return p.leavingGen == leavingGen }
+		if len(leavingKeys) > 0 && sameLeaving() {
+			var unclaimed []string
+			for _, k := range leavingKeys {
+				if !claimedKeys[k] {
+					unclaimed = append(unclaimed, k)
+				}
+			}
+			p.finishLeaving(unclaimed, false, startSeq)
+		}
 		var skipped []string
 		pending := 0
 		var purged []int64
@@ -2208,12 +2438,19 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 		}
 		for _, acc := range slices.Sorted(maps.Keys(byAcc)) {
 			ids := byAcc[acc]
+			accKeys := rowKeysByAcc[acc]
 			if op == "junk" && !junk[acc] {
 				skipped = append(skipped, names[acc])
+				if sameLeaving() {
+					p.finishLeaving(accKeys, false, startSeq)
+				}
 				continue
 			}
 			if why := a.unsupported(acc, core.ActionFeatures[op]); why != "" {
 				a.toastAs(kit.ToastWarning, names[acc]+": "+why)
+				if sameLeaving() {
+					p.finishLeaving(accKeys, false, startSeq)
+				}
 				continue
 			}
 			pending++
@@ -2236,6 +2473,10 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 				undo, err = exec(ctx, op, ids, from, folder)
 				return err
 			}, func(err error) {
+				moved := err == nil && (op != "archive" || len(undo.Moved) > 0)
+				if sameLeaving() {
+					p.finishLeaving(accKeys, moved, startSeq)
+				}
 				if _, noFolder := errors.AsType[*core.ErrNoRoleFolder](err); noFolder && op == "archive" {
 					skipped = append(skipped, names[acc])
 				} else if err != nil {

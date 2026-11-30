@@ -281,11 +281,15 @@ type viewEval struct {
 
 func (s *Service) newViewEval(ctx context.Context) (*viewEval, error) {
 	now := s.clk().Now().Unix()
-	statuses, err := s.replyStatuses(ctx, now)
+	roles, err := s.folderRoles(ctx)
 	if err != nil {
 		return nil, err
 	}
-	roles, err := s.folderRoles(ctx)
+	people, err := s.mailPeople(ctx, roles)
+	if err != nil {
+		return nil, err
+	}
+	statuses, err := s.replyStatusesWith(ctx, now, roles, people)
 	if err != nil {
 		return nil, err
 	}
@@ -304,10 +308,6 @@ func (s *Service) newViewEval(ctx context.Context) (*viewEval, error) {
 	notIn := notPurgedCond
 	if len(out) > 0 {
 		notIn += " AND NOT " + shownIn("("+strings.Join(out, ",")+")")
-	}
-	people, err := s.mailPeople(ctx, roles)
-	if err != nil {
-		return nil, err
 	}
 	addrs := make([]string, 0, len(people.known)+len(people.own))
 	for a := range people.known {
