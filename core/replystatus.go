@@ -117,9 +117,14 @@ func (s *Service) mailPeople(ctx context.Context, roles map[int64]string) (mailP
 			sent = append(sent, id)
 		}
 	}
+	if len(sent) == 0 {
+		return p, nil
+	}
 	// To the mcp role, only the sent mail in its scope says who the user wrote to.
-	rows, err := s.db.Query(ctx, "SELECT from_addr, to_addrs, cc_addrs FROM messages m WHERE "+shownIn("(SELECT value FROM json_each(?))")+" AND "+
-		s.accessScope(ctx).messages("m")+" ORDER BY date DESC LIMIT ?", intList(sent), sentMailRead)
+	rows, err := s.db.Query(ctx, `SELECT m.from_addr, m.to_addrs, m.cc_addrs
+		FROM message_locations l JOIN messages m ON m.id = l.message_id
+		WHERE l.folder_id IN (SELECT value FROM json_each(?)) AND l.shown = 1 AND `+s.accessScope(ctx).messages("m")+`
+		ORDER BY l.date DESC LIMIT ?`, intList(sent), sentMailRead)
 	if err != nil {
 		return p, err
 	}
@@ -139,7 +144,6 @@ func (p mailPeople) mine(m *logicalMail) bool { return m.in("sent") || p.own[own
 // are read, never stored, so that the passage of time needs no job. Only those
 // active in the last replyStatusDays days can have one.
 func (s *Service) replyStatuses(ctx context.Context, now int64) (map[int64]replyStatus, error) {
-	cutoff := now - replyStatusDays*86400
 	roles, err := s.folderRoles(ctx)
 	if err != nil {
 		return nil, err
@@ -148,6 +152,11 @@ func (s *Service) replyStatuses(ctx context.Context, now int64) (map[int64]reply
 	if err != nil {
 		return nil, err
 	}
+	return s.replyStatusesWith(ctx, now, roles, people)
+}
+
+func (s *Service) replyStatusesWith(ctx context.Context, now int64, roles map[int64]string, people mailPeople) (map[int64]replyStatus, error) {
+	cutoff := now - replyStatusDays*86400
 	// To the mcp role a conversation is its mail in the scope: a reply outside it never shows in its status.
 	threads, err := s.logicalMails(ctx, roles, "t.last_date >= ? AND "+s.accessScope(ctx).messages("m"), cutoff)
 	if err != nil {
