@@ -76,6 +76,23 @@ type AttachmentInfo struct {
 	Inline                bool
 }
 
+// Name is the file name the attachment is saved and opened under: its own,
+// made safe by FileName, or "attachment" when the sender gave none. A
+// forwarded message (message/rfc822) gets an .eml extension when its name
+// lacks one, as senders often leave it unnamed or name it after the subject
+// alone, and without one the system has no application to open it with (#942).
+func (a AttachmentInfo) Name() string {
+	switch strings.ToLower(a.ContentType) {
+	case "message/rfc822", "message/global":
+		name := FileName(a.Filename, "attachment")
+		if !strings.HasSuffix(strings.ToLower(name), ".eml") {
+			name += ".eml"
+		}
+		return name
+	}
+	return FileName(a.Filename, "attachment")
+}
+
 const msgCols = `m.id, m.thread_id, ` + shownFolder + `, m.subject, m.from_addr, m.snippet, m.to_addrs, m.cc_addrs, m.date, m.flags, m.has_attachments, m.auth_results, m.security_status, m.security_reason, m.security_scanned_at, ` + shownFolders
 
 var msgColCount = strings.Count(msgCols, ",") + 1
