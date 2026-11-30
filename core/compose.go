@@ -113,6 +113,9 @@ func nullID(id int64) any {
 // its non-inline attachments, downloading them if needed. The account signature
 // ends the body.
 func (s *Service) NewDraft(ctx context.Context, accountID int64, mode string, sourceMessageID int64) (Draft, error) {
+	if mode == "new" { // a new draft has no source, so an unused ID must not decide its audit
+		sourceMessageID = 0
+	}
 	sourceMessageID, err := s.resolveID(ctx, sourceMessageID)
 	if err != nil {
 		return Draft{}, err

@@ -267,6 +267,8 @@ func TestAuditExternal(t *testing.T) {
 
 	var d core.Draft
 	require.NoError(t, mcp.Call(ctx, "NewDraft", &d, acc.ID, "new", 0))
+	// A new draft has no source: an unused source ID cannot keep the write out of the log.
+	require.NoError(t, mcp.Call(ctx, "NewDraft", nil, acc.ID, "new", 987654))
 	d.To, d.Subject, d.HTML = []string{"dave@example.com"}, "quarterly secret plan", "<p>the body text</p>"
 	require.NoError(t, mcp.Call(ctx, "SaveDraft", &d, d))
 	require.NoError(t, mcp.Call(ctx, "ListDrafts", nil, acc.ID)) // reads are not audited
@@ -284,6 +286,7 @@ func TestAuditExternal(t *testing.T) {
 
 	rows := auditRows(t, e.DataDir)
 	assert.Equal(t, [][]any{
+		{"local_mcp", "NewDraft", nil, ""},
 		{"local_mcp", "NewDraft", nil, ""},
 		{"local_mcp", "SaveDraft", d.ID, ""},
 		{"local_api", "Send", d.ID, ""},
