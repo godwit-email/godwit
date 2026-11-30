@@ -1647,6 +1647,203 @@ func TestContextMenuBlankListNoMarkAllRead(t *testing.T) {
 	}
 }
 
+func TestMailListStaysAtTopOnNewMail(t *testing.T) {
+	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
+	base := h.clock.Now()
+	for i := range 30 {
+		h.put(accs[0], "INBOX", coretest.Msg(
+			"bob@example.com", "alice@example.com",
+			fmt.Sprintf("msg %03d", i), "body",
+			coretest.Date(base.Add(-time.Duration(i+10)*time.Minute)),
+		))
+	}
+	h.syncNow(accs[0])
+	h.waitMail("30 messages", func() bool { return len(h.items()) == 30 && h.tt.HasText("msg 000") })
+
+	// Select the current top email so we also verify selection stays with it.
+	h.click("msg 000")
+	chosen := h.items()[0]
+	if h.app.route.ThreadID != chosen.ID {
+		t.Fatalf("route %+v, want thread %d", h.app.route, chosen.ID)
+	}
+	if y := h.app.mail.main.scroll.Y; y != 0 {
+		t.Fatalf("initial scroll.Y = %v, want 0", y)
+	}
+	msg0Before, ok := h.tt.Find("msg 000")
+	if !ok {
+		t.Fatal("msg 000 not visible before arrival")
+	}
+
+	// While scrolled to the very top, a new email should become the first visible
+	// row and push msg 000 down without changing the user's selection.
+	h.put(accs[0], "INBOX", coretest.Msg(
+		"dan@example.com", "alice@example.com",
+		"Fresh arrival", "new mail",
+		coretest.Date(base.Add(-5*time.Minute)),
+	))
+	h.syncNow(accs[0])
+	h.waitMail("fresh arrival at top", func() bool { return len(h.items()) == 31 && h.items()[0].Subject == "Fresh arrival" })
+	h.tt.Frame()
+
+	if y := h.app.mail.main.scroll.Y; y > 0.5 {
+		t.Fatalf("after arrival at top: scroll.Y = %v, want 0", y)
+	}
+	if first, _ := h.app.mail.main.list.Visible(); first != 0 {
+		t.Fatalf("after arrival at top: first visible = %d, want 0", first)
+	}
+	freshRect, ok := h.tt.Find("Fresh arrival")
+	if !ok {
+		t.Fatal("Fresh arrival should be visible at the top")
+	}
+	msg0After, ok := h.tt.Find("msg 000")
+	if !ok {
+		t.Fatal("msg 000 should remain visible below Fresh arrival")
+	}
+	if freshRect.Y >= msg0After.Y || msg0After.Y <= msg0Before.Y {
+		t.Fatalf("expected Fresh arrival (Y=%v) above pushed-down msg 000 (Y=%v, was %v)", freshRect.Y, msg0After.Y, msg0Before.Y)
+	}
+	if h.app.route.ThreadID != chosen.ID || !h.app.mail.main.sel.Has(chosen.key()) || h.app.mail.main.sel.Len() != 1 {
+		t.Fatalf("selection moved: route %+v, sel %d", h.app.route, h.app.mail.main.sel.Len())
+	}
+
+	// Scroll down slightly (not even a full row): new mail must stay out of frame
+	// above and leave the current viewport anchored.
+	h.tt.Wheel(freshRect.X+freshRect.W/2, freshRect.Y+freshRect.H/2, 0, 20)
+	h.until("wheel glide settled", func() bool {
+		h.advance(50 * time.Millisecond)
+		return h.app.mail.main.scroll.Y >= 19.9
+	})
+	scrolledY := h.app.mail.main.scroll.Y
+	freshScrolled, ok := h.tt.Find("Fresh arrival")
+	if !ok {
+		t.Fatal("Fresh arrival should still be partially visible after small scroll")
+	}
+
+	h.put(accs[0], "INBOX", coretest.Msg(
+		"erin@example.com", "alice@example.com",
+		"Second arrival", "another mail",
+		coretest.Date(base.Add(-2*time.Minute)),
+	))
+	h.syncNow(accs[0])
+	h.waitMail("second arrival while scrolled", func() bool { return len(h.items()) == 32 && h.items()[0].Subject == "Second arrival" })
+	h.tt.Frame()
+
+	if y := h.app.mail.main.scroll.Y; y <= scrolledY+10 {
+		t.Fatalf("expected scroll.Y to grow past %v to keep anchor, got %v", scrolledY, y)
+	}
+	freshStill, ok := h.tt.Find("Fresh arrival")
+	if !ok {
+		t.Fatal("Fresh arrival should stay anchored in view")
+	}
+	if diff := freshStill.Y - freshScrolled.Y; diff < -1 || diff > 1 {
+		t.Fatalf("Fresh arrival shifted from Y=%v to Y=%v while scrolled", freshScrolled.Y, freshStill.Y)
+	}
+
+	// Scroll back to the very top: the next arrival should again appear at row 0.
+	h.app.mail.main.list.ScrollTo(0, ui.Start)
+	h.until("back at top", func() bool {
+		h.tt.Frame()
+		return h.app.mail.main.scroll.Y <= 0.5
+	})
+	h.put(accs[0], "INBOX", coretest.Msg(
+		"frank@example.com", "alice@example.com",
+		"Third arrival", "newest mail",
+		coretest.Date(base),
+	))
+	h.syncNow(accs[0])
+	h.waitMail("third arrival at top", func() bool { return len(h.items()) == 33 && h.items()[0].Subject == "Third arrival" })
+	h.tt.Frame()
+
+	if y := h.app.mail.main.scroll.Y; y > 0.5 {
+		t.Fatalf("after returning to top: scroll.Y = %v, want 0", y)
+	}
+	if first, _ := h.app.mail.main.list.Visible(); first != 0 {
+		t.Fatalf("after returning to top: first visible = %d, want 0", first)
+	}
+	thirdRect, ok := h.tt.Find("Third arrival")
+	if !ok {
+		t.Fatal("Third arrival should be visible at the top")
+	}
+	secondRect, ok := h.tt.Find("Second arrival")
+	if !ok {
+		t.Fatal("Second arrival should be visible below Third arrival")
+	}
+	if thirdRect.Y >= secondRect.Y {
+		t.Fatalf("expected Third arrival (Y=%v) above Second arrival (Y=%v)", thirdRect.Y, secondRect.Y)
+	}
+}
+
+func TestMailListStayAtTopAcrossDateGroupAndSettings(t *testing.T) {
+	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
+	base := h.clock.Now()
+	yesterday := base.Add(-24 * time.Hour)
+	for i := range 25 {
+		h.put(accs[0], "INBOX", coretest.Msg(
+			"bob@example.com", "alice@example.com",
+			fmt.Sprintf("old %02d", i), "body",
+			coretest.Date(yesterday.Add(-time.Duration(i)*time.Minute)),
+		))
+	}
+	h.syncNow(accs[0])
+	h.waitMail("25 yesterday messages", func() bool { return len(h.items()) == 25 && h.tt.HasText("old 00") })
+
+	// Leave Mail for Settings while at top, receive a Today message, then return.
+	h.openSettings("general")
+	h.put(accs[0], "INBOX", coretest.Msg(
+		"dan@example.com", "alice@example.com",
+		"Today arrival", "body",
+		coretest.Date(base.Add(-2*time.Minute)),
+	))
+	h.syncNow(accs[0])
+	h.post(func() { h.app.navigate(Route{Page: PageMail, View: core.View{Unified: "inbox"}}) })
+	h.waitMail("today arrival after returning from settings", func() bool {
+		return len(h.items()) == 26 && h.items()[0].Subject == "Today arrival"
+	})
+	h.tt.Frame()
+
+	if y := h.app.mail.main.scroll.Y; y > 0.5 {
+		t.Fatalf("returning from settings at top: scroll.Y = %v, want 0", y)
+	}
+	if first, _ := h.app.mail.main.list.Visible(); first != 0 {
+		t.Fatalf("returning from settings at top: first visible = %d, want 0", first)
+	}
+	if _, ok := h.tt.Find("Today arrival"); !ok {
+		t.Fatal("Today arrival should be visible at the top")
+	}
+
+	// Scroll down, leave for Settings, receive another message, then return:
+	// the scrolled row must remain anchored instead of being reset by TrackScroll.
+	es := h.app.mail.entries(h.items())
+	at := slices.IndexFunc(es, func(e listEntry) bool { return e.head == "" && e.row == 12 })
+	h.app.mail.main.list.ScrollTo(at, ui.Start)
+	h.until("scrolled to row 12", func() bool {
+		h.tt.Frame()
+		first, _ := h.app.mail.main.list.Visible()
+		return first > at-3 && first <= at && h.app.mail.main.scroll.Y > 100
+	})
+	top0, _ := h.app.mail.main.list.Visible()
+	anchorID := h.items()[rowOf(es, top0)].ID
+
+	h.openSettings("general")
+	h.put(accs[0], "INBOX", coretest.Msg(
+		"erin@example.com", "alice@example.com",
+		"Second today", "body",
+		coretest.Date(base),
+	))
+	h.syncNow(accs[0])
+	h.post(func() { h.app.navigate(Route{Page: PageMail, View: core.View{Unified: "inbox"}}) })
+	h.waitMail("second today after returning from settings", func() bool {
+		return len(h.items()) == 27 && h.items()[0].Subject == "Second today"
+	})
+	h.tt.Frame()
+
+	top1, _ := h.app.mail.main.list.Visible()
+	es1 := h.app.mail.entries(h.items())
+	if got := h.items()[rowOf(es1, top1)].ID; got != anchorID {
+		t.Fatalf("anchor moved across settings round-trip: top row is %q (id %d), want id %d", h.items()[rowOf(es1, top1)].Subject, got, anchorID)
+	}
+}
+
 func TestOptimisticDeleteHidesImmediatelyAndSurvivesRapidDeletes(t *testing.T) {
 	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com")
 	base := h.clock.Now()

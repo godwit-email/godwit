@@ -37,6 +37,7 @@ const (
 // mailItem is a row of the list: a thread, or a message (flat view, search).
 type mailItem struct {
 	ID                     int64
+	AccountID              int64 // owning account for thread rows (0 when unknown)
 	Thread                 bool
 	Who, Subject, Snippet  string
 	Date                   time.Time
@@ -56,7 +57,7 @@ type mailItem struct {
 }
 
 func threadItem(t core.ThreadSummary) mailItem {
-	return mailItem{ID: t.ID, Thread: true, Who: strings.Join(t.Participants, ", "), Subject: t.Subject, Snippet: t.Snippet,
+	return mailItem{ID: t.ID, AccountID: t.AccountID, Thread: true, Who: strings.Join(t.Participants, ", "), Subject: t.Subject, Snippet: t.Snippet,
 		Date: t.LastDate, Count: t.Count, Unread: t.Unread, Flagged: t.Flagged, Attach: t.HasAttachments,
 		Security: t.Security, Msg: core.MessageSummary{From: t.From}}
 }
@@ -126,6 +127,7 @@ type mailPage struct {
 	accLabelsOpen            map[int64]*bool         // account labels unfolded in the sidebar, by account
 	folderOpen               map[folderKey]*bool     // user folders unfolded in the sidebar
 	labelsOpen, accountsOpen bool                    // the sidebar's groups unfolded
+	spring                   sidebarSpring           // sidebar groups and folders spring-opened during a mail drag
 
 	searchOpen, searched bool
 	query                string
@@ -182,15 +184,20 @@ type leavingRow struct {
 
 // listSel is a list's place and choice, kept on its items by key.
 type listSel struct {
-	list *ui.ListState // replaced, never zeroed: the last frame's tree still points at the old one
-	sel  ui.Selection[string]
-	cur  int // the row last chosen, -1 for none; the list keeps it on its item
+	list   *ui.ListState   // replaced, never zeroed: the last frame's tree still points at the old one
+	scroll *ui.ScrollState // replaced, never zeroed: the last frame's tree still points at the old one
+	sel    ui.Selection[string]
+	cur    int  // the row last chosen, -1 for none; the list keeps it on its item
+	atTop  bool // scrolled to the very top on the last mounted frame
+	topKey any  // key of entry 0 on the last frame, to stay at the top when new mail prepends
 	// kept is the row last opened: the unread filter still shows it, read
 	// now, while it stays open, until another filter is chosen.
 	kept string
 }
 
-func (l *listSel) reset() { *l = listSel{list: &ui.ListState{}, cur: -1} }
+func (l *listSel) reset() {
+	*l = listSel{list: &ui.ListState{}, scroll: &ui.ScrollState{}, cur: -1, atTop: true}
+}
 
 // key is the row's identity in the list and its choice: thread and message
 // IDs are separate sequences.
@@ -245,7 +252,7 @@ func (p *mailPage) write(ctx context.Context, op string, ids []int64, from, fold
 		return core.ArchiveUndo{}, svc.Delete(ctx, ids)
 	case "junk":
 		return core.ArchiveUndo{}, svc.MoveToRole(ctx, ids, "junk")
-	case "inbox":
+	case "inbox", "move":
 		return core.ArchiveUndo{}, svc.MoveFrom(ctx, ids, from, folder)
 	case "purge":
 		return core.ArchiveUndo{}, svc.DeleteForever(ctx, ids)
@@ -803,7 +810,7 @@ func (p *mailPage) currentFolderRole() string {
 
 // removes reports whether op takes the messages out of the view.
 func removes(op string) bool {
-	return op == "archive" || op == "delete" || op == "junk" || op == "inbox" || op == "purge"
+	return op == "archive" || op == "delete" || op == "junk" || op == "inbox" || op == "move" || op == "purge"
 }
 
 // purgeDialog confirms Delete in Trash, which deletes permanently.
@@ -1270,17 +1277,51 @@ func (p *mailPage) listView(c *ui.Context) {
 		}
 		return rows[es[i].row].key()
 	}
+	// If the list is scrolled to the very top and a new entry prepends ahead of
+	// the old top row, stay at row 0 instead of anchoring to the shifted row.
+	if ls.list.Bounds(c).H > 0 && ls.scroll != nil {
+		ls.atTop = ls.scroll.Y <= 0.5
+	} else {
+		ls.scroll = &ui.ScrollState{}
+	}
+	if len(es) > 0 {
+		topKey := ls.list.Key(0)
+		if ls.atTop && ls.topKey != nil && topKey != ls.topKey {
+			ls.list.ScrollTo(0, ui.Start)
+		}
+		ls.topKey = topKey
+	} else {
+		ls.topKey = nil
+	}
 	ls.list.Header = nil
 	if !p.searched {
 		ls.list.Header = func(i int) bool { return es[i].head != "" }
 	}
 	ls.list.Selected, ls.list.Selection = &ls.cur, &ls.sel
+	ls.list.DragRows = func(idxs []int) any {
+		var dragged []mailItem
+		for _, idx := range idxs {
+			if idx < 0 || idx >= len(es) || es[idx].head != "" || es[idx].group != "" {
+				continue
+			}
+			dragged = append(dragged, rows[es[idx].row])
+		}
+		if len(dragged) == 0 {
+			return nil
+		}
+		return mailDrag{
+			rows:     dragged,
+			fromView: p.view,
+			searched: p.searched,
+			saved:    p.savedViewID() != 0 && !p.searched,
+		}
+	}
 	act, target := "", []mailItem(nil)
 	padR := th.Space(2)
 	if goos != "darwin" {
 		padR = th.Space(3) // keep selected row pills clear of always-visible Windows/Linux scrollbars
 	}
-	l := kit.List(c, ls.list, len(es), func(i int) {
+	l := kit.List(c.Key(p.searched), ls.list, len(es), func(i int) {
 		if es[i].group != "" {
 			viewHeading(c, es[i])
 			return
@@ -1388,7 +1429,7 @@ func (p *mailPage) listView(c *ui.Context) {
 				}
 			}
 		})
-	}).Grow(1).Padding(0, padR, 0, th.Space(2)).Gap(theme.Stroke) // rows a hairline apart: two chosen ones stay two
+	}).Grow(1).Padding(0, padR, 0, th.Space(2)).Gap(theme.Stroke).TrackScroll(ls.scroll) // rows a hairline apart: two chosen ones stay two
 	// The list's own space, past its rows, and its date headings, which have no
 	// menu of their own: the action the sidebar gives the view too.
 	if !p.searched {
@@ -2219,6 +2260,13 @@ func (p *mailPage) batch(act string, rows []mailItem) {
 // batchScoped is batch whatever the list shows: with anywhere every message
 // counts as in view, as the palette's hits, which are in no view, need.
 func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
+	p.batchView(p.view, act, rows, anywhere, p.savedViewID() != 0, 0, removes(act))
+}
+
+// batchView runs act on rows from view v; targetFolder is the destination
+// folder for "move" (or an explicit "archive" drop), and clearSel removes the
+// acted rows from the list selection once finished.
+func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere, saved bool, targetFolder int64, clearSel bool) {
 	if len(rows) == 0 {
 		return
 	}
@@ -2240,12 +2288,12 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 			junk[acc] = junk[acc] || f.Role == "junk"
 		}
 	}
+	targetAcc := acctOf[targetFolder]
 	names := map[int64]string{}
 	for _, acc := range a.accounts {
 		names[acc.ID] = acc.Email
 	}
-	v, search := p.view, anywhere
-	saved := p.savedViewID() != 0
+	search := anywhere
 	l, exec := p.ls(), p.exec
 	startSeq, leavingGen := p.activeSeq(), p.leavingGen
 	var leavingKeys []string
@@ -2284,8 +2332,9 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 	// Expansions run in the order asked, so the writes they chain do too.
 	a.writes.Chain("mail:expand", func(ctx context.Context) error {
 		type expanded struct {
-			msg    core.MessageSummary
-			rowKey string
+			msg        core.MessageSummary
+			fromThread bool
+			rowKey     string
 		}
 		var msgs []expanded
 		for _, it := range rows {
@@ -2300,7 +2349,7 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 				continue
 			}
 			for _, m := range th.Messages {
-				msgs = append(msgs, expanded{msg: m, rowKey: rk})
+				msgs = append(msgs, expanded{msg: m, fromThread: true, rowKey: rk})
 			}
 		}
 		if v.LabelID != 0 && !search {
@@ -2326,12 +2375,13 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 				op = "star"
 			}
 		}
+		crossFolder := v.FolderID == 0 && !search
 		for _, e := range msgs {
 			m := e.msg
 			if removes(op) && !inView(m) {
 				continue
 			}
-			if saved && (op == "junk" || op == "inbox") && role[m.FolderID] == "sent" {
+			if e.fromThread && (saved || crossFolder) && (op == "junk" || op == "inbox" || (op == "move" && role[targetFolder] != "trash")) && role[m.FolderID] == "sent" {
 				continue // a whole conversation moves, but what the user sent stays sent
 			}
 			if m.FolderID == 0 {
@@ -2340,6 +2390,9 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 			acc, ok := acctOf[m.FolderID]
 			if !ok {
 				failed++
+				continue
+			}
+			if op == "move" && targetAcc != 0 && acc != targetAcc {
 				continue
 			}
 			byAcc[acc] = append(byAcc[acc], m.ID)
@@ -2371,7 +2424,7 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 			if len(skipped) > 0 {
 				a.toastAs(kit.ToastWarning, i18n.Tf("mail.no_"+op, strings.Join(skipped, i18n.T("mail.list_sep"))))
 			}
-			if removes(op) {
+			if clearSel {
 				for _, it := range rows { // not the row advance chose meanwhile
 					l.sel.Remove(it.key())
 				}
@@ -2402,8 +2455,15 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 			}
 			pending++
 			folder, from := archive[acc], int64(0)
-			if op == "inbox" {
+			switch op {
+			case "inbox":
 				folder = inbox[acc]
+			case "move":
+				folder = targetFolder
+			case "archive":
+				if targetFolder != 0 && targetAcc == acc {
+					folder = targetFolder
+				}
 			}
 			if !search {
 				from = v.FolderID
