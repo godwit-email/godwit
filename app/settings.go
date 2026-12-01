@@ -985,7 +985,7 @@ func (p *settingsPage) aboutView(c *ui.Context) {
 	for _, l := range []struct{ key, value, url string }{
 		{"settings.about.site", "godwit.email", siteURL},
 		{"settings.about.changelog", "GitHub Releases", repoURL + "/releases"},
-		{"settings.about.feedback", "GitHub Issues", repoURL + "/issues"},
+		{"settings.about.feedback", "GitHub Issues", repoURL + "/issues/new/choose"}, // the forms, not the list
 	} {
 		rows = append(rows, func() {
 			settingRow(c, i18n.T(l.key), "", func() ui.Element {

@@ -132,6 +132,7 @@
   "error_ai_bad_response": "Le service de modèle a renvoyé une réponse inattendue.",
   "error_ai_incomplete": "La réponse s’est interrompue avant la fin.",
   "error_ai_internal": "Wit a rencontré une erreur interne.",
+  "error_ai_internal_detail": "Wit a rencontré une erreur interne : {arg1}",
   "error_ai_rate_limited": "Le service de modèle limite les requêtes. Réessayez plus tard.",
   "error_ai_rate_limited_chatgpt_usage": "La limite d’utilisation de votre forfait ChatGPT est atteinte",
   "error_ai_stale": "Le contenu a changé. Veuillez relancer l’action.",

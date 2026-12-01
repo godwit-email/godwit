@@ -217,6 +217,14 @@
   "error_ai_bad_response": "The model service returned an unexpected response.",
   "error_ai_incomplete": "The response stopped before it finished.",
   "error_ai_internal": "Wit hit an internal error.",
+  "error_ai_internal_detail": "Wit hit an internal error: {arg1}",
+  "@error_ai_internal_detail": {
+    "placeholders": {
+      "arg1": {
+        "type": "String"
+      }
+    }
+  },
   "error_ai_rate_limited": "The model service is limiting requests. Try again later.",
   "error_ai_rate_limited_chatgpt_usage": "Your ChatGPT plan''s usage limit is reached",
   "error_ai_stale": "The content changed. Run it again.",

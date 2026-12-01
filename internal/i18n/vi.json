@@ -132,6 +132,7 @@
   "error_ai_bad_response": "Dịch vụ mô hình trả về phản hồi không mong đợi.",
   "error_ai_incomplete": "Phản hồi đã dừng trước khi hoàn tất.",
   "error_ai_internal": "Wit gặp lỗi nội bộ.",
+  "error_ai_internal_detail": "Wit gặp lỗi nội bộ: {arg1}",
   "error_ai_rate_limited": "Dịch vụ mô hình đang giới hạn yêu cầu. Hãy thử lại sau.",
   "error_ai_rate_limited_chatgpt_usage": "Đã đạt giới hạn sử dụng của gói ChatGPT của bạn",
   "error_ai_stale": "Nội dung đã thay đổi. Hãy chạy lại.",

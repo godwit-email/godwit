@@ -132,6 +132,7 @@
   "error_ai_bad_response": "모델 서비스가 인식할 수 없는 응답을 반환했습니다.",
   "error_ai_incomplete": "응답이 완료되기 전에 중단되었습니다.",
   "error_ai_internal": "Wit 내부 오류가 발생했습니다.",
+  "error_ai_internal_detail": "Wit 내부 오류가 발생했습니다: {arg1}",
   "error_ai_rate_limited": "모델 서비스 요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
   "error_ai_rate_limited_chatgpt_usage": "ChatGPT 요금제 사용량 한도에 도달했습니다",
   "error_ai_stale": "내용이 변경되었습니다. 다시 실행해 주세요.",

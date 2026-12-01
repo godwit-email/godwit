@@ -132,6 +132,7 @@
   "error_ai_bad_response": "模型服务返回了无法识别的结果。",
   "error_ai_incomplete": "回复没有完成就中断了。",
   "error_ai_internal": "Wit 内部出错。",
+  "error_ai_internal_detail": "Wit 内部出错：{arg1}",
   "error_ai_rate_limited": "模型服务请求过于频繁，请稍后重试。",
   "error_ai_rate_limited_chatgpt_usage": "ChatGPT 套餐用量已达上限",
   "error_ai_stale": "内容已经变了，请重新运行。",

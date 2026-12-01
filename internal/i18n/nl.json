@@ -132,6 +132,7 @@
   "error_ai_bad_response": "De modeldienst gaf een onverwacht antwoord.",
   "error_ai_incomplete": "Het antwoord stopte voordat het voltooid was.",
   "error_ai_internal": "Er is een interne fout opgetreden in Wit.",
+  "error_ai_internal_detail": "Er is een interne fout opgetreden in Wit: {arg1}",
   "error_ai_rate_limited": "De modeldienst beperkt het aantal verzoeken. Probeer het later opnieuw.",
   "error_ai_rate_limited_chatgpt_usage": "De gebruikslimiet van je ChatGPT-abonnement is bereikt",
   "error_ai_stale": "De inhoud is gewijzigd. Voer de actie opnieuw uit.",

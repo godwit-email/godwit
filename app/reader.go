@@ -1254,6 +1254,7 @@ func (r *reader) draw(c *ui.Context, next *session) {
 		col.Children(func() {
 			kit.Alert(c, kit.ToneDanger, humanize(r.loadErr), func() {
 				kit.Button(c, i18n.T("common.retry"), kit.ButtonOpts{Variant: kit.Outline, Size: kit.SizeSm}).OnClick(func() { r.sync(true) })
+				r.p.a.reportButton(c, r.loadErr, kit.ToneDanger)
 			})
 		})
 		return
@@ -2244,6 +2245,7 @@ func (r *reader) message(c *ui.Context, m core.MessageSummary) {
 			case b != nil && b.err != nil && !b.read.loading:
 				kit.Alert(c, kit.ToneDanger, humanize(b.err), func() {
 					kit.Button(c, i18n.T("common.retry"), kit.ButtonOpts{Variant: kit.Outline, Size: kit.SizeSm, Tone: kit.ToneDanger}).Shrink(0).OnClick(func() { r.loadBody(m.ID) })
+					r.p.a.reportButton(c, b.err, kit.ToneDanger)
 				})
 				return
 			case b == nil || !b.ready:

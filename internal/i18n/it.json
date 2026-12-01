@@ -132,6 +132,7 @@
   "error_ai_bad_response": "Il servizio di modelli ha restituito una risposta imprevista.",
   "error_ai_incomplete": "La risposta si è interrotta prima del completamento.",
   "error_ai_internal": "Wit ha riscontrato un errore interno.",
+  "error_ai_internal_detail": "Wit ha riscontrato un errore interno: {arg1}",
   "error_ai_rate_limited": "Il servizio di modelli sta limitando le richieste. Riprova più tardi.",
   "error_ai_rate_limited_chatgpt_usage": "Hai raggiunto il limite di utilizzo del tuo piano ChatGPT",
   "error_ai_stale": "Il contenuto è cambiato. Esegui di nuovo l’azione.",

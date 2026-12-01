@@ -53,6 +53,17 @@ func humanize(err error) string {
 	case errors.As(err, &blocked):
 		return i18n.Tf("error.send_blocked", blocked.Plugin, blocked.Message)
 	case errors.As(err, &aiErr):
+		if aiErr.Code == ai.CodeInternal {
+			// A native plugin's failure, in the words its sentinel has.
+			if key := "error." + aiErr.Detail; aiErr.Detail != "" && i18n.T(key) != key {
+				return i18n.T(key)
+			}
+			// Otherwise the cause, not just that it failed: a plugin's own
+			// error or the runtime's, both already redacted (#951).
+			if aiErr.Msg != "" {
+				return i18n.Tf("error.ai.internal_detail", clip(aiErr.Msg, internalDetailMax))
+			}
+		}
 		if aiErr.Detail != "" {
 			if key := "error.ai." + string(aiErr.Code) + "." + aiErr.Detail; i18n.T(key) != key {
 				return i18n.T(key)
@@ -71,6 +82,29 @@ func humanize(err error) string {
 		return i18n.T(key)
 	}
 	return i18n.Tf("error.unknown", err.Error())
+}
+
+// internalDetailMax caps, in runes, the cause an internal error shows.
+const internalDetailMax = 300
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// reportable is whether to offer reporting err: Godwit has no words for it,
+// or it is a fault inside Godwit or a plugin that the user can't fix and only
+// its text explains (#951).
+func reportable(err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) || core.MaskBlocked(err) != nil {
+		return false
+	}
+	if aiErr := (*ai.Error)(nil); errors.As(err, &aiErr) && aiErr.Code == ai.CodeInternal && aiErr.Msg != "" {
+		return true
+	}
+	return humanize(err) == i18n.Tf("error.unknown", err.Error())
 }
 
 // issueTextMax caps the error in a report link, in UTF-8 bytes: escaped,
@@ -149,9 +183,7 @@ func issueURL(errText, logText string) string {
 		errText = strings.ToValidUTF8(errText[:issueTextMax], "") + "…"
 	}
 	title, _, _ := strings.Cut(errText, "\n")
-	if r := []rune(title); len(r) > 80 {
-		title = string(r[:80]) + "…"
-	}
+	title = clip(title, 80)
 	lines := strings.Split(maskReportLog(strings.TrimSpace(logText)), "\n")
 	for {
 		// The keys are field ids in .github/ISSUE_TEMPLATE/bug_report.yml; logs renders as code there.

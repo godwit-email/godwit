@@ -132,6 +132,7 @@
   "error_ai_bad_response": "Model servisi beklenmeyen bir yanıt döndürdü.",
   "error_ai_incomplete": "Yanıt tamamlanmadan kesildi.",
   "error_ai_internal": "Wit dahili bir hatayla karşılaştı.",
+  "error_ai_internal_detail": "Wit dahili bir hatayla karşılaştı: {arg1}",
   "error_ai_rate_limited": "Model servisi istekleri sınırlandırıyor. Daha sonra tekrar deneyin.",
   "error_ai_rate_limited_chatgpt_usage": "ChatGPT planınızın kullanım sınırına ulaşıldı",
   "error_ai_stale": "İçerik değişti. Tekrar çalıştırın.",

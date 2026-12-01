@@ -137,6 +137,7 @@
   "error_ai_bad_response": "Usługa modelu zwróciła nieoczekiwaną odpowiedź.",
   "error_ai_incomplete": "Odpowiedź została przerwana przed ukończeniem.",
   "error_ai_internal": "Wit napotkał błąd wewnętrzny.",
+  "error_ai_internal_detail": "Wit napotkał błąd wewnętrzny: {arg1}",
   "error_ai_rate_limited": "Usługa modelu ogranicza liczbę żądań. Spróbuj ponownie później.",
   "error_ai_rate_limited_chatgpt_usage": "Osiągnięto limit użycia w twoim planie ChatGPT",
   "error_ai_stale": "Zawartość się zmieniła. Uruchom ponownie.",

@@ -137,6 +137,7 @@
   "error_ai_bad_response": "Der Modelldienst hat eine unerwartete Antwort zurückgegeben.",
   "error_ai_incomplete": "Die Antwort wurde vor dem Abschluss abgebrochen.",
   "error_ai_internal": "Wit hat einen internen Fehler festgestellt.",
+  "error_ai_internal_detail": "Wit hat einen internen Fehler festgestellt: {arg1}",
   "error_ai_rate_limited": "Der Modelldienst begrenzt Anfragen. Versuche es später erneut.",
   "error_ai_rate_limited_chatgpt_usage": "Das Nutzungslimit deines ChatGPT-Tarifs wurde erreicht",
   "error_ai_stale": "Der Inhalt hat sich geändert. Bitte führe die Aktion erneut aus.",

@@ -132,6 +132,7 @@
   "error_ai_bad_response": "モデルサービスから認識できない応答が返されました。",
   "error_ai_incomplete": "応答が完了する前に中断されました。",
   "error_ai_internal": "Wit の内部エラーが発生しました。",
+  "error_ai_internal_detail": "Wit の内部エラーが発生しました：{arg1}",
   "error_ai_rate_limited": "モデルサービスへのリクエストが多すぎます。しばらくしてから再試行してください。",
   "error_ai_rate_limited_chatgpt_usage": "ChatGPT プランの利用上限に達しました",
   "error_ai_stale": "内容が変更されました。もう一度実行してください。",

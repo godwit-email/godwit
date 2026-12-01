@@ -132,6 +132,7 @@
   "error_ai_bad_response": "Сервис моделей вернул неожиданный ответ.",
   "error_ai_incomplete": "Ответ прервался до завершения.",
   "error_ai_internal": "В Wit произошла внутренняя ошибка.",
+  "error_ai_internal_detail": "В Wit произошла внутренняя ошибка: {arg1}",
   "error_ai_rate_limited": "Сервис моделей ограничивает частоту запросов. Попробуйте позже.",
   "error_ai_rate_limited_chatgpt_usage": "Исчерпан лимит использования вашего тарифа ChatGPT",
   "error_ai_stale": "Содержимое изменилось. Выполните действие ещё раз.",
