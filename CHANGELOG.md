@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.42.1](https://github.com/godwit-email/godwit/compare/v1.42.0...v1.42.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **kit:** stop the overlay enter table from keeping every App alive ([#945](https://github.com/godwit-email/godwit/issues/945)) ([b6d54f3](https://github.com/godwit-email/godwit/commit/b6d54f3bd5c137ba3243aa651454822b6e6e1343))
+* **reader:** lift unreadable text in mail with its own dark styles ([#944](https://github.com/godwit-email/godwit/issues/944)) ([5574d1e](https://github.com/godwit-email/godwit/commit/5574d1eed1d6b4cfbc68e941bf302322dada9354))
+* **reader:** open unnamed forwarded messages as .eml ([#943](https://github.com/godwit-email/godwit/issues/943)) ([69b2ce9](https://github.com/godwit-email/godwit/commit/69b2ce90bf88825692416cb125c4faf1871b7361)), closes [#942](https://github.com/godwit-email/godwit/issues/942)
+
 ## [1.42.0](https://github.com/godwit-email/godwit/compare/v1.41.0...v1.42.0) (2026-11-30)
 
 
