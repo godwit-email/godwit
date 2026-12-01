@@ -521,26 +521,39 @@ export function guardDarkText(frame: HTMLIFrameElement, theme: Theme): () => voi
     }
     originals.clear();
   };
+  const write = (el: HTMLElement, value: Color) => {
+    if (!originals.has(el)) originals.set(el, el.getAttribute("style"));
+    el.style.setProperty("color", css(value), "important");
+  };
+  const painted = (cs: CSSStyleDeclaration) =>
+    (parse(cs.backgroundColor || "transparent")?.[3] ?? 0) > 0 ||
+    (!!cs.backgroundImage && cs.backgroundImage !== "none");
   const run = () => {
     restore();
-    // Each element's opaque backdrop; null under artwork, which is not modelled.
+    // Read everything before writing: a lifted colour is inherited by what lies inside it.
+    // backdrop: the opaque colour under the element; null under artwork or a table's column
+    // paint (outside cell ancestry), which is not modelled and so is left as sent.
+    const seen: { el: HTMLElement; fg: Color | null; lifted: Color | null }[] = [];
     const backdrops = new Map<Element, Color | null>();
     for (const el of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
       if (["STYLE", "META", "LINK", "BR"].includes(el.tagName) || el.closest("[data-godwit-ui]"))
         continue;
-      const under = el === root ? canvas : backdrops.get(el.parentElement as Element);
-      if (under === null || under === undefined) {
-        backdrops.set(el, null);
-        continue;
-      }
       const cs = win.getComputedStyle(el);
-      if (cs.backgroundImage && cs.backgroundImage !== "none") {
+      const fg = parse(cs.color);
+      const entry = { el, fg, lifted: null as Color | null };
+      seen.push(entry);
+      const under = el === root ? canvas : backdrops.get(el.parentElement as Element);
+      if (
+        !under ||
+        (cs.backgroundImage && cs.backgroundImage !== "none") ||
+        (el.tagName === "TABLE" &&
+          [...el.querySelectorAll("col, colgroup")].some((c) => painted(win.getComputedStyle(c))))
+      ) {
         backdrops.set(el, null);
         continue;
       }
       const back = over(parse(cs.backgroundColor || "transparent") ?? [0, 0, 0, 0], under);
       backdrops.set(el, back);
-      const fg = parse(cs.color);
       if (
         !fg ||
         fg[3] === 0 ||
@@ -550,10 +563,18 @@ export function guardDarkText(frame: HTMLIFrameElement, theme: Theme): () => voi
       // A floor, not the full 4.5: an author's deliberately muted grey on dark is left alone.
       if (contrast(fg, back) >= 3) continue;
       // Near-black was meant as "the text colour": mirror greys, as the light→dark pass does.
-      const lifted = readable(neutral(fg) ? withLightness(fg, 1 - lightness(fg)) : fg, back, 4.5);
-      if (!lifted) continue;
-      if (!originals.has(el)) originals.set(el, el.getAttribute("style"));
-      el.style.setProperty("color", css(lifted), "important");
+      entry.lifted = readable(neutral(fg) ? withLightness(fg, 1 - lightness(fg)) : fg, back, 4.5);
+    }
+    const lifted = new Set<Element>();
+    for (const { el, fg, lifted: to } of seen) {
+      if (to) {
+        write(el, to);
+        lifted.add(el);
+      } else if (fg && el.parentElement && lifted.has(el.parentElement)) {
+        // Inside a lifted element but readable as sent (a light card, artwork): keep its colour,
+        // which its own descendants then inherit as before.
+        write(el, fg);
+      }
     }
   };
   run();

@@ -708,7 +708,10 @@ test("author dark CSS keeps its readable colours, but black inline text it misse
   const html = `<style data-dark="">#godwit-body.godwit-dark .note{color:#bbb}</style>
     <p id="black" style="color: rgb(0, 0, 0)">Forwarded reply</p>
     <p id="note" class="note">Author dark text</p>
-    <div id="card" style="background:#fff;color:#111"><span id="inside">Light card</span></div>`;
+    <div id="card" style="background:#fff;color:#111"><span id="inside">Light card</span></div>
+    <div style="color:#000">Lifted <div id="paper" style="background:#fff">Inherits black</div>
+      <div id="art" style="background-image:linear-gradient(#fff,#eee)">Caption</div></div>
+    <table><colgroup><col style="background:#fff"></colgroup><tr><td id="cell" style="color:#000">Cell</td></tr></table>`;
   const input = body(1, html, { theme: darkTheme });
   const { doc, win } = await start(input);
   const color = (id: string) => win.getComputedStyle(doc.getElementById(id) as HTMLElement).color;
@@ -717,6 +720,11 @@ test("author dark CSS keeps its readable colours, but black inline text it misse
   expect(red(color("black"))).toBeGreaterThan(200);
   expect(color("note")).toBe("rgb(187, 187, 187)");
   expect(color("inside")).toBe("rgb(17, 17, 17)");
+  // What a lifted element contains on its own light surface keeps the colour it was sent with.
+  expect(color("paper")).toBe("rgb(0, 0, 0)");
+  expect(color("art")).toBe("rgb(0, 0, 0)");
+  // Column paint lies outside cell ancestry: such a table is left as sent.
+  expect(color("cell")).toBe("rgb(0, 0, 0)");
   expect(input.html).toBe(html);
 });
 
