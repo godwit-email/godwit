@@ -448,9 +448,24 @@ export function adaptDarkMode(frame: HTMLIFrameElement, theme: Theme): () => voi
     }
   };
   run();
+  const unwatch = watchLayout(frame, doc, win, () => run());
+  return () => {
+    unwatch();
+    restore();
+  };
+}
+
+/**
+ * Calls rerun when the frame's colours may change: on width, or on any media rule changing its
+ * result. The frame's own height changes on every measure, so it alone is no reason.
+ */
+function watchLayout(
+  frame: HTMLIFrameElement,
+  doc: Document,
+  win: Window,
+  rerun: () => void,
+): () => void {
   let queued = 0;
-  // Colours depend on geometry only through media queries; the frame's own height changes on
-  // every measure, so recompute on width or on any media rule changing its result.
   const layout = () => {
     const matches: boolean[] = [];
     const visit = (rules: CSSRuleList) => {
@@ -471,7 +486,7 @@ export function adaptDarkMode(frame: HTMLIFrameElement, theme: Theme): () => voi
     if (queued) return;
     queued = requestAnimationFrame(() => {
       queued = 0;
-      run();
+      rerun();
     });
   };
   const observer = new ResizeObserver(resized);
@@ -483,6 +498,68 @@ export function adaptDarkMode(frame: HTMLIFrameElement, theme: Theme): () => voi
     observer.disconnect();
     window.removeEventListener("resize", resized);
     win.removeEventListener("resize", resized);
+  };
+}
+
+/**
+ * Mail with dark rules of its own (godwit-dark) skips adaptDarkMode: its author chose the dark
+ * colours. Those rules rarely cover everything, though: a reply chain's inline
+ * `color: rgb(0,0,0)` stays black on the dark canvas (#941). Only text unreadable on its backdrop
+ * is lifted, as little as it takes; readable author pairs and anything over artwork stay as sent.
+ */
+export function guardDarkText(frame: HTMLIFrameElement, theme: Theme): () => void {
+  const doc = frame.contentDocument;
+  const win = frame.contentWindow;
+  const root = doc?.getElementById("godwit-body");
+  if (!doc || !win || !root?.classList.contains("godwit-dark")) return () => {};
+  const canvas: Color = parse(theme.dark?.["--background"] ?? "") ?? [10, 10, 10, 1];
+  const originals = new Map<HTMLElement, string | null>();
+  const restore = () => {
+    for (const [el, style] of originals) {
+      if (style === null) el.removeAttribute("style");
+      else el.setAttribute("style", style);
+    }
+    originals.clear();
+  };
+  const run = () => {
+    restore();
+    // Each element's opaque backdrop; null under artwork, which is not modelled.
+    const backdrops = new Map<Element, Color | null>();
+    for (const el of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
+      if (["STYLE", "META", "LINK", "BR"].includes(el.tagName) || el.closest("[data-godwit-ui]"))
+        continue;
+      const under = el === root ? canvas : backdrops.get(el.parentElement as Element);
+      if (under === null || under === undefined) {
+        backdrops.set(el, null);
+        continue;
+      }
+      const cs = win.getComputedStyle(el);
+      if (cs.backgroundImage && cs.backgroundImage !== "none") {
+        backdrops.set(el, null);
+        continue;
+      }
+      const back = over(parse(cs.backgroundColor || "transparent") ?? [0, 0, 0, 0], under);
+      backdrops.set(el, back);
+      const fg = parse(cs.color);
+      if (
+        !fg ||
+        fg[3] === 0 ||
+        ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim())
+      )
+        continue;
+      // A floor, not the full 4.5: an author's deliberately muted grey on dark is left alone.
+      if (contrast(fg, back) >= 3) continue;
+      // Near-black was meant as "the text colour": mirror greys, as the light→dark pass does.
+      const lifted = readable(neutral(fg) ? withLightness(fg, 1 - lightness(fg)) : fg, back, 4.5);
+      if (!lifted) continue;
+      if (!originals.has(el)) originals.set(el, el.getAttribute("style"));
+      el.style.setProperty("color", css(lifted), "important");
+    }
+  };
+  run();
+  const unwatch = watchLayout(frame, doc, win, run);
+  return () => {
+    unwatch();
     restore();
   };
 }
