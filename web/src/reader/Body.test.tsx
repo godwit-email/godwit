@@ -705,7 +705,8 @@ test("natural dark surfaces keep their colour while light cards adapt; author da
 });
 
 test("author dark CSS keeps its readable colours, but black inline text it misses is lifted (#941)", async () => {
-  const html = `<style data-dark="">#godwit-body.godwit-dark .note{color:#bbb}</style>
+  const html = `<style data-dark="">#godwit-body.godwit-dark .note{color:#bbb} .first{color:#000} .first::first-line{background-color:#fff}</style>
+    <p id="first" class="first">A first line on its own white paint</p>
     <p id="black" style="color: rgb(0, 0, 0)">Forwarded reply</p>
     <p id="note" class="note">Author dark text</p>
     <div id="card" style="background:#fff;color:#111"><span id="inside">Light card</span></div>
@@ -723,6 +724,8 @@ test("author dark CSS keeps its readable colours, but black inline text it misse
   // What a lifted element contains on its own light surface keeps the colour it was sent with.
   expect(color("paper")).toBe("rgb(0, 0, 0)");
   expect(color("art")).toBe("rgb(0, 0, 0)");
+  // A styled first line paints its own background, unseen by getComputedStyle: left as sent.
+  expect(color("first")).toBe("rgb(0, 0, 0)");
   // Column paint lies outside cell ancestry: such a table is left as sent.
   expect(color("cell")).toBe("rgb(0, 0, 0)");
   expect(input.html).toBe(html);

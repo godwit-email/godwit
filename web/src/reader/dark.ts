@@ -532,9 +532,11 @@ export function guardDarkText(frame: HTMLIFrameElement, theme: Theme): () => voi
     restore();
     // Read everything before writing: a lifted colour is inherited by what lies inside it.
     // backdrop: the opaque colour under the element; null under artwork or a table's column
-    // paint (outside cell ancestry), which is not modelled and so is left as sent.
+    // paint (outside cell ancestry) or a styled text pseudo, which is not modelled: left as sent.
     const seen: { el: HTMLElement; fg: Color | null; lifted: Color | null }[] = [];
     const backdrops = new Map<Element, Color | null>();
+    // ::first-line/::first-letter/::marker can paint their own background, unseen here.
+    const pseudo = textPseudoRegions(root);
     for (const el of [root, ...root.querySelectorAll<HTMLElement>("*")]) {
       if (["STYLE", "META", "LINK", "BR"].includes(el.tagName) || el.closest("[data-godwit-ui]"))
         continue;
@@ -545,6 +547,7 @@ export function guardDarkText(frame: HTMLIFrameElement, theme: Theme): () => voi
       const under = el === root ? canvas : backdrops.get(el.parentElement as Element);
       if (
         !under ||
+        pseudo.has(el) ||
         (cs.backgroundImage && cs.backgroundImage !== "none") ||
         (el.tagName === "TABLE" &&
           [...el.querySelectorAll("col, colgroup")].some((c) => painted(win.getComputedStyle(c))))
