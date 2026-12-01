@@ -65,6 +65,17 @@ func logOutput(stderr io.Writer) io.Writer {
 	return io.MultiWriter(app.RecentLog, bestEffort{stderr})
 }
 
+// backendLost says the backend went away and offers to report it, with the
+// log the backend left on disk (core.LogFile): its own is gone with it.
+func backendLost(dataDir string) {
+	r, err := mygo.Dialog.Message(mygo.MessageOptions{Type: mygo.MessageError, // as Dialog.Error lays it out
+		Message: "Godwit", Detail: i18n.T("app.backend_lost"), Buttons: []string{i18n.T("common.close"), i18n.T("error.report")},
+		DefaultButton: 0, CancelButton: 0})
+	if err == nil && r.Button == 1 {
+		_ = mygo.Shell.OpenExternal(app.ReportURL(i18n.T("app.backend_lost"), core.ReadLogTail(dataDir, core.RecentLogMax)))
+	}
+}
+
 // bestEffort writes to w and reports success whatever w says.
 type bestEffort struct{ w io.Writer }
 
@@ -318,7 +329,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 				}
 				watchBackend(client, &quitting, func() {
 					mygo.RunOnMain(func() {
-						mygo.Dialog.Error("Godwit", i18n.T("app.backend_lost"))
+						backendLost(dataDir)
 						os.Exit(1) // nothing left to save to; the next start starts a backend again
 					})
 				})

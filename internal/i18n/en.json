@@ -1269,6 +1269,10 @@
   "settings_about_star": "Star",
   "settings_about_changelog": "Release notes",
   "settings_about_feedback": "Report an issue",
+  "settings_about_diagnostics": "Diagnostics",
+  "settings_about_diagnostics_desc": "Godwit's recent log, with passwords, addresses and servers removed, to paste into an issue",
+  "settings_about_diagnostics_copy": "Copy",
+  "settings_about_diagnostics_copied": "Diagnostics copied",
   "settings_about_license": "License",
   "settings_about_version": "Version {arg1}",
   "@settings_about_version": {

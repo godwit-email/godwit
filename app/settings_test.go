@@ -2220,3 +2220,19 @@ func TestOnboardingAccountImport(t *testing.T) {
 	})
 	h.see(i18n.T("settings.account.reauth.imported"))
 }
+
+// 复制诊断信息 copies the version and the recent log, masked as a report's,
+// for a user to paste into an issue without a terminal.
+func TestCopyDiagnostics(t *testing.T) {
+	h, _ := withAccount(t)
+	fmt.Fprintln(RecentLog, "sync bob@acme.io: dial imap.acme.io: EOF")
+	h.openSettings("about")
+	h.click("复制")
+	h.until("diagnostics copied", func() bool {
+		h.tt.Frame()
+		return strings.Contains(h.tt.Clipboard(), "sync <email>: dial <host>: EOF")
+	})
+	if got := h.tt.Clipboard(); !strings.Contains(got, "Godwit "+Version) || strings.Contains(got, "acme") {
+		t.Fatalf("copied %q", got)
+	}
+}

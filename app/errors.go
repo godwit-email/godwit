@@ -175,6 +175,17 @@ func escapedTrace(line string) int {
 	}
 }
 
+// diagnostics is what 复制诊断信息 copies to paste into an issue: the
+// version, the system and the recent log, masked as a report's.
+func diagnostics(logText string) string {
+	return "Godwit " + Version + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")\n\n```text\n" +
+		strings.TrimSpace(maskReportLog(strings.TrimSpace(logText))) + "\n```\n"
+}
+
+// ReportURL is issueURL, for a report the interface makes without the App:
+// logText must be rid of secrets already.
+func ReportURL(errText, logText string) string { return issueURL(errText, logText) }
+
 // issueURL is a GitHub new-issue link reporting an error with the log's
 // recent lines, both rid of secrets; the user reads it before submitting.
 func issueURL(errText, logText string) string {

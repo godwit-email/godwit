@@ -42,6 +42,8 @@ var logo = ui.MustParseSVG(assets.Logo)
 type settingsPage struct {
 	a *App
 
+	diagnostics string // 复制诊断信息's text, read off the UI thread, for the next frame to copy
+
 	// accounts
 	accountOrder  ui.ListState // the sidebar's accounts, dragged to reorder them
 	forms         map[int64]*accountForm
@@ -995,6 +997,23 @@ func (p *settingsPage) aboutView(c *ui.Context) {
 				return ui.Element{}
 			})
 		})
+	}
+	rows = append(rows, func() {
+		settingRow(c, i18n.T("settings.about.diagnostics"), i18n.T("settings.about.diagnostics.desc"), func() ui.Element {
+			if value(i18n.T("settings.about.diagnostics.copy"), "copy") {
+				a.do(func(context.Context) error {
+					text := diagnostics(a.svc.RecentLog())
+					a.onUI(func() { p.diagnostics = text })
+					return nil
+				}, nil)
+			}
+			return ui.Element{}
+		})
+	})
+	if p.diagnostics != "" { // the clipboard needs a frame
+		c.WriteClipboard(p.diagnostics)
+		a.toastAs(kit.ToastSuccess, i18n.T("settings.about.diagnostics.copied"))
+		p.diagnostics = ""
 	}
 	settingsCard(c, rows...)
 }
