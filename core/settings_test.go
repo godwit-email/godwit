@@ -435,11 +435,15 @@ func TestSettingsLayout(t *testing.T) {
 	assert.Equal(t, []string{"views", "labels", "accounts"}, SidebarOrder(st), "the default order")
 
 	st.SidebarOrder, st.ListRowOrder, st.ReaderWidth = "accounts,labels,views", ListRowSubject, ReaderWidthWide
+	st.SidebarFoldersClosed = map[int64][]string{1: {"Projects\x00Q4", "Work"}, 2: {"Archive"}}
 	got, err := s.SetSettings(t.Context(), st)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"accounts", "labels", "views"}, SidebarOrder(got))
 	assert.Equal(t, ListRowSubject, got.ListRowOrder)
 	assert.Equal(t, ReaderWidthWide, got.ReaderWidth)
+	reloaded, err := s.GetSettings(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, st.SidebarFoldersClosed, reloaded.SidebarFoldersClosed)
 
 	for name, mod := range map[string]func(*Settings){
 		"a section missing":  func(x *Settings) { x.SidebarOrder = "accounts,labels" },

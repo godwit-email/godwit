@@ -141,6 +141,10 @@ type Settings struct {
 	// by account ID, as the user left them; an account not in it takes the
 	// default (only the first is open).
 	SidebarAccountsOpen map[int64]bool
+	// SidebarFoldersClosed is which nested user folders are folded in the mail
+	// sidebar, by account ID and folder path key (segments joined by "\x00");
+	// folders not listed start open.
+	SidebarFoldersClosed map[int64][]string `json:",omitempty"`
 	// ListRowOrder is what leads a mail list row: ListRowSender (the default; "" too)
 	// puts who it is with first, ListRowSubject the subject.
 	ListRowOrder string

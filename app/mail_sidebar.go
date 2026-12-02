@@ -391,7 +391,7 @@ func (p *mailPage) account(c *ui.Context, acc core.Account) {
 						continue
 					}
 					hide = ""
-					fOpen := boolAt(p.folderOpen, folderKey{acc.ID, f.key}, true)
+					fOpen := p.folderOpenState(acc.ID, f.key)
 					if f.kids && !*fOpen {
 						hide = f.key + "\x00"
 					}
@@ -449,7 +449,10 @@ func (p *mailPage) folderRow(c *ui.Context, f sideFolder, open *bool) {
 	}
 	real := f.ID != 0 || f.Role != ""
 	on := real && p.viewShown(v)
-	toggle := func() { *open = !*open }
+	toggle := func() {
+		*open = !*open
+		p.saveFolderOpen(f.AccountID, f.key, *open)
+	}
 	click := func() { p.a.navigate(Route{Page: PageMail, View: v}) }
 	if !real {
 		click = toggle
@@ -524,6 +527,47 @@ func (p *mailPage) folderRow(c *ui.Context, f sideFolder, open *bool) {
 			p.accountItems(m, acc, target)
 		}
 	})
+}
+
+// folderOpenState is whether a user folder's children show in the sidebar:
+// as the user left it (Settings.SidebarFoldersClosed), else open.
+func (p *mailPage) folderOpenState(accID int64, path string) *bool {
+	open := path == "" || !slices.Contains(p.a.settings.SidebarFoldersClosed[accID], path)
+	return boolAt(p.folderOpen, folderKey{accID, path}, open)
+}
+
+// saveFolderOpen saves a user folder's fold in Settings.SidebarFoldersClosed;
+// open is the default, so only folded paths are stored.
+func (p *mailPage) saveFolderOpen(accID int64, path string, open bool) {
+	if path == "" {
+		return
+	}
+	cur := p.a.settings.SidebarFoldersClosed[accID]
+	wasClosed := slices.Contains(cur, path)
+	if wasClosed == !open {
+		return
+	}
+	st := p.a.settings
+	st.SidebarFoldersClosed = maps.Clone(st.SidebarFoldersClosed)
+	if st.SidebarFoldersClosed == nil {
+		st.SidebarFoldersClosed = map[int64][]string{}
+	}
+	next := slices.Clone(cur)
+	if open {
+		next = slices.DeleteFunc(next, func(s string) bool { return s == path })
+	} else {
+		next = append(next, path)
+		slices.Sort(next)
+	}
+	if len(next) == 0 {
+		delete(st.SidebarFoldersClosed, accID)
+	} else {
+		st.SidebarFoldersClosed[accID] = next
+	}
+	if len(st.SidebarFoldersClosed) == 0 {
+		st.SidebarFoldersClosed = nil
+	}
+	p.a.changeSettings(st)
 }
 
 // accountOpen is whether an account's folders show in the sidebar: as the
