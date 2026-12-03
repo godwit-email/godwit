@@ -22,7 +22,7 @@ type ledgerHost struct {
 
 func (h *ledgerHost) resume(runID int64) error { h.resumed = append(h.resumed, runID); return nil }
 
-func (h *ledgerHost) closedHistory(context.Context, int64, int64, snapshot, []ai.ToolResult) ([]sqlite.Statement, func(), error) {
+func (h *ledgerHost) closedHistory(context.Context, int64, int64, snapshot, []ai.ToolResult, bool) ([]sqlite.Statement, func(), error) {
 	return nil, nil, nil
 }
 
