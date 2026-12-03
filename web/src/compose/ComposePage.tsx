@@ -26,6 +26,7 @@ import { type T, timeZone, useT } from "@/shared/i18n";
 import { material } from "@/shared/material";
 import { applyTheme, type Theme } from "@/shared/theme";
 import { witError } from "@/wit/errors";
+import type { Kept } from "@/wit/Panel";
 import { formRound } from "@/wit/questions";
 import { useResume } from "@/wit/resume";
 import { approvalsOf, WitTransport } from "@/wit/transport";
@@ -397,6 +398,8 @@ function Compose({
   // Wit, when a model is configured. The page tracks what locks the body: a run streaming in the
   // panel or a ⌘K run, an edit waiting (reviewed in place of the body), a reload in flight.
   const [wit, setWit] = useState<{ tr: WitTransport; history: WitHistory; n: number }>();
+  // what the panel's input and queue hold, kept across its remount after ⌘K
+  const kept = useRef<Kept>({ draft: "", quoted: [], queue: [] });
   const [WitPanel, setWitPanel] = useState(() => witPanel); // its code, once loaded
   // The conversation's model and reasoning effort, as the next question asks on them (the Wit
   // page's chip): the history's, until one is picked.
@@ -1170,6 +1173,7 @@ function Compose({
                 // its own run and a ⌘K one do not lock it: a question sent meanwhile waits for them
                 locked={locked || !!current || reloading || sending}
                 busy={cmdkRun !== 0}
+                kept={kept}
                 review={
                   reviewing
                     ? {

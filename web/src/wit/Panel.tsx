@@ -139,7 +139,14 @@ export { formRound } from "./questions";
 const MAX_QUOTED = 10;
 
 /** A question sent while Wit answered, asked in its turn once the run ends. */
-interface Queued {
+/** What a panel keeps across its remount: the input, its quoted mail, and the queue. */
+export interface Kept {
+  draft: string;
+  quoted: MailHit[];
+  queue: Queued[];
+}
+
+export interface Queued {
   id: number;
   text: string;
   hits: MailHit[];
@@ -1605,6 +1612,7 @@ export function Panel({
   history,
   locked,
   busy,
+  kept,
   review,
   resume,
   onRunning,
@@ -1635,6 +1643,11 @@ export function Panel({
   locked: boolean;
   /** Another run of the host is going (compose's ⌘K): a question sent waits for it, as for the panel's. */
   busy?: boolean;
+  /**
+   * Where the host keeps what is typed, quoted and queued across a remount of the panel (compose's,
+   * after a ⌘K run): read as it mounts, written as it changes.
+   */
+  kept?: { current: Kept };
   review?: PanelReview;
   resume?: { run: number };
   onRunning?(on: boolean): void;
@@ -1702,13 +1715,13 @@ export function Panel({
   // decisionKey's of the approvals decided here
   const [decided, setDecided] = useState<string[]>([]);
   const chat = useChat<WitUIMessage>({ transport, messages: start.messages });
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(kept?.current.draft ?? "");
   // as they are now, for what a run's end decides after reading the history
   const chatRef = useRef(chat);
   chatRef.current = chat;
   const draftRef = useRef(draft);
   draftRef.current = draft;
-  const [quoted, setQuoted] = useState<MailHit[]>([]);
+  const [quoted, setQuoted] = useState<MailHit[]>(kept?.current.quoted ?? []);
   // a submit checking its quoted mail
   const checking = useRef(false);
   // cited messages found deleted since this conversation was read
@@ -1717,10 +1730,13 @@ export function Panel({
   // The question being edited: sending asks it in place of the one of turn at.
   const [editing, setEditing] = useState<{ at: string }>();
   // What was sent while Wit answered: asked once the run ends, or at once with now (Stop first).
-  const [queue, setQueue] = useState<Queued[]>([]);
+  const [queue, setQueue] = useState<Queued[]>(kept?.current.queue ?? []);
   // 立即发送 pressed: the queue's first is asked as soon as the run stops, whatever it ended at
   const [sendingNow, setSendingNow] = useState(false);
-  const queueIds = useRef(0);
+  const queueIds = useRef(Math.max(0, ...queue.map((q) => q.id)));
+  useEffect(() => {
+    if (kept) kept.current = { draft, quoted, queue };
+  }, [kept, draft, quoted, queue]);
   // the cards of the approvals a question asked over them closed (core closes their run)
   const overruled = useRef<string[]>([]);
   // what the input holds now, for a submit whose checks answer later
@@ -2157,35 +2173,40 @@ export function Panel({
   const open = [...approvals.values()].filter(
     (a) => a.state === "pending" && !decided.includes(decisionKey(a)),
   );
-  // The queue's first is asked once a run (or a compaction) ends, the next once that one's ends,
-  // unless the run failed or waits at approvals (then they all go back in the input: sending closes
-  // those) or the host locked the input meanwhile.
-  const queueRan = useRef(false);
+  // The queue's first is asked once nothing holds it (a run, a compaction, the host's lock), the
+  // next once that one's run ends; a queue kept across a remount, as soon as it mounts. A run of
+  // the panel's own that failed or waits at approvals puts them all back in the input instead
+  // (sending closes those).
+  const queueRan = useRef(queue.length > 0);
   const holding = waiting || compacting;
+  const blocked = holding || locked;
   // the panel's own run went while it held: only its end says failed or waiting (not a ⌘K's)
   const ownRan = useRef(false);
   useEffect(() => {
     if (running) ownRan.current = true;
   }, [running]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a run's end asks
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only what held it letting go asks
   useEffect(() => {
-    const ended = queueRan.current && !holding;
-    queueRan.current = holding;
+    const ended = queueRan.current && !blocked;
+    queueRan.current = blocked;
     if (!ended) return;
     const own = ownRan.current;
     ownRan.current = false;
     if (queue.length === 0) return setSendingNow(false);
     // a refused question went back in the input first: the queued ones, sent after it, follow it
-    if (locked || (own && !sendingNow && (chat.error || open.length > 0)))
+    if (own && !sendingNow && (chat.error || open.length > 0))
       return unqueue(queue, refused?.role === "user");
     void settled.current.then(() => askQueued.current());
-  }, [holding]);
+  }, [blocked]);
   // Asks the queue's first as it is now. It stays queued while its quoted mail is checked (as
   // submit checks it), so what is sent meanwhile queues behind it.
   const askQueued = useRef(() => {});
+  // the queued question whose mail is being checked: one check at a time
+  const checkingQueued = useRef<number>(undefined);
   askQueued.current = () => {
     const first = queue[0];
-    if (!first || locked || holding) return;
+    if (!first || locked || holding || checkingQueued.current !== undefined) return;
+    checkingQueued.current = first.id;
     if (!onCheckCited || first.hits.length === 0) return checked.current(first.id, [], false);
     void Promise.allSettled(first.hits.map((h) => onCheckCited(h.id))).then((rs) => {
       const gone = first.hits
@@ -2201,12 +2222,14 @@ export function Panel({
       );
     });
   };
-  // Queued question id checked, against the queue as it is now: one removed meanwhile is not asked;
-  // mail gone since drops out; a failed check puts the questions back in the input.
+  // Queued question id checked, against the queue as it is now: one removed or moved meanwhile is
+  // not asked, the first now is checked in its place; mail gone since drops out; a failed check
+  // puts the questions back in the input.
   const checked = useRef((_id: number, _gone: number[], _failed: boolean) => {});
   checked.current = (id, gone, failed) => {
+    checkingQueued.current = undefined;
     const q = queue[0];
-    if (q?.id !== id) return;
+    if (q?.id !== id) return askQueued.current();
     const hits = q.hits.filter((h) => !gone.includes(h.id));
     if (failed) return unqueue([{ ...q, hits }, ...queue.slice(1)]);
     if (locked || holding) return;

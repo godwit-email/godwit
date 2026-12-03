@@ -2492,6 +2492,29 @@ describe("Panel", () => {
     expect(screen.queryByText("最近的邮件")).toBeNull();
   });
 
+  it("a queued question removed while its mail is checked: the next is checked and asked", async () => {
+    const user = userEvent.setup();
+    const onSearch = vi.fn().mockResolvedValue([{ id: 9, subject: "发票", from: "f", date: 0 }]);
+    let done!: () => void;
+    const onCheckCited = vi.fn(() => new Promise<void>((r) => (done = r)));
+    const { api, emit } = await setup({ page: true, onSearch, onCheckCited });
+    const box = input("向 Wit 提问");
+    await user.type(box, "hi{Enter}");
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    await user.type(box, "@x");
+    await screen.findByRole("option", { name: /发票/ });
+    await user.keyboard("{Enter}");
+    await user.type(box, "first{Enter}");
+    await user.type(box, "second{Enter}");
+    emit({ kind: "done" });
+    await waitFor(() => expect(onCheckCited).toHaveBeenCalledTimes(1));
+    const list = screen.getByRole("list", { name: "Wit 回复完后依次发送" });
+    await user.click(within(list).getAllByRole("button", { name: "移出队列" })[0]);
+    done();
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(2));
+    expect(api.ask.mock.calls[1][0]).toBe("second");
+  });
+
   it("sending checks the quoted mail first: a deleted one leaves the input, the rest wait", async () => {
     const user = userEvent.setup();
     const onSearch = vi.fn().mockResolvedValue([

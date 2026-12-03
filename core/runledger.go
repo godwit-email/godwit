@@ -97,13 +97,29 @@ func (l *runLedger) claim(ctx context.Context, conv Conversation, ref string, to
 	if l.beforeClaim != nil {
 		l.beforeClaim(ctx)
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if err := check(); err != nil {
-		return err
+	for {
+		l.mu.Lock()
+		wait, err := l.claimLocked(ctx, conv, ref, tools, check, start)
+		l.mu.Unlock()
+		if wait == nil {
+			return err
+		}
+		select { // the waiting run's drive is still ending: look again once it has
+		case <-wait:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	if err := l.closeWaiting(ctx, conv.ID); err != nil {
-		return err
+}
+
+// claimLocked is claim holding the lock; wait, if set, is the done channel
+// of a drive to wait for before claiming again.
+func (l *runLedger) claimLocked(ctx context.Context, conv Conversation, ref string, tools []string, check func() error, start func(job *runJob) error) (wait <-chan struct{}, err error) {
+	if err := check(); err != nil {
+		return nil, err
+	}
+	if wait, err := l.closeWaiting(ctx, conv.ID); wait != nil || err != nil {
+		return wait, err
 	}
 	toolsJSON, _ := json.Marshal(tools)
 	snap, _ := json.Marshal(snapshot{MailIDs: true})
@@ -112,38 +128,42 @@ func (l *runLedger) claim(ctx context.Context, conv Conversation, ref string, to
 		SELECT ?, 'running', ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM runs WHERE conversation_id = ?
 		AND state IN (`+notOver+`))`, conv.ID, ref, string(toolsJSON), snap, now, now, conv.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if r.Changes == 0 {
-		return ErrRunActive
+		return nil, ErrRunActive
 	}
 	job := l.track(ctx, r.LastInsertID, conv, 0)
 	if err := start(job); err != nil {
 		l.untrack(job)
-		return errors.Join(err, l.exec(context.WithoutCancel(ctx), moveRun(job.id, "failed", inFlight)))
+		return nil, errors.Join(err, l.exec(context.WithoutCancel(ctx), moveRun(job.id, "failed", inFlight)))
 	}
-	return nil
+	return nil, nil
 }
 
 // closeWaiting closes conversation convID's run that waits at its approvals
 // as cancelled, as CancelRun does, except that a question it asked again
 // stays asked: a new message answers it in their place, and follows it. One
-// with an approved call still executing, or still tracked, is left open
-// (claim then refuses). The lock is held.
-func (l *runLedger) closeWaiting(ctx context.Context, convID int64) error {
+// whose drive is still ending (tracked: its interrupted event can come
+// first) is waited for (wait). One with an approved call still executing is
+// left open (claim then refuses). The lock is held.
+func (l *runLedger) closeWaiting(ctx context.Context, convID int64) (wait <-chan struct{}, err error) {
 	rows, err := l.db.Query(ctx, "SELECT id FROM runs WHERE conversation_id = ? AND state = 'interrupted'", convID)
 	if err != nil || len(rows.Values) == 0 {
-		return err
+		return nil, err
 	}
 	id := store.Int(rows.Values[0][0])
-	if l.active[id] != nil || l.externalOf(id) != nil {
-		return nil
+	if job := l.active[id]; job != nil {
+		return job.done, nil
+	}
+	if l.externalOf(id) != nil {
+		return nil, nil
 	}
 	if _, err := l.closeAs(ctx, id, "cancelled", msgCancelled, true); err != nil {
-		return err
+		return nil, err
 	}
 	l.host.approvalsChanged(convID)
-	return nil
+	return nil, nil
 }
 
 // track registers a run in flight; the lock is held (claim's start, or the
