@@ -525,6 +525,19 @@ describe("Panel", () => {
     expect(input()).toHaveValue("");
   });
 
+  it("while Wit answers, the / menu's 调整 and 翻译 are greyed: picking one drops nothing", async () => {
+    const user = userEvent.setup();
+    const { api } = await setup();
+    await user.type(input(), "hi{Enter}");
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    await user.type(input(), "/更正");
+    const item = await screen.findByRole("option", { name: /更正式/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Enter}");
+    expect(api.skill).not.toHaveBeenCalled();
+    expect(input()).toHaveValue("/更正");
+  });
+
   it("the 调整 menu shows each skill's hint", async () => {
     const user = userEvent.setup();
     await setup();

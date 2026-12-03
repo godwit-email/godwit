@@ -2475,6 +2475,8 @@ export function Panel({
           icon: <RiEqualizerLine />,
           label: sk.label,
           hint: sk.hint,
+          // while Wit answers, greyed as the tray's 调整 is: a skill run does not queue
+          disabled: waiting,
           run: now(() => ask(sk.label, { skill: sk.id, lang: "" })),
         }))
       : []),
@@ -2484,6 +2486,7 @@ export function Panel({
           group: t("wit.compose.translate"),
           icon: <RiTranslate2 />,
           label: t("wit.compose.translate_to", l.label),
+          disabled: waiting,
           run: now(() =>
             ask(t("wit.compose.translate_to", l.label), {
               skill: "translate-draft",
