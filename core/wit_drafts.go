@@ -62,6 +62,28 @@ func untrustedDraft(id int64, part, text string) string {
 	return ai.Untrusted(fmt.Sprintf("draft:%d:%s", id, part), text, ai.SuspectInjection(text))
 }
 
+// learnRecipients teaches the masker the display names of ds's recipients:
+// listed one an item, they are in no header line it reads (as a contact's
+// name in search_contacts).
+func (s *Service) learnRecipients(ds ...Draft) error {
+	var names []string
+	for _, d := range ds {
+		for _, a := range slices.Concat(d.To, d.Cc) {
+			if p, err := netmail.ParseAddress(a); err == nil && p.Name != "" {
+				names = append(names, p.Name)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	mk, err := s.masker()
+	if err != nil {
+		return err
+	}
+	return mk.LearnNames(names)
+}
+
 // untrustedList is untrustedDraft for a list of addresses, one a line ("" for
 // none): a reply's recipients are the sender's headers, display names and all.
 func untrustedList(id int64, part string, l []string) string {
@@ -90,12 +112,19 @@ func (s *Service) listDraftsTool(ctx context.Context, args json.RawMessage) (any
 		return nil, err
 	}
 	runOf(ctx).scope.MarkReadMail()
-	out := make([]map[string]any, 0, len(rows.Values))
+	ds := make([]Draft, 0, len(rows.Values))
 	for _, r := range rows.Values {
 		d, err := s.GetDraft(ctx, store.Int(r[0]))
 		if err != nil {
 			return nil, err
 		}
+		ds = append(ds, d)
+	}
+	if err := s.learnRecipients(ds...); err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(ds))
+	for _, d := range ds {
 		out = append(out, map[string]any{"draft_id": d.ID, "account_id": d.AccountID, "mode": d.Mode,
 			"to": untrustedList(d.ID, "to", d.To), "cc": untrustedList(d.ID, "cc", d.Cc),
 			"subject": untrustedDraft(d.ID, "subject", d.Subject),
@@ -120,6 +149,9 @@ func (s *Service) getDraftTool(ctx context.Context, args json.RawMessage) (any, 
 		return nil, err
 	}
 	runOf(ctx).scope.MarkReadMail()
+	if err := s.learnRecipients(d); err != nil {
+		return nil, err
+	}
 	editable, _, _ := mail.SplitDraft(d.HTML)
 	return map[string]any{"draft_id": d.ID, "account_id": d.AccountID, "mode": d.Mode,
 		"to": untrustedList(d.ID, "to", d.To), "cc": untrustedList(d.ID, "cc", d.Cc),

@@ -164,6 +164,31 @@ func TestListAndGetDraft(t *testing.T) {
 	assert.NotContains(t, got, "godwit=\\\"quote", "the quote is not shown")
 }
 
+// A recipient's display name, in no header the masker reads, goes out of
+// list_drafts and get_draft masked when names are masked.
+func TestDraftRecipientNamesMasked(t *testing.T) {
+	e := newAssistEnv(t)
+	ctx := t.Context()
+	st, err := e.s.GetSettings(ctx)
+	require.NoError(t, err)
+	st.MaskCategories.Names.On = true
+	_, err = e.s.SetSettings(ctx, st)
+	require.NoError(t, err)
+	d := e.newDraft(t, "Plan", "<p>One</p>")
+	d.To = []string{"Robert Smith <bob@example.com>"}
+	d.Cc = []string{"Margaret Hale <margaret@example.com>"}
+	_, err = e.s.SaveDraft(ctx, d)
+	require.NoError(t, err)
+	e.srv.Script(testllm.Turn{Calls: []testllm.Call{{ID: "l", Name: "list_drafts"}, {ID: "g", Name: "get_draft", Args: fmt.Sprintf(`{"draft_id":%d}`, d.ID)}}},
+		testllm.Turn{Text: []string{"ok"}})
+	e.ask(t, e.askConv(t).ID, "my drafts")
+	reqs := e.srv.Requests()
+	body := string(reqs[len(reqs)-1].Body)
+	assert.Contains(t, body, "{{NAME_")
+	assert.NotContains(t, body, "Robert Smith")
+	assert.NotContains(t, body, "Margaret Hale")
+}
+
 // create_draft tells the model the id of the draft it made, for edit_draft.
 func TestCreateDraftReturnsID(t *testing.T) {
 	e := newAssistEnv(t)
