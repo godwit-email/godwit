@@ -220,3 +220,27 @@ func TestChangeToUnadoptedMailWaitsForItsFolder(t *testing.T) {
 	state, _, _ = e.op(op)
 	assert.Equal(t, "conflict", state, "the synced folder did not have it")
 }
+
+// A move of unadopted mail out of a folder whose first sync has not run yet,
+// into one already synced (a first round cut off between them), waits for
+// the source folder's sync: ShowIn dropped its location there, but that is
+// where the backend will find it.
+func TestMoveOfUnadoptedMailWaitsForItsSource(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Deliver(t, "INBOX", raw("a@x"))
+	e.fake.Deliver(t, "Archive", raw("b@x"))
+	e.sync()
+	e.exec(sqlite.Statement{SQL: "UPDATE message_locations SET server_ref = NULL"},
+		sqlite.Statement{SQL: "UPDATE folders SET synced = name = 'Archive'"})
+	op := e.queueMove("a@x", "INBOX", "Archive")
+	push := func() error { return mailsync.PushOps(e.ctx, e.db, stableRecv{e.recv}, acct, time.Now()) }
+
+	require.NoError(t, push())
+	state, _, _ := e.op(op)
+	assert.Equal(t, "pending", state, "waits for INBOX's first sync")
+
+	e.exec(sqlite.Statement{SQL: "UPDATE folders SET synced = 1"})
+	require.Error(t, push())
+	state, _, _ = e.op(op)
+	assert.Equal(t, "conflict", state, "INBOX synced without it")
+}

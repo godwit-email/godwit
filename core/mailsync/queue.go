@@ -165,12 +165,14 @@ func waiting(ctx context.Context, db *store.DB, o op) (bool, error) {
 
 // unadopted reports whether message msg is mail an account kept moving to
 // another backend that the first sync of its folder has yet to Adopt: no
-// server_id, no server location, shown in a server folder not synced since.
-// Its ops wait for that sync, which gives it a server location to push from.
-func unadopted(ctx context.Context, db *store.DB, msg int64) (bool, error) {
+// server_id, no server location, and shown in a server folder not synced
+// since, or queued out of one, src (a move's source, whose location ShowIn
+// dropped). Its ops wait for that sync, which gives it a server location to
+// push from.
+func unadopted(ctx context.Context, db *store.DB, msg, src int64) (bool, error) {
 	r, err := db.Query(ctx, `SELECT 1 FROM messages WHERE id = ? AND server_id IS NULL AND `+unlocated+`
-		AND EXISTS (SELECT 1 FROM message_locations l JOIN folders f ON f.id = l.folder_id
-			WHERE l.message_id = messages.id AND f.server_ref IS NOT NULL AND NOT f.synced)`, msg)
+		AND EXISTS (SELECT 1 FROM folders f WHERE f.server_ref IS NOT NULL AND NOT f.synced
+			AND (f.id = ? OR f.id IN (SELECT folder_id FROM message_locations WHERE message_id = messages.id)))`, msg, src)
 	return err == nil && len(r.Values) > 0, err
 }
 

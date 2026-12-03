@@ -132,7 +132,7 @@ func (p *pusher) pushOp(ctx context.Context, o op) (problem string, err error) {
 		return "", err
 	}
 	if p.stable {
-		if wait, err := unadopted(ctx, db, o.msg); wait || err != nil {
+		if wait, err := unadopted(ctx, db, o.msg, o.src); wait || err != nil {
 			return "", err
 		}
 	}
