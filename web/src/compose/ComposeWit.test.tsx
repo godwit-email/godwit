@@ -52,7 +52,6 @@ vi.mock("@/mygo", () => ({
     checkCited: vi.fn(),
     titleBar: vi.fn(),
     toast: vi.fn(),
-    toastBar: vi.fn(),
   },
   events: {
     closing: { on: () => () => {} },
@@ -289,7 +288,7 @@ beforeEach(() => {
   vi.mocked(api.review).mockResolvedValue(inline);
   vi.mocked(api.stop).mockResolvedValue();
   vi.mocked(api.setModel).mockResolvedValue();
-  for (const f of [api.titleBar, api.toast, api.toastBar]) vi.mocked(f).mockResolvedValue();
+  for (const f of [api.titleBar, api.toast]) vi.mocked(f).mockResolvedValue();
 });
 
 const body = () => screen.findByRole("textbox", { name: "正文" });

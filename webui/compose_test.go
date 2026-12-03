@@ -289,7 +289,7 @@ func TestComposeBoundSurface(t *testing.T) {
 	sort.Strings(names)
 	assert.Equal(t, []string{"AddAttachments", "AddImage", "Answer", "Ask", "AttachDropped", "CheckCited", "Closed", "Decide", "DecideAll", "DecideWithArgs", "Finish", "Follow", "Latest", "Load",
 		"Models", "OpenAttachment", "OpenCited", "OpenLink", "OpenModels", "PopupMenu", "RemoveAttachment", "Review", "Rewrite", "Save", "SearchContacts", "SearchMail", "Send", "SendLater", "SetAccount",
-		"SetModel", "SetSignature", "Skill", "Stop", "TitleBar", "Toast", "ToastBar", "Undo", "WitInfo"}, names)
+		"SetModel", "SetSignature", "Skill", "Stop", "TitleBar", "Toast", "Undo", "WitInfo"}, names)
 }
 
 func ptr[T any](v T) *T { return &v }

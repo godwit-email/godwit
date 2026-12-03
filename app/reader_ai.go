@@ -1300,7 +1300,6 @@ func (r *reader) replyBar(c *ui.Context) ui.Element {
 			c.Invalidate()
 		}
 		r.replyRadius = theme.Of(c).Radius.X2l
-		kit.ToastBar(c, bar, card)
 	})
 }
 

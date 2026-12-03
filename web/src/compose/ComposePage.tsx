@@ -1,6 +1,6 @@
 import { RiArrowRightSLine, RiAttachment2, RiImageLine, RiRefreshLine } from "@remixicon/react";
 import { cn } from "cn";
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useDefaultLayout } from "react-resizable-panels";
 import { Alert } from "@/components/alert";
@@ -65,11 +65,6 @@ function loadWitPanel(): Promise<WitPanelType> {
 }
 
 /** What the toasts rise above and line up with: the bottom bar, and the send button in it. */
-interface Dock {
-  bar: RefObject<HTMLDivElement | null>;
-  send: RefObject<HTMLDivElement | null>;
-}
-
 /** What a closing needs of the editor: whether input is frozen, the IME composition in progress, and where the settling's blur took focus from. */
 interface CloseGate {
   frozen: boolean;
@@ -107,7 +102,6 @@ export function ComposePage() {
   const saver = useRef<Saver>(undefined);
   const gate = useRef<CloseGate>({ frozen: false, closings: 0 });
   const load = useRef<() => void>(() => {});
-  const dock = useRef<Dock>({ bar: { current: null }, send: { current: null } });
 
   useEffect(() => {
     const g = gate.current;
@@ -188,9 +182,7 @@ export function ComposePage() {
 
   if (failed !== undefined) return <Failed error={failed} retry={() => load.current()} />;
   if (!state) return <main />;
-  return (
-    <Compose state={state} saver={saver} gate={gate.current} frozen={frozen} dock={dock.current} />
-  );
+  return <Compose state={state} saver={saver} gate={gate.current} frozen={frozen} />;
 }
 
 /** The Wit panel's card while its code loads: the same place, empty, so nothing moves when it comes. */
@@ -323,13 +315,11 @@ function Compose({
   saver,
   gate,
   frozen,
-  dock,
 }: {
   state: ComposeState;
   saver: { current: Saver | undefined };
   gate: CloseGate;
   frozen: boolean;
-  dock: Dock;
 }) {
   const t = useT(state.locale);
   const currentT = useRef(t);
@@ -1148,16 +1138,11 @@ function Compose({
               </div>
             </div>
             {/* The toolbar (rendered by the editor into the slot, or idle while none shows), then Send. */}
-            <div
-              ref={dock.bar}
-              data-bar
-              className="mx-4 flex shrink-0 flex-wrap items-center gap-2 py-3"
-            >
+            <div data-bar className="mx-4 flex shrink-0 flex-wrap items-center gap-2 py-3">
               <div ref={setToolbarSlot} data-toolbar className="contents">
                 {!showEditor && <IdleToolbar t={t} attach={attach} />}
               </div>
               <SendBar
-                anchor={dock.send}
                 sending={sending}
                 frozen={locked}
                 anyway={warned}
@@ -1182,7 +1167,9 @@ function Compose({
                 info={state.wit}
                 history={wit.history}
                 key={wit.n}
-                locked={locked || witLocked}
+                // its own run and a ⌘K one do not lock it: a question sent meanwhile waits for them
+                locked={locked || !!current || reloading || sending}
+                busy={cmdkRun !== 0}
                 review={
                   reviewing
                     ? {
@@ -1281,7 +1268,7 @@ function Compose({
           {t("compose.attach.drop")}
         </div>
       )}
-      <NativeToasts api={api} bar={dock.bar} input={dock.send} />
+      <NativeToasts api={api} />
     </main>
   );
 }
