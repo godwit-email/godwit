@@ -2083,6 +2083,8 @@ export function Panel({
     });
   // the row being dragged (its id)
   const dragged = useRef<number>(undefined);
+  // Stop was pressed: at the run's end the queue goes back in the input
+  const stopped = useRef(false);
   // the row moved by the keyboard: its handle keeps the focus, though React moved its node
   const queueList = useRef<HTMLOListElement>(null);
   const movedByKey = useRef<number>(undefined);
@@ -2095,8 +2097,10 @@ export function Panel({
   }, [queue]);
   // Stop puts the queued questions back in the input; sending one now moves it first and stops the
   // run to ask it, the rest still waiting their turn.
+  // (back once the run has ended and been read back, after a question asked in place it put back)
   const stop = () => {
-    unqueue();
+    stopped.current = true;
+    setSendingNow(false);
     void transport.stop().catch(fail);
   };
   const sendNow = (id: number) => {
@@ -2195,8 +2199,10 @@ export function Panel({
     if (!ended) return;
     const own = ownRan.current;
     ownRan.current = false;
+    const wasStopped = stopped.current;
+    stopped.current = false;
     if (queue.length === 0) return setSendingNow(false);
-    if (own && !sendingNow && (chat.error || open.length > 0)) {
+    if (own && (wasStopped || (!sendingNow && (chat.error || open.length > 0)))) {
       // Back in the input once the run's end is read back: a question asked in place that failed
       // goes back there first (the read's put-back), as a refused one already did; the queued
       // ones, sent after it, follow it.

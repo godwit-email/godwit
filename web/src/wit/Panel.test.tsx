@@ -703,8 +703,8 @@ describe("Panel", () => {
     await user.type(input(), "later{Enter}");
     await user.click(screen.getByRole("button", { name: "停止" }));
     expect(api.stop).toHaveBeenCalledWith(7);
-    expect(input()).toHaveValue("later");
     emit({ kind: "error", error: "" });
+    await waitFor(() => expect(input()).toHaveValue("later")); // once the run is over and read back
     await screen.findByRole("button", { name: "发送给 Wit" });
     expect(api.ask).toHaveBeenCalledTimes(1);
 
@@ -1164,6 +1164,23 @@ describe("Panel", () => {
     await waitFor(() => expect(api.follow).toHaveBeenCalledTimes(2));
     expect(input("向 Wit 提问")).toHaveValue(""); // the queue waits for the read
     read(turn);
+    await waitFor(() => expect(input("向 Wit 提问")).toHaveValue("总结！\n再列个表"));
+    expect(screen.getByText("正在编辑这条提问，发送后会替换它和之后的对话")).toBeInTheDocument();
+    expect(api.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("an edit stopped with a question queued: the edit goes back first, the queue after it", async () => {
+    const user = userEvent.setup();
+    const { api, emit } = await setup({ page: true, history: turn });
+    await user.click(screen.getByRole("button", { name: "编辑" }));
+    await user.type(input("向 Wit 提问"), "！{Enter}");
+    await waitFor(() => expect(api.ask).toHaveBeenCalledWith("总结！", [9], "0"));
+    emit({ kind: "text", text: "半" });
+    await screen.findByText("半");
+    await user.type(input("向 Wit 提问"), "再列个表{Enter}");
+    await user.click(screen.getByRole("button", { name: "停止" }));
+    expect(input("向 Wit 提问")).toHaveValue(""); // the queue waits for the run's end
+    emit({ kind: "error", error: "" }); // the stop
     await waitFor(() => expect(input("向 Wit 提问")).toHaveValue("总结！\n再列个表"));
     expect(screen.getByText("正在编辑这条提问，发送后会替换它和之后的对话")).toBeInTheDocument();
     expect(api.ask).toHaveBeenCalledTimes(1);
