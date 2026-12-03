@@ -410,6 +410,20 @@ func (s *Service) decideAs(ctx context.Context, id int64, accept bool, args json
 			return err
 		}
 	}
+	if accept && args != nil && a.targetKind == "draft" {
+		// execute's guard checks the bound draft and revision: edited arguments name them too.
+		var in struct {
+			DraftID  int64  `json:"draft_id"`
+			Revision *int64 `json:"revision"`
+		}
+		if err := json.Unmarshal(args, &in); err != nil {
+			return err
+		}
+		// An edit's revision is its undo's: it must be there (delete_draft has none).
+		if in.Revision == nil && isDraftEdit(a.Tool) || in.DraftID != a.targetID || in.Revision != nil && *in.Revision != a.targetVersion {
+			return fmt.Errorf("the edited arguments name another draft than approval %d", id)
+		}
+	}
 	if accept && args != nil && (a.Tool == "create_draft" || a.Tool == "reply_to_mail" || a.Tool == "forward_mail") {
 		if args, err = s.editedDraftArgs(ctx, a.Args, args); err != nil {
 			return err
@@ -579,7 +593,7 @@ func (s *Service) resolveAll(ctx context.Context, runID int64, accept bool) erro
 	return errors.Join(errs...)
 }
 
-// CancelRun ends a run when its panel closes. A run in flight is cancelled;
+// CancelRun ends a run (Stop, or its panel closing). A run in flight is cancelled;
 // an approved call executing outside the lock (external mode) is waited for;
 // an interrupted one has its pending approvals rejected ("cancelled") and those
 // results added to the conversation state without asking the model, so the
@@ -606,14 +620,19 @@ func (s *Service) CancelRun(ctx context.Context, runID int64) error {
 		return nil
 	}
 	convID, err := s.ledger.close(ctx, runID, "cancelled", msgCancelled)
-	s.bus.Publish(events.Event{Type: events.ApprovalsChanged, ConversationID: convID})
+	s.approvalsChanged(convID)
 	return err
+}
+
+func (s *Service) approvalsChanged(convID int64) {
+	s.bus.Publish(events.Event{Type: events.ApprovalsChanged, ConversationID: convID})
 }
 
 // closedHistory closes runID's calls in conversation convID with results,
 // for the ledger's close: a question asked again that ends this way replaces
-// nothing, and a host proposal left no call in the conversation.
-func (s *Service) closedHistory(ctx context.Context, convID, runID int64, snap snapshot, results []ai.ToolResult) ([]sqlite.Statement, func(), error) {
+// nothing, unless keep (then it replaces what it was asked in place of, as
+// a run done would), and a host proposal left no call in the conversation.
+func (s *Service) closedHistory(ctx context.Context, convID, runID int64, snap snapshot, results []ai.ToolResult, keep bool) ([]sqlite.Statement, func(), error) {
 	var stmts []sqlite.Statement
 	if snap.ReadMail {
 		stmts = append(stmts, markConvReadMail(convID))
@@ -622,9 +641,9 @@ func (s *Service) closedHistory(ctx context.Context, convID, runID int64, snap s
 	switch {
 	case err != nil:
 		return nil, nil, err
-	case rw != nil:
+	case rw != nil && !keep:
 		return append(stmts, discardRewind(convID, runID, *rw)...), func() { s.putGrantsBack(runID) }, nil
-	case snap.Host:
+	case snap.Host: // a host run asks nothing again
 		return stmts, nil, nil
 	}
 	h, err := s.history(ctx, convID)
@@ -636,5 +655,9 @@ func (s *Service) closedHistory(ctx context.Context, convID, runID int64, snap s
 		return nil, nil, err
 	}
 	stmts = append(stmts, historyStmts(convID, ch)...)
-	return append(stmts, sqlite.Statement{SQL: "UPDATE runs SET hist_to = ? WHERE id = ? AND hist_from IS NOT NULL", Args: []any{closed.Next(), runID}}), nil, nil
+	stmts = append(stmts, sqlite.Statement{SQL: "UPDATE runs SET hist_to = ? WHERE id = ? AND hist_from IS NOT NULL", Args: []any{closed.Next(), runID}})
+	if rw == nil {
+		return stmts, nil, nil
+	}
+	return append(stmts, commitRewind(convID, runID, *rw, questionOf(closed, rw.to))...), func() { s.forgetGrants(runID) }, nil
 }
