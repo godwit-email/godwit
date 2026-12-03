@@ -90,9 +90,6 @@ var ErrEWSOff = errors.New("EWS is experimental: turn it on in settings to add a
 // hides POP3 while the setting is off, so only a program can meet it.
 var errPOP3Off = errors.New("POP3 is experimental: turn it on in settings to add a POP3 account")
 
-// ErrGraphOff refuses to add a Microsoft Graph account while Settings.ExperimentalGraph is off.
-var ErrGraphOff = errors.New("Microsoft Graph is experimental: turn it on in settings to add an Outlook (Graph) account")
-
 var errGmailAPIOff = errors.New("Gmail API is experimental: turn it on in settings to add a Gmail API account")
 
 var errGmailAPINeedsOwnClient = errors.New("Gmail API requires your own Google Cloud OAuth client")

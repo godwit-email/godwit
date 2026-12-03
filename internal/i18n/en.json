@@ -2938,7 +2938,7 @@
   "shell_sync_retry": "Retry now",
   "shell_sync_servers": "Check server settings",
   "shell_sync_reauth_reason": "The sign-in expired, so this account stopped syncing and new mail is not arriving. Sign in again and it catches up.",
-  "shell_sync_refused_reason": "The server refused the sign-in, so this account stopped syncing. If signing in again does not help, open the mailbox on the web, check that access for mail apps (IMAP) is turned on, and clear any security prompt on the account.",
+  "shell_sync_refused_reason": "The server refused the sign-in, so this account paused syncing; Godwit tries again every 15 minutes. If signing in again does not help, open the mailbox on the web, check that access for mail apps (IMAP) is turned on, and clear any security prompt on the account.",
   "shell_sync_missing": "No saved {arg1}",
   "@shell_sync_missing": {
     "placeholders": {
@@ -4191,9 +4191,7 @@
   "feature_reason_gmailapi_no_push": "The Gmail API can't push new mail to a desktop app; Godwit checks every minute.",
   "feature_reason_gmailapi_folders_pending": "Managing folders over the Gmail API isn't available yet.",
   "feature_reason_gmailapi_system_labels_fixed": "Gmail fixes the Sent and Drafts labels: mail can't be moved into or out of them.",
-  "settings_experimental_graph": "Microsoft Graph (Outlook) accounts",
-  "settings_experimental_graph_help": "Offers Microsoft Graph when you add a new Outlook account, so mail is received and sent over Graph without IMAP or SMTP. It is experimental and may change later. Turned off, Graph accounts already added keep working.",
-  "onboarding_protocol_graph": "Microsoft Graph (experimental)",
+  "onboarding_protocol_graph": "Microsoft Graph",
   "onboarding_check_graph_failed": "Microsoft Graph sign-in failed: {arg1}",
   "onboarding_check_graph_ok": "Signed in to Microsoft Graph",
   "onboarding_check_graph_running": "Signing in to Microsoft Graph…",
