@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/mail"
 	"net/textproto"
 	"strings"
@@ -259,4 +260,29 @@ func TestSendGraphLargeUploadUnauthorizedIsRetried(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, backend.ErrAuthFailed)
 	assert.True(t, f.deleted)
+}
+
+// An upload session's URL authorizes it: a failed PUT's error, which the
+// outbox keeps and shows, does not carry its authtoken.
+func TestUploadErrorHidesAuthtoken(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	dead := closed.URL + "/upload/s1?authtoken=SECRET-TOKEN"
+	closed.Close()
+	graphServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, `{"uploadUrl":%q}`, dead)
+	})
+	base := strings.TrimSuffix(testURL, "/me/sendMail")
+	err := upload(context.Background(), base, base+"/me/messages/d", "tok", attachment{name: "a", data: []byte("x")})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "SECRET-TOKEN")
+	assert.Contains(t, err.Error(), "/upload/s1")
+
+	graphServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{"uploadUrl":"ftp://evil.example/x?authtoken=SECRET-TOKEN"}`)
+	})
+	base = strings.TrimSuffix(testURL, "/me/sendMail")
+	err = upload(context.Background(), base, base+"/me/messages/d", "tok", attachment{name: "a", data: []byte("x")})
+	assert.NotContains(t, err.Error(), "SECRET-TOKEN")
 }
