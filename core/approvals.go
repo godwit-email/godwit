@@ -410,6 +410,11 @@ func (s *Service) decideAs(ctx context.Context, id int64, accept bool, args json
 			return err
 		}
 	}
+	// What these write is bound to the draft their approval names (its revision,
+	// not in the outbox): edited arguments could name another, unchecked. They take none at all.
+	if accept && args != nil && (a.Tool == "edit_draft" || a.Tool == "delete_draft") {
+		return fmt.Errorf("%s takes no edited arguments", a.Tool)
+	}
 	if accept && args != nil && a.targetKind == "draft" {
 		// execute's guard checks the bound draft and revision: edited arguments name them too.
 		var in struct {
@@ -428,11 +433,6 @@ func (s *Service) decideAs(ctx context.Context, id int64, accept bool, args json
 		if args, err = s.editedDraftArgs(ctx, a.Args, args); err != nil {
 			return err
 		}
-	}
-	// What these write is bound to the draft their approval names (its revision,
-	// not in the outbox): edited arguments could name another, unchecked.
-	if accept && args != nil && (a.Tool == "edit_draft" || a.Tool == "delete_draft") {
-		return fmt.Errorf("%s takes no edited arguments", a.Tool)
 	}
 	run := func(ctx context.Context) error {
 		start := time.Now()
