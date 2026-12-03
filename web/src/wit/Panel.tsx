@@ -1875,11 +1875,14 @@ export function Panel({
   // text, its quotes, and an edit still one (sent again, it still replaces the old question).
   const putBack = (q: WitUIMessage) => {
     if (draftRef.current) return;
+    putBacks.current++;
     setDraft(textOf(q));
     setQuoted(q.metadata?.hits ?? []);
     const r = q.metadata?.rewind;
     if (r !== undefined) setEditing({ at: r });
   };
+  // questions put back so far: the queue, back in the input after one, follows it
+  const putBacks = useRef(0);
   const putBackRef = useRef(putBack);
   putBackRef.current = putBack;
   // A start refused (nothing answered the question): its text goes back to the input, not lost.
@@ -2193,11 +2196,29 @@ export function Panel({
     const own = ownRan.current;
     ownRan.current = false;
     if (queue.length === 0) return setSendingNow(false);
-    // a refused question went back in the input first: the queued ones, sent after it, follow it
-    if (own && !sendingNow && (chat.error || open.length > 0))
-      return unqueue(queue, refused?.role === "user");
+    if (own && !sendingNow && (chat.error || open.length > 0)) {
+      // Back in the input once the run's end is read back: a question asked in place that failed
+      // goes back there first (the read's put-back), as a refused one already did; the queued
+      // ones, sent after it, follow it.
+      const refusedFirst = refused?.role === "user";
+      const mark = putBacks.current;
+      returning.current = true; // going back: a drain meanwhile asks none of it
+      void settled.current.then(() => {
+        if (mounted.current) returnQueued.current(refusedFirst || putBacks.current !== mark);
+      });
+      return;
+    }
     void settled.current.then(() => askQueued.current());
   }, [blocked]);
+  // the queue as it is now back in the input, after what it holds or before
+  const returnQueued = useRef((_after: boolean) => {});
+  // the queue is going back in the input: until it has emptied (rendered), a drain asks none of it
+  // (a drain chained on the same read runs before that render, on the queue as it was)
+  const returning = useRef(false);
+  useEffect(() => {
+    if (queue.length === 0) returning.current = false;
+  }, [queue]);
+  returnQueued.current = (after) => unqueue(queue, after);
   // Asks the queue's first as it is now. It stays queued while its quoted mail is checked (as
   // submit checks it), so what is sent meanwhile queues behind it.
   const askQueued = useRef(() => {});
@@ -2214,7 +2235,14 @@ export function Panel({
   const checkingQueued = useRef<number>(undefined);
   askQueued.current = () => {
     const first = queue[0];
-    if (!mounted.current || !first || locked || holding || checkingQueued.current !== undefined)
+    if (
+      !mounted.current ||
+      returning.current ||
+      !first ||
+      locked ||
+      holding ||
+      checkingQueued.current !== undefined
+    )
       return;
     checkingQueued.current = first.id;
     if (!onCheckCited || first.hits.length === 0) return checked.current(first.id, [], false);

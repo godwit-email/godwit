@@ -1149,6 +1149,44 @@ describe("Panel", () => {
     expect(screen.getByText("正在编辑这条提问，发送后会替换它和之后的对话")).toBeInTheDocument();
   });
 
+  it("an edit that failed with a question queued: the edit goes back first, the queue after it", async () => {
+    const user = userEvent.setup();
+    const { api, emit } = await setup({ page: true, history: turn });
+    await user.click(screen.getByRole("button", { name: "编辑" }));
+    await user.type(input("向 Wit 提问"), "！{Enter}");
+    await waitFor(() => expect(api.ask).toHaveBeenCalledWith("总结！", [9], "0"));
+    emit({ kind: "text", text: "半" });
+    await screen.findByText("半");
+    await user.type(input("向 Wit 提问"), "再列个表{Enter}");
+    let read!: (h: WitHistory) => void;
+    api.follow.mockReturnValueOnce(new Promise<WitHistory>((r) => (read = r)));
+    emit({ kind: "error", error: "ai.failed" });
+    await waitFor(() => expect(api.follow).toHaveBeenCalledTimes(2));
+    expect(input("向 Wit 提问")).toHaveValue(""); // the queue waits for the read
+    read(turn);
+    await waitFor(() => expect(input("向 Wit 提问")).toHaveValue("总结！\n再列个表"));
+    expect(screen.getByText("正在编辑这条提问，发送后会替换它和之后的对话")).toBeInTheDocument();
+    expect(api.ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("a queue going back after a failed run is not also asked when a ⌘K run ends meanwhile", async () => {
+    const user = userEvent.setup();
+    const { api, emit, rerenderBusy } = await setup();
+    await user.type(input(), "hi{Enter}");
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    await user.type(input(), "later{Enter}");
+    let read!: (h: WitHistory) => void;
+    api.follow.mockReturnValueOnce(new Promise<WitHistory>((r) => (read = r)));
+    emit({ kind: "error", error: "ai.failed" });
+    await waitFor(() => expect(api.follow).toHaveBeenCalledTimes(2));
+    rerenderBusy(true);
+    rerenderBusy(false);
+    read(empty);
+    await waitFor(() => expect(input()).toHaveValue("later"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.ask).toHaveBeenCalledTimes(1);
+  });
+
   it("an edit cancelled leaves the conversation as it was", async () => {
     const user = userEvent.setup();
     const { api } = await setup({ page: true, history: turn });
