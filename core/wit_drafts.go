@@ -37,6 +37,7 @@ func (s *Service) registerDraftTools() {
 	s.mustRegister(toolDesc{Spec: ai.ToolSpec{Name: "edit_draft",
 		Description: "Propose changes to an existing draft: its subject, its To and Cc recipients (each replaced as a whole list), " +
 			"and the editable part of its body as HTML (the whole of it, as get_draft shows it). Leave out what stays. " +
+			"Give recipients as plain addresses, one per item. " +
 			"The quoted email, the signature, Bcc, the sender and the attachments stay as they are. " +
 			"The user approves the change before it is saved, and sends the draft themselves.",
 		Schema: object(map[string]any{
@@ -59,6 +60,15 @@ func (s *Service) draftQueued(ctx context.Context, id int64) (bool, error) {
 // program, a reply's subject or a forward brought in.
 func untrustedDraft(id int64, part, text string) string {
 	return ai.Untrusted(fmt.Sprintf("draft:%d:%s", id, part), text, ai.SuspectInjection(text))
+}
+
+// untrustedList is untrustedDraft for a list of addresses, one a line ("" for
+// none): a reply's recipients are the sender's headers, display names and all.
+func untrustedList(id int64, part string, l []string) string {
+	if len(l) == 0 {
+		return ""
+	}
+	return untrustedDraft(id, part, strings.Join(l, "\n"))
 }
 
 func (s *Service) listDraftsTool(ctx context.Context, args json.RawMessage) (any, error) {
@@ -87,7 +97,8 @@ func (s *Service) listDraftsTool(ctx context.Context, args json.RawMessage) (any
 			return nil, err
 		}
 		out = append(out, map[string]any{"draft_id": d.ID, "account_id": d.AccountID, "mode": d.Mode,
-			"to": d.To, "cc": d.Cc, "subject": untrustedDraft(d.ID, "subject", d.Subject),
+			"to": untrustedList(d.ID, "to", d.To), "cc": untrustedList(d.ID, "cc", d.Cc),
+			"subject": untrustedDraft(d.ID, "subject", d.Subject),
 			"updated": d.UpdatedAt.Format(time.DateTime)})
 	}
 	return map[string]any{"drafts": out}, nil
@@ -110,7 +121,8 @@ func (s *Service) getDraftTool(ctx context.Context, args json.RawMessage) (any, 
 	}
 	runOf(ctx).scope.MarkReadMail()
 	editable, _, _ := mail.SplitDraft(d.HTML)
-	return map[string]any{"draft_id": d.ID, "account_id": d.AccountID, "mode": d.Mode, "to": d.To, "cc": d.Cc,
+	return map[string]any{"draft_id": d.ID, "account_id": d.AccountID, "mode": d.Mode,
+		"to": untrustedList(d.ID, "to", d.To), "cc": untrustedList(d.ID, "cc", d.Cc),
 		"subject": untrustedDraft(d.ID, "subject", d.Subject), "html": untrustedDraft(d.ID, "body", editable),
 		"queued_to_send": queued}, nil
 }

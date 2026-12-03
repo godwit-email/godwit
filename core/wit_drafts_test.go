@@ -158,6 +158,7 @@ func TestListAndGetDraft(t *testing.T) {
 	assert.Contains(t, list, fmt.Sprintf(`"draft_id":%d`, d.ID))
 	got := callOutput(t, reqs[len(reqs)-1], "g")
 	assert.Contains(t, got, "Draft text")
+	assert.Contains(t, got, fmt.Sprintf("draft:%d:to", d.ID), "a reply's recipients are the sender's headers: untrusted")
 	_, quote, _ := mail.SplitDraft(d.HTML)
 	require.NotEmpty(t, quote)
 	assert.NotContains(t, got, "godwit=\\\"quote", "the quote is not shown")
