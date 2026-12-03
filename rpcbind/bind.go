@@ -56,6 +56,7 @@ var table = []Error{
 	{Code: "keychain_unavailable", Err: core.ErrKeychainUnavailable, Key: "error.keychain"},
 	{Code: "secret_not_found", Err: core.ErrSecretNotFound},
 	{Code: "wrong_account", Err: core.ErrWrongAccount},
+	{Code: "graph_consent", Err: core.ErrGraphConsent},
 	{Code: "account_not_found", Err: core.ErrAccountNotFound},
 	{Code: "account_exists", Err: core.ErrAccountExists},
 	{Code: "bad_account_export", Err: core.ErrBadAccountExport},
@@ -67,7 +68,6 @@ var table = []Error{
 	{Code: "receive_only", Err: core.ErrReceiveOnly},
 	{Code: "jmap_off", Err: core.ErrJMAPOff},
 	{Code: "ews_off", Err: core.ErrEWSOff},
-	{Code: "graph_off", Err: core.ErrGraphOff},
 	{Code: "role_folder", Err: core.ErrRoleFolder},
 	{Code: "folder_not_empty", Err: core.ErrFolderNotEmpty},
 	{Code: "folder_name_empty", Err: core.ErrFolderNameEmpty},
@@ -110,6 +110,15 @@ var table = []Error{
 	{Code: "inline_image", Err: core.ErrInlineImage},
 	{Code: "signature_not_found", Err: core.ErrSignatureNotFound},
 	{Code: "signature_name", Err: core.ErrSignatureName},
+	{Code: "identity_not_found", Err: core.ErrIdentityNotFound},
+	{Code: "identity_exists", Err: core.ErrIdentityExists},
+	{Code: "identity_invalid", Err: core.ErrIdentityInvalid},
+	{Code: "simplelogin_off", Err: core.ErrSimpleLoginOff},
+	{Code: "simplelogin_auth", Err: core.ErrSimpleLoginAuth},
+	{Code: "simplelogin_base_url", Err: core.ErrSimpleLoginBaseURL},
+	{Code: "simplelogin_alias_not_found", Err: core.ErrSimpleLoginAliasNotFound},
+	{Code: "simplelogin_mailbox", Err: core.ErrSimpleLoginMailbox},
+	{Code: "simplelogin_recipient", Err: core.ErrSimpleLoginRecipient},
 	{Code: "invalid_rule", Err: core.ErrInvalidRule},
 	{Code: "invalid_view", Err: core.ErrInvalidView},
 	{Code: "deadline_invalid", Err: core.ErrDeadlineInvalid},
@@ -197,6 +206,10 @@ func NewCodec() *rpc.Codec {
 			return core.EgressApprovalRequired{Plugin: e.Plugin, Hosts: e.Hosts}
 		},
 		rpc.DecodeDetail[core.EgressApprovalRequired])
+	// SimpleLogin's own refusal (a quota, a plan), its message fit to show as it is.
+	rpc.RegisterType(c, "simplelogin_error",
+		func(e *core.SimpleLoginError) any { return *e },
+		rpc.DecodeDetail[core.SimpleLoginError])
 	rpc.RegisterType(c, "no_role_folder",
 		func(e *core.ErrNoRoleFolder) any { return *e },
 		rpc.DecodeDetail[core.ErrNoRoleFolder])
@@ -249,8 +262,9 @@ var uiOnly = map[string]bool{
 	// The reader's one call to open a thread: the thread, its labels and its message's body with
 	// remote images left out, as GetThread, ThreadLabels and GetMessageLazyImages read them.
 	"OpenThread": true,
-	// The local interface reads stored files for attachment drags and draft image previews.
-	"CachedAttachments": true, "DraftImageFiles": true,
+	// The local interface reads stored files for attachment drags, draft image previews and
+	// opening a draft's attachments.
+	"CachedAttachments": true, "DraftImageFiles": true, "DraftAttachmentFiles": true,
 	"CachedImage": true, "CachedImageDims": true, "ForgetImageFailure": true,
 	// Results too large for one response, written as 0600 files in the data directory: a
 	// message's original (up to MaxMessageBytes) and the account export.

@@ -210,11 +210,6 @@ func gui(ctx context.Context, dataDir, open string) int {
 				f.Toast(kind, text)
 			}
 		},
-		ToastBar: func(winID int, bar, field ui.Rect) {
-			if f := frames.get(winID); f != nil {
-				f.SetToastBar(bar, field)
-			}
-		},
 		TitleBar: func(winID int, title, status string) {
 			if f := frames.get(winID); f != nil {
 				f.SetTitleBar(title, status)
@@ -228,6 +223,12 @@ func gui(ctx context.Context, dataDir, open string) int {
 		OpenCompose: openCompose,
 		OpenModels:  func() { onApp((*app.App).OpenModels) },
 		OpenMessage: func(id int64) { onApp(func(a *app.App) { a.OpenMessage(id) }) },
+		OpenAttachment: func(ctx context.Context, draftID, id int64) error {
+			if a == nil { // read as onApp reads it
+				return webui.ErrNotReady
+			}
+			return a.OpenDraftAttachment(ctx, draftID, id) // safe off the UI thread
+		},
 	}))
 	// The Wit page, embedded in the main window: its callbacks run on the
 	// App's UI thread; its events go to its page only.
@@ -270,8 +271,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 		EditRule: func(r core.Rule, conv, approval int64, ask string) {
 			onApp(func(a *app.App) { a.EditRule(r, conv, approval, ask) })
 		},
-		Toast:    func(kind, text string) { onApp(func(a *app.App) { a.WitToast(kind, text) }) },
-		ToastBar: func(bar, field ui.Rect) { onApp(func(a *app.App) { a.WitToastBar(bar, field) }) },
+		Toast: func(kind, text string) { onApp(func(a *app.App) { a.WitToast(kind, text) }) },
 	})
 	mygo.Bind(webui.NewWitPage(wit))
 	reader := webui.NewReader(roles, readerDeps(roles, onApp, func(id int) *bodyView { return plat.bodies[id] }))

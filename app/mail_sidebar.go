@@ -120,6 +120,8 @@ func (p *mailPage) Sidebar(c *ui.Context) {
 	th := c.Theme()
 	p.spring.beginFrame()
 	a.sidebarHead(c)
+	p.sideBegin()
+	defer p.sideEnd()
 	sidebarScroll(c, func() {
 		compose := kit.SidebarItem(c, kit.SidebarItemOpts{OnClick: p.compose}).Gap(th.Space(2.5))
 		compose.Children(func() {
@@ -132,6 +134,10 @@ func (p *mailPage) Sidebar(c *ui.Context) {
 			if !isArchive(acc) {
 				if f, ok := p.inboxFolder(acc.ID); ok {
 					p.inboxAccountRow(c, acc, f)
+					for _, i := range a.mailboxIdentities(acc.ID) { // its identities' mailboxes, one step in (ADR 0052)
+						p.mailboxRow(c, acc, i, 8)
+					}
+					p.simpleLoginRows(c, acc, 8)
 				}
 			}
 		}
@@ -281,6 +287,106 @@ func (p *mailPage) inboxFolder(accID int64) (core.Folder, bool) {
 	return core.Folder{}, false
 }
 
+// simpleLoginName is how the sidebar names a row of the SimpleLogin
+// mailbox: "SimpleLogin" for the whole, an alias by its name or its
+// address's local part.
+func simpleLoginName(b core.SimpleLoginBox) string {
+	if b.Alias == "" {
+		return "SimpleLogin"
+	}
+	if b.Name != "" {
+		return b.Name
+	}
+	local, _, _ := strings.Cut(b.Alias, "@")
+	return local + "@"
+}
+
+// simpleLoginRows are the account's SimpleLogin mailbox (ADR 0053) under
+// its inbox: one row for all of it, and while it or one of its aliases is
+// shown, a row per alias that has mail there, one step further in.
+func (p *mailPage) simpleLoginRows(c *ui.Context, acc core.Account, indent float32) {
+	whole, ok := p.simpleLoginBox(acc.ID, "")
+	if !ok {
+		return
+	}
+	p.simpleLoginRow(c, acc, whole, indent)
+	if a, _, ok := simpleLoginOf(p.view); !ok || a != acc.ID {
+		return
+	}
+	for _, b := range p.simpleLogin {
+		if b.AccountID == acc.ID && b.Alias != "" {
+			p.simpleLoginRow(c, acc, b, indent+4)
+		}
+	}
+}
+
+// simpleLoginRow is a row of the SimpleLogin mailbox, with its unread count.
+func (p *mailPage) simpleLoginRow(c *ui.Context, acc core.Account, b core.SimpleLoginBox, indent float32) {
+	t := theme.Of(c)
+	v := core.SimpleLoginView(acc.ID, b.Alias)
+	on := p.viewShown(v)
+	icon, label := "shield", i18n.Tf("mail.simplelogin.label", accountName(acc))
+	if b.Alias != "" {
+		icon, label = "at", i18n.Tf("mail.mailbox.label", b.Alias)
+	}
+	item := kit.SidebarItem(c, kit.SidebarItemOpts{
+		Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: indent,
+		OnClick: func() { p.a.navigate(Route{Page: PageMail, View: v}) },
+	}).Label(label)
+	p.sideStop(item, v)
+	item.Children(func() {
+		kit.SidebarIcon(c, item, icon, on)
+		ui.Text(c, simpleLoginName(b)).SingleLine().Grow(1).Shrink(1).Role(ui.RoleNone)
+		if b.Unread > 0 {
+			kit.Text(c, strconv.Itoa(b.Unread), t.Text.Xs).TextColor(t.Muted)
+		}
+	})
+	item.ContextMenu(func(m *ui.Menu) {
+		if m.Item(i18n.T("mail.mark_all_read")).Disabled(b.Unread == 0).Chosen() {
+			p.markViewAsRead(v)
+		}
+		if b.Alias == "" {
+			m.Separator()
+			for _, mode := range []struct{ mode, key string }{{core.MailboxAlso, "settings.simplelogin.mailbox.also"}, {core.MailboxOnly, "settings.simplelogin.mailbox.only"}, {core.MailboxOff, "settings.simplelogin.mailbox.off"}} {
+				if m.Item(i18n.T(mode.key)).Checked(p.a.sl.state.Mailbox == mode.mode).Chosen() {
+					p.a.setSimpleLoginMailbox(mode.mode)
+				}
+			}
+		}
+		m.Separator()
+		p.accountItems(m, acc, 0)
+	})
+}
+
+// mailboxRow is an identity's mailbox (core.IdentityView) under its
+// account's inbox, with its unread count.
+func (p *mailPage) mailboxRow(c *ui.Context, acc core.Account, i core.Identity, indent float32) {
+	t := theme.Of(c)
+	v := core.IdentityView(i.ID)
+	on := p.viewShown(v)
+	name := mailboxName(i)
+	unread := p.mailboxUnread[i.ID]
+	item := kit.SidebarItem(c, kit.SidebarItemOpts{
+		Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: indent,
+		OnClick: func() { p.a.navigate(Route{Page: PageMail, View: v}) },
+	}).Label(i18n.Tf("mail.mailbox.label", i.Email))
+	p.sideStop(item, v)
+	item.Children(func() {
+		kit.SidebarIcon(c, item, "at", on)
+		ui.Text(c, name).SingleLine().Grow(1).Shrink(1).Role(ui.RoleNone)
+		if unread > 0 {
+			kit.Text(c, strconv.Itoa(unread), t.Text.Xs).TextColor(t.Muted)
+		}
+	})
+	item.ContextMenu(func(m *ui.Menu) {
+		if m.Item(i18n.T("mail.mark_all_read")).Disabled(unread == 0).Chosen() {
+			p.markViewAsRead(v)
+		}
+		m.Separator()
+		p.accountItems(m, acc, 0)
+	})
+}
+
 // inboxAccountRow is an account's inbox listed directly under All Inboxes.
 func (p *mailPage) inboxAccountRow(c *ui.Context, acc core.Account, f core.Folder) {
 	t := theme.Of(c)
@@ -292,6 +398,7 @@ func (p *mailPage) inboxAccountRow(c *ui.Context, acc core.Account, f core.Folde
 		OnClick: func() { p.a.navigate(Route{Page: PageMail, View: v}) },
 	}).Label(name + " · " + i18n.T("mail.folder.inbox"))
 	p.folderDrop(c, item, sideFolder{Folder: f}, nil)
+	p.sideStop(item, v)
 	item.Children(func() {
 		p.a.accountMark(c, acc)
 		ui.Text(c, name).SingleLine().Grow(1).Shrink(1).Role(ui.RoleNone)
@@ -325,6 +432,7 @@ func (p *mailPage) navItem(c *ui.Context, icon, label string, v core.View, count
 	on := p.viewShown(v)
 	item := kit.SidebarItem(c, kit.SidebarItemOpts{Selected: on, Covered: p.viewEdit != nil, OnClick: func() { p.a.navigate(Route{Page: PageMail, View: v}) }})
 	dropOver := v.Unified == "inbox" && p.allInboxesDrop(c, item)
+	p.sideStop(item, v)
 	item.Children(func() {
 		kit.SidebarIcon(c, item, icon, on || dropOver)
 		ui.Text(c, label).SingleLine().Grow(1).Shrink(1)
@@ -459,6 +567,9 @@ func (p *mailPage) folderRow(c *ui.Context, f sideFolder, open *bool) {
 	}
 	item := kit.SidebarItem(c, kit.SidebarItemOpts{Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: 4 * float32(f.depth), OnClick: click})
 	dropOver := p.folderDrop(c, item, f, open)
+	if real {
+		p.sideStop(item, v)
+	}
 	item.Children(func() {
 		kit.SidebarIcon(c, item, cmp.Or(folderIcons[f.Role], "folder"), on || dropOver)
 		ui.Text(c, f.name).SingleLine().Grow(1).Shrink(1)
@@ -635,6 +746,7 @@ func (p *mailPage) accountLabelsNav(c *ui.Context, accID int64) {
 				v := core.View{AccountID: accID, LabelID: l.ID}
 				on := p.viewShown(v)
 				item := kit.SidebarItem(c, kit.SidebarItemOpts{Selected: on, Covered: p.viewEdit != nil, Muted: !on, Indent: 8, OnClick: func() { p.a.navigate(Route{Page: PageMail, View: v}) }})
+				p.sideStop(item, v)
 				item.Children(func() {
 					ui.Icon(c, icons.Get("label-"+l.Icon)).Size(theme.Icon, theme.Icon).TextColor(t.Label(l.Color).Text)
 					ui.Text(c, l.Name).SingleLine().Grow(1).Shrink(1)
