@@ -6,6 +6,7 @@ import { ComposePage } from "./ComposePage";
 const h = vi.hoisted(() => ({
   closing: undefined as undefined | ((gen: number) => void),
   theme: undefined as undefined | ((t: unknown) => void),
+  draftChanged: undefined as undefined | (() => void),
 }));
 vi.mock("@/mygo", () => ({
   ComposePage: {
@@ -39,6 +40,12 @@ vi.mock("@/mygo", () => ({
     theme: {
       on: (f: (t: unknown) => void) => {
         h.theme = f;
+        return () => {};
+      },
+    },
+    draftChanged: {
+      on: (f: () => void) => {
+        h.draftChanged = f;
         return () => {};
       },
     },
@@ -830,6 +837,24 @@ const conflictBySend = async () => {
   expect(screen.getByText("草稿在别处被修改")).toBeInTheDocument();
   return el;
 };
+
+test("a draft changed elsewhere (Wit's edit_draft) reloads a window with nothing unsaved", async () => {
+  render(<ComposePage />);
+  expect(await body()).toHaveValue("正文");
+  vi.mocked(api.latest).mockResolvedValue({
+    ...state,
+    subject: "新主题",
+    body: "Wit 改过",
+    revision: 8,
+  });
+  await act(async () => h.draftChanged?.());
+  await waitFor(async () => expect(await body()).toHaveValue("Wit 改过"));
+  expect(screen.getByRole("textbox", { name: "主题" })).toHaveValue("新主题");
+  // an older or the same revision changes nothing
+  vi.mocked(api.latest).mockResolvedValue({ ...state, body: "旧的", revision: 8 });
+  await act(async () => h.draftChanged?.());
+  expect(await body()).toHaveValue("Wit 改过");
+});
 
 test("keep mine after conflict", async () => {
   vi.mocked(api.latest).mockResolvedValue({

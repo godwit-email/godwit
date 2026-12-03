@@ -504,9 +504,12 @@ var ErrDraftGone = errors.New("the draft is gone")
 var errDraftNotFound = errors.New("not found")
 
 // DraftForApproval is the draft approval approvalID made (a create_draft the
-// user allowed), to open from where it was asked for.
+// user allowed) or changed (an edit_draft done), to open from where it was
+// asked for.
 func (s *Service) DraftForApproval(ctx context.Context, approvalID int64) (int64, error) {
-	rows, err := s.db.Query(ctx, "SELECT id FROM drafts WHERE ai_approval_id = ? ORDER BY id DESC LIMIT 1", approvalID)
+	rows, err := s.db.Query(ctx, `SELECT id FROM drafts WHERE ai_approval_id = ? UNION ALL
+		SELECT d.id FROM approvals a JOIN drafts d ON d.id = a.target_id WHERE a.id = ? AND a.tool = 'edit_draft' AND a.state = 'done'
+		ORDER BY id DESC LIMIT 1`, approvalID, approvalID)
 	if err != nil {
 		return 0, err
 	}

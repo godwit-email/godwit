@@ -1767,6 +1767,55 @@ describe("Panel", () => {
     await waitFor(() => expect(screen.queryByText("Wit 想要：plugin_netty_ping")).toBeNull());
   });
 
+  it("an edit_draft card shows each field it changes, struck through then new, and the new body", async () => {
+    const user = userEvent.setup();
+    const onDecide = vi.fn().mockResolvedValue(true);
+    const { emit } = await setup({ onDecide, page: true });
+    await user.type(input("向 Wit 提问"), "改一下草稿{Enter}");
+    const call = { id: "e1", name: "edit_draft", args: "{}" };
+    const args = {
+      draft_id: 4,
+      old_subject: "周五见",
+      subject: "周六见",
+      to: ["carol@example.com"],
+      old_to: ["bob@example.com"],
+      html: "<p>改到周六。</p>",
+      old: "<p>周五见。</p>",
+    };
+    emit({ kind: "tool_call", call });
+    emit({
+      kind: "interrupted",
+      interrupts: [call],
+      approvals: [
+        {
+          id: 9,
+          run: 7,
+          callId: "e1",
+          tool: "edit_draft",
+          summary: "Edit draft: 周五见",
+          state: "pending",
+          error: "",
+          destinations: [],
+          args: JSON.stringify(args),
+          draftEdit: false,
+          sessionAllow: false,
+          draft: 0,
+        },
+      ],
+      ends: true,
+    });
+    const old = await screen.findByText("bob@example.com");
+    expect(old.tagName).toBe("DEL");
+    expect(screen.getByText("carol@example.com")).toBeInTheDocument();
+    expect(screen.getByText("周五见").tagName).toBe("DEL");
+    expect(screen.getByText("周六见")).toBeInTheDocument();
+    expect(screen.getByText("改到周六。")).toBeInTheDocument();
+    expect(screen.queryByText("抄送")).toBeNull(); // unchanged: no row
+    expect(screen.queryByRole("button", { name: "编辑草稿" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "允许" }));
+    expect(onDecide).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }), true, false);
+  });
+
   it("text before a card, after only citations, stays text: nothing to fold", async () => {
     const user = userEvent.setup();
     const { emit } = await setup();

@@ -2803,6 +2803,9 @@
   "wit_tool_reply_to_mail": "Reply to mail",
   "wit_tool_forward_mail": "Forward mail",
   "wit_tool_delete_draft": "Delete draft",
+  "wit_tool_edit_draft": "Edit a draft",
+  "wit_tool_get_draft": "Read a draft",
+  "wit_tool_list_drafts": "List drafts",
   "wit_tool_set_reply_deadline": "Set a reply date",
   "wit_deadline_set": "Reply to “{arg1}” by {arg2}",
   "@wit_deadline_set": {

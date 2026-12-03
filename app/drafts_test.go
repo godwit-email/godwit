@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/core"
+	"github.com/godwit-email/godwit/core/events"
 	"github.com/godwit-email/godwit/internal/i18n"
 )
 
@@ -335,5 +337,24 @@ func TestDraftPaneSendRechecksAtClick(t *testing.T) {
 	h.see("编辑中") // the refused click refreshed the pane
 	if _, err := h.env.Svc.GetDraft(context.Background(), ds[0].ID); err != nil {
 		t.Fatal("sent while a compose window has it")
+	}
+}
+
+// A draft Wit changed (edit_draft's drafts.changed, with the draft) reaches
+// the compose window open on it.
+func TestDraftChangedReachesItsWindow(t *testing.T) {
+	h := newHarness(t)
+	h.env.Svc.Publish(events.Event{Type: events.DraftsChanged, DraftID: 42})
+	h.until("the platform told", func() bool { return slices.Contains(h.plat.Calls(), "DraftChanged 42") })
+	h.env.Svc.Publish(events.Event{Type: events.DraftsChanged}) // any other drafts.changed tells no window
+	h.post(func() {})
+	n := 0
+	for _, c := range h.plat.Calls() {
+		if strings.HasPrefix(c, "DraftChanged") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("DraftChanged told %d times, want once: %q", n, h.plat.Calls())
 	}
 }

@@ -60,6 +60,9 @@ type Platform interface {
 	// DraftDeleted is told draft id was deleted here: its compose window,
 	// if one is open, closes.
 	DraftDeleted(id int64)
+	// DraftChanged is told draft id's content changed outside its compose
+	// window: one open on it reloads, unless it holds unsaved input.
+	DraftChanged(id int64)
 	// SettingsChanged is told the settings after every change.
 	SettingsChanged(st core.Settings)
 	// NewBodyView binds a reader page to message. initial, when non-nil, is the

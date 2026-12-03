@@ -141,6 +141,9 @@ func (a *App) setRoute(r Route) {
 // events also update the sync status at once.
 func (a *App) onEvent(ev events.Event) {
 	a.events++
+	if ev.Type == events.DraftsChanged && ev.DraftID != 0 {
+		a.plat.DraftChanged(ev.DraftID) // and the rest refreshes as for any drafts.changed
+	}
 	switch ev.Type {
 	case events.RunsChanged: // only the Wit sidebar shows it: no refresh of the rest
 		if p, ok := a.pages[PageWit].(*askPage); ok && a.route.Page == PageWit {

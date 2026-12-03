@@ -87,6 +87,9 @@ type Event struct {
 	Done, Total int
 	// Notification is set on notification.clicked: the clicked notification's ID.
 	Notification string
+	// DraftID is set on a drafts.changed that changed one draft's content
+	// outside its compose window (Wit's edit_draft): one open on it reloads.
+	DraftID int64
 }
 
 // Bus fans events out to subscribers. Publish never blocks.

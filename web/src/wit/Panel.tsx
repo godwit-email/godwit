@@ -531,37 +531,59 @@ function ToolCard({
   const [editBody, setEditBody] = useState(rawBody);
 
   const isSkill = a.tool === "create_skill";
-  const fields: [string, ReactNode][] = isSkill
+  // edit_draft records only what changes, each with what it was: shown struck through, then the new
+  const isEdit = a.tool === "edit_draft";
+  const change = (key: string, show: (v: unknown) => string): ReactNode =>
+    key in args ? (
+      <span className="flex flex-col">
+        <del className="text-muted-foreground">{show(args[`old_${key}`]) || "—"}</del>
+        <span>{show(args[key]) || "—"}</span>
+      </span>
+    ) : (
+      ""
+    );
+  const list = (v: unknown) => strList(v).join(", ");
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  const fields: [string, ReactNode][] = isEdit
     ? [
-        [
-          t("wit.skill.display_name"),
-          skillLabel(
-            typeof args.name === "string" ? args.name : "",
-            typeof args.display_name === "string" ? args.display_name : undefined,
-          ),
-        ],
-        [t("wit.skill.name"), typeof args.name === "string" ? args.name : ""],
-        [
-          t("wit.skill.icon"),
-          <SkillIcon key="icon" icon={typeof args.icon === "string" ? args.icon : undefined} />,
-        ],
-        [t("wit.skill.description"), typeof args.description === "string" ? args.description : ""],
-        [
-          t("wit.skill.on"),
-          strList(args.on)
-            .map((on) => t(`settings.ext.skill.on.${on}`))
-            .join(", ") || t("settings.ext.skill.wit_only"),
-        ],
-        [
-          t("wit.skill.output"),
-          typeof args.output === "string" ? t(`wit.skill.output.${args.output}`) : "",
-        ],
+        [t("wit.approval.to"), change("to", list)],
+        [t("wit.approval.cc"), change("cc", list)],
+        [t("wit.approval.subject"), change("subject", text)],
       ]
-    : [
-        [t("wit.approval.to"), strList(args.to).join(", ")],
-        [t("wit.approval.cc"), strList(args.cc).join(", ")],
-        [t("wit.approval.subject"), typeof args.subject === "string" ? args.subject : ""],
-      ];
+    : isSkill
+      ? [
+          [
+            t("wit.skill.display_name"),
+            skillLabel(
+              typeof args.name === "string" ? args.name : "",
+              typeof args.display_name === "string" ? args.display_name : undefined,
+            ),
+          ],
+          [t("wit.skill.name"), typeof args.name === "string" ? args.name : ""],
+          [
+            t("wit.skill.icon"),
+            <SkillIcon key="icon" icon={typeof args.icon === "string" ? args.icon : undefined} />,
+          ],
+          [
+            t("wit.skill.description"),
+            typeof args.description === "string" ? args.description : "",
+          ],
+          [
+            t("wit.skill.on"),
+            strList(args.on)
+              .map((on) => t(`settings.ext.skill.on.${on}`))
+              .join(", ") || t("settings.ext.skill.wit_only"),
+          ],
+          [
+            t("wit.skill.output"),
+            typeof args.output === "string" ? t(`wit.skill.output.${args.output}`) : "",
+          ],
+        ]
+      : [
+          [t("wit.approval.to"), strList(args.to).join(", ")],
+          [t("wit.approval.cc"), strList(args.cc).join(", ")],
+          [t("wit.approval.subject"), typeof args.subject === "string" ? args.subject : ""],
+        ];
   let body = "";
   for (const k of ["html", "body", "text"]) {
     const v = args[k];
@@ -631,7 +653,12 @@ function ToolCard({
                   </div>
                 ),
             )}
-            {isSkill && typeof args.instructions === "string" ? (
+            {isEdit && body ? (
+              <div className="flex items-start gap-3.5">
+                <span className="shrink-0 text-muted-foreground">{t("compose.body")}</span>
+                <p className="line-clamp-3 min-w-0 break-words">{body}</p>
+              </div>
+            ) : isSkill && typeof args.instructions === "string" ? (
               <div className="flex flex-col gap-1.5">
                 <span className="text-muted-foreground">{t("wit.skill.instructions")}</span>
                 <p className="whitespace-pre-wrap break-words">{args.instructions}</p>
@@ -668,7 +695,7 @@ function ToolCard({
             {editing ? t("wit.approval.cancel_edit") : t("wit.approval.edit")}
           </Button>
         )}
-        {a.tool === "create_draft" && !editing && (
+        {(a.tool === "create_draft" || isEdit) && !editing && (
           <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
             <RiShieldLine className="size-3.5" />
             {t("wit.approval.send_note")}
@@ -876,6 +903,7 @@ function Settled({ a, onDraft, t }: { a: Approval; onDraft?(id: number): Promise
   try {
     const v = JSON.parse(a.args || "{}");
     if (typeof v?.subject === "string") subject = v.subject;
+    else if (typeof v?.old_subject === "string") subject = v.old_subject; // an edit that kept it
   } catch {
     // not JSON: no subject to show
   }
@@ -886,7 +914,10 @@ function Settled({ a, onDraft, t }: { a: Approval; onDraft?(id: number): Promise
         <span>{rule || t(key, label)}</span>
         {label !== a.tool && <span className="font-mono text-muted-foreground/70">{a.tool}</span>}
       </span>
-      {(a.tool === "create_draft" || a.tool === "reply_to_mail" || a.tool === "forward_mail") &&
+      {(a.tool === "create_draft" ||
+        a.tool === "reply_to_mail" ||
+        a.tool === "forward_mail" ||
+        a.tool === "edit_draft") &&
         a.state === "done" &&
         a.draft > 0 &&
         !gone && (

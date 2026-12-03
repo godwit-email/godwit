@@ -57,6 +57,7 @@ vi.mock("@/mygo", () => ({
   events: {
     closing: { on: () => () => {} },
     theme: { on: () => () => {} },
+    draftChanged: { on: () => () => {} },
     wit: {
       on: (f: (e: WitEvent) => void) => {
         h.wit.add(f);

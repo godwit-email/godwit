@@ -372,8 +372,9 @@ function Compose({
   const busy = useRef(false);
   const [savedAt, setSavedAt] = useState(() => fmt(new Date(state.updatedAt)));
   const [, rerender] = useState(0);
-  const refresh = useRef(false); // a reload skipped while the saver was busy: retried once idle
-  const reloadRef = useRef(async () => {});
+  // a reload skipped while the saver was busy, retried once idle: elsewhere is its own (reload)
+  const refresh = useRef<{ elsewhere: boolean }>(undefined);
+  const reloadRef = useRef(async (_elsewhere?: boolean) => {});
 
   // Created in an effect so StrictMode's discarded mount is disposed, not left with a live timer; a
   // layout one, re-rendered at once, so no input reaches the editor before the saver (an edit then is lost).
@@ -390,9 +391,10 @@ function Compose({
     const off = n.onChange(() => {
       if (n.status === "saved" && last === "saving") setSavedAt(fmt(new Date()));
       last = n.status;
-      if (!n.busy && refresh.current) {
-        refresh.current = false;
-        void reloadRef.current(); // a reload skipped while busy: read again, checked again
+      const r = refresh.current;
+      if (!n.busy && r) {
+        refresh.current = undefined;
+        void reloadRef.current(r.elsewhere); // a reload skipped while busy: read again, checked again
       }
       rerender((i) => i + 1);
     });
@@ -485,8 +487,9 @@ function Compose({
 
   // Reads the draft after a run or a decision; the newest read wins. Skipped in conflict, when the
   // stored revision is not newer, or with a local edit since the run; while the saver is busy,
-  // read again once it is idle.
-  const reload = async () => {
+  // read again once it is idle. elsewhere: the draft changed outside this window (Wit's edit_draft,
+  // bound to the revision the window saved): no run of its own, so only unsaved input keeps it.
+  const reload = async (elsewhere = false) => {
     const n = ++reloads.current;
     setReloading(true);
     setReloadErr("");
@@ -495,10 +498,11 @@ function Compose({
       const s = saver.current;
       if (n !== reloads.current || !s) return;
       if (s.busy) {
-        refresh.current = true;
+        refresh.current = { elsewhere: elsewhere || !!refresh.current?.elsewhere };
         return;
       }
       if (s.status === "conflict" || s.dirty || l.revision <= s.revision) return;
+      if (elsewhere) return take(l); // no undo of it here: not this window's run
       if (edits.current !== runEdits.current) return;
       take(l);
       setApplied(true);
@@ -514,6 +518,7 @@ function Compose({
   };
 
   reloadRef.current = reload;
+  useEffect(() => events.draftChanged.on(() => void reloadRef.current(true)), []);
 
   // The panel follows the draft's conversation again (after ⌘K: the one its edit waits in).
   const refollow = () => {

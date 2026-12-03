@@ -40,6 +40,12 @@ import (
 // (no binary avatars, no network requests).
 // set_reply_deadline sets or clears a conversation's 期限 (source wit), on this
 // device only: no egress, and never over a date the user set.
+// list_drafts and get_draft only read the user's drafts, which are local.
+// edit_draft changes an existing draft's subject, To/Cc and editable body,
+// once the user approves the change at the draft's revision; it writes this
+// device only (drafts never leave it but by the user's send), keeps the
+// quote, signature, Bcc, sender and attachments, and never touches a draft
+// queued to send.
 // It stays a written list, not derived from what is registered (batchActions
 // included): a tool reaches Ask only by being named here.
 var askTools = []string{
@@ -47,7 +53,7 @@ var askTools = []string{
 	"list_skills", "use_skill", "read_skill_file", "create_skill", "get_account_profile", "create_draft",
 	"move_to_trash", "archive_mail", "mark_as_spam", "mark_as_read", "mark_as_unread",
 	"star_mail", "unstar_mail", "unsubscribe", "get_all_links", "open_link_in_browser",
-	"reply_to_mail", "forward_mail", "delete_draft", "set_reply_deadline", proposeRuleTool, listRulesTool, askQuestionTool,
+	"reply_to_mail", "forward_mail", "list_drafts", "get_draft", "edit_draft", "delete_draft", "set_reply_deadline", proposeRuleTool, listRulesTool, askQuestionTool,
 }
 
 const (
@@ -374,6 +380,7 @@ func (s *Service) registerAskTools() {
 		Description: "Propose deleting a draft. The user approves it before the draft is deleted. draft_id is the draft's id.",
 		Schema:      object(map[string]any{"draft_id": intProp}, "draft_id"),
 	}, Write: true, Exec: &executor{Prepare: s.prepareDeleteDraft, Apply: s.applyDeleteDraft}})
+	s.registerDraftTools()
 	s.registerRuleTool()
 	s.registerListRulesTool()
 }
