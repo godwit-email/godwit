@@ -257,6 +257,14 @@ func classify(e events.Event) (ent journalEntry, ok bool) {
 		if e.AccountID == 0 {
 			ent.topics |= tAllAccounts
 		}
+	case events.IdentitiesChanged:
+		// The account's 发件身份 (ADR 0047), and which mail is the user's:
+		// the From column and 回复状态 count every identity's address.
+		ent.account = e.AccountID
+		ent.topics |= tAllThreads
+		if e.AccountID == 0 {
+			ent.topics |= tAllAccounts
+		}
 	case events.SettingsChanged: // the sender lists announce settings.changed too
 		ent.topics |= tSettings | tSenderLists
 	case events.SignaturesChanged: // an account's default signature is in its row

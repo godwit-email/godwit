@@ -72,6 +72,8 @@ var toPreBackendSchema = []string{
 	`DROP TABLE summary_checks`,
 	`ALTER TABLE draft_attachments DROP COLUMN cid`,
 	`DROP TABLE mcp_scope`,
+	`ALTER TABLE drafts DROP COLUMN identity_id`,
+	`DROP TABLE identities`,
 	`DROP TABLE message_bodies_plain`,
 	// Bodies back inline, the first migration's full-text triggers back.
 	`DROP TRIGGER messages_body_move`,

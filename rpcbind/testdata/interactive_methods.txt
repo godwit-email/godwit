@@ -29,6 +29,7 @@ ListAddressBooks
 ListApprovals
 ListConversations
 ListFolders
+ListIdentities
 ListLabels
 ListMessages
 ListOutbox
@@ -51,6 +52,7 @@ RemoveAttachmentAt
 SaveDraft
 Search
 SetDraftAccount
+SetDraftFrom
 SetFlags
 SetLabel
 SetUIForeground

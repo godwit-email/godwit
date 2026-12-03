@@ -168,9 +168,9 @@ func (p sentPeople) with(own map[string]bool) mailPeople {
 	return out
 }
 
-// ownAddresses is the accounts' addresses, by ownKey.
+// ownAddresses is the accounts' and their 发件身份' addresses, by ownKey.
 func (s *Service) ownAddresses(ctx context.Context) (map[string]bool, error) {
-	acc, err := s.db.Query(ctx, "SELECT email FROM accounts")
+	acc, err := s.db.Query(ctx, ownEmails)
 	if err != nil {
 		return nil, err
 	}

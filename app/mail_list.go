@@ -136,6 +136,7 @@ type mailPage struct {
 	accOpenSeen              map[int64]bool          // what accOpen last was when it was saved, by account
 	accLabelsOpen            map[int64]*bool         // account labels unfolded in the sidebar, by account
 	folderOpen               map[folderKey]*bool     // user folders unfolded in the sidebar
+	side                     sideKeys                // the sidebar arrow keys (sidebar_keys.go)
 	labelsOpen, accountsOpen bool                    // the sidebar's groups unfolded
 	spring                   sidebarSpring           // sidebar groups and folders spring-opened during a mail drag
 
@@ -1610,9 +1611,7 @@ func (p *mailPage) listView(c *ui.Context) {
 					if m.Item(i18n.T("mail.menu.rule")).Icon(menuIcon("filter")).Chosen() {
 						p.ruleFrom(on[0])
 					}
-					if from := on[0].Msg.From; gomail.AddrKey(from) != "" && !slices.ContainsFunc(p.a.accounts, func(acc core.Account) bool {
-						return gomail.AddrKey(from) == gomail.AddrKey(acc.Email)
-					}) {
+					if from := on[0].Msg.From; gomail.AddrKey(from) != "" && !p.a.ownAddress(gomail.AddrKey(from)) {
 						if slices.Contains(p.a.blocked, gomail.AddrKey(from)) {
 							if m.Item(i18n.T("reader.unblock_sender")).Icon(menuIcon("shield")).Chosen() {
 								p.a.setBlocked(from, false, func() { p.a.toast(i18n.T("reader.sender_unblocked")) })
@@ -1685,6 +1684,7 @@ func (p *mailPage) listView(c *ui.Context) {
 			act, target = k.act, p.chosen(rows)
 		}
 	}
+	p.listKeys(c, ls.list)
 	if act != "" {
 		p.batch(act, target)
 		if removes(act) && !p.purgeAsk {
