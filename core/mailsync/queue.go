@@ -163,6 +163,17 @@ func waiting(ctx context.Context, db *store.DB, o op) (bool, error) {
 	return false, err
 }
 
+// unadopted reports whether message msg is mail an account kept moving to
+// another backend that the first sync of its folder has yet to Adopt: no
+// server_id, no server location, shown in a server folder not synced since.
+// Its ops wait for that sync, which gives it a server location to push from.
+func unadopted(ctx context.Context, db *store.DB, msg int64) (bool, error) {
+	r, err := db.Query(ctx, `SELECT 1 FROM messages WHERE id = ? AND server_id IS NULL AND `+unlocated+`
+		AND EXISTS (SELECT 1 FROM message_locations l JOIN folders f ON f.id = l.folder_id
+			WHERE l.message_id = messages.id AND f.server_ref IS NOT NULL AND NOT f.synced)`, msg)
+	return err == nil && len(r.Values) > 0, err
+}
+
 // saveBaseline keeps the destination's baseline a move's backend took before
 // sending, for a retry to tell its copy from mail already there.
 func saveBaseline(ctx context.Context, db *store.DB, id int64, b backend.MoveBaseline) error {

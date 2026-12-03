@@ -65,6 +65,7 @@ type settingsPage struct {
 	identity      identityForm                                                                   // the identity dialogs' fields (ADR 0045)
 	reauth        map[int64]bool                                                                 // a browser sign-in runs for the account
 	rechecking    map[int64]bool                                                                 // a receive-only account's sending check runs
+	toGraph       map[int64]bool                                                                 // a switch to Microsoft Graph runs, or waits for the sign-in it asked for
 	exporting     bool                                                                           // ExportAccounts runs
 	importing     bool                                                                           // OpenFiles + PreviewAccountImport runs
 	importOpen    bool                                                                           // the import confirmation dialog shows
@@ -145,7 +146,7 @@ type settingsPage struct {
 }
 
 func newSettingsPage(a *App) *settingsPage {
-	return &settingsPage{a: a, forms: map[int64]*accountForm{}, usage: map[int64]int64{}, imgSize: -1, appDates: -1, boxes: map[int64]*mailbox{}, reauth: map[int64]bool{}, rechecking: map[int64]bool{}, sigDocs: map[int64]sigDoc{},
+	return &settingsPage{a: a, forms: map[int64]*accountForm{}, usage: map[int64]int64{}, imgSize: -1, appDates: -1, boxes: map[int64]*mailbox{}, reauth: map[int64]bool{}, rechecking: map[int64]bool{}, toGraph: map[int64]bool{}, sigDocs: map[int64]sigDoc{},
 		secDays: 30,
 		update:  a.svc.UpdateAccount, models: &modelsView{a: a, checkService: a.svc.CheckModelService, testService: a.svc.TestCapability, testPlugin: a.svc.TestPluginModel, serviceAvatar: a.svc.ModelServiceAvatar}, ext: &extView{a: a}, labels: newLabelsView(a), rules: &rulesView{a: a}, addressBooks: newAddressBooksView(a)}
 }

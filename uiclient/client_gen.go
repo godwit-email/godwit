@@ -989,6 +989,10 @@ func (cl *Client) SummaryArrivalState(ctx context.Context) (core.SummaryArrival,
 	return call[core.SummaryArrival](cl, ctx, "SummaryArrivalState")
 }
 
+func (cl *Client) SwitchToGraph(ctx context.Context, id int64) (core.Account, error) {
+	return call[core.Account](cl, ctx, "SwitchToGraph", id)
+}
+
 func (cl *Client) SyncAddressBook(ctx context.Context, id int64) error {
 	return callErr(cl, ctx, "SyncAddressBook", id)
 }

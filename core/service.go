@@ -878,8 +878,12 @@ func (s *Service) dialAccount(ctx context.Context, accountID int64) (recv backen
 			if reply := conn.RefusalReply(err); reply != "" { // why, for an error report; the error drops it
 				slog.Info("the server refused the login", "account", accountID, "host", acc.Receiving.Host, "reply", reply)
 			}
+			// Only while the account still receives as dialed: one that moved to
+			// Graph meanwhile (SwitchToGraph) is not refused by its old server.
 			err = errors.Join(err, s.ifCurrent(accountID, ver, func() error {
-				return s.setStatus(ctx, accountID, "reauth_required", "auth_rejected")
+				_, err := s.execAccount(ctx, accountID, `UPDATE accounts SET status = 'reauth_required', status_detail = 'auth_rejected'
+					WHERE id = ? AND recv_protocol = ? AND (status IS NOT 'reauth_required' OR status_detail IS NOT 'auth_rejected')`, accountID, acc.Receiving.Protocol)
+				return err
 			}))
 		}
 		return nil, nil, err
@@ -888,7 +892,7 @@ func (s *Service) dialAccount(ctx context.Context, accountID int64) (recv backen
 		// Each sign-in describes the same server: rewrite the row only when
 		// that changed, not once per worker round.
 		f := encodeFeatures(d)
-		_, err := s.execAccount(ctx, accountID, "UPDATE accounts SET features = ? WHERE id = ? AND features IS NOT ?", f, accountID, f)
+		_, err := s.execAccount(ctx, accountID, "UPDATE accounts SET features = ? WHERE id = ? AND recv_protocol = ? AND features IS NOT ?", f, accountID, acc.Receiving.Protocol, f)
 		return err
 	}); err != nil {
 		recv.Close()

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -183,6 +184,14 @@ func run(ctx context.Context, db *store.DB, recv backend.Receiver, accountID int
 			return more, err
 		}
 		r.orphans = purged
+	}
+	if s.stable { // mail kept moving to this backend that the full round did not Adopt is not on the server
+		if _, err := db.Execute(ctx, `DELETE FROM message_locations WHERE server_ref IS NULL
+			AND folder_id IN (SELECT id FROM folders WHERE account_id = ?1 AND server_ref IS NOT NULL)
+			AND EXISTS (SELECT 1 FROM messages WHERE id = message_locations.message_id AND server_id IS NULL)
+			AND NOT EXISTS (SELECT 1 FROM ops WHERE message_id = message_locations.message_id AND state IN `+unfinished+`)`, accountID); err != nil {
+			return more, err
+		}
 	}
 	// An inbox-only account's mail without a location left stays: only a completed purge deletes it.
 	if err := dropOrphans(ctx, db, accountID, r.orphans, !r.inboxOnly, s.stable, s.allMail, &r); err != nil {
@@ -518,6 +527,33 @@ func (s *syncRun) KnownIDs(ctx context.Context, ids []string) (map[string]bool, 
 		}
 	}
 	return out, nil
+}
+
+// Adopt is backend.Adopter's: a message shown in folder at no server location
+// there and without a server_id (one an account kept moving to another
+// backend) takes the server_id of ids with its Message-ID; locate then gives
+// it its location. Of twins the lowest id goes first, one per server_id.
+func (s *syncRun) Adopt(ctx context.Context, ref backend.FolderRef, ids map[string]string) error {
+	f := s.folders[ref]
+	if f == nil || len(ids) == 0 {
+		return nil
+	}
+	// A location kept without its server_ref, of a message without a server_id.
+	const waiting = `FROM messages m JOIN message_locations l ON l.message_id = m.id
+		WHERE l.folder_id = ?2 AND l.server_ref IS NULL AND m.server_id IS NULL`
+	// Most folders have none. ?1 is the UPDATE's.
+	r, err := s.db.Query(ctx, "SELECT EXISTS (SELECT 1 "+waiting+")", nil, f.id)
+	if err != nil || len(r.Values) == 0 || store.Int(r.Values[0][0]) == 0 {
+		return err
+	}
+	var stmts []sqlite.Statement
+	for _, sid := range slices.Sorted(maps.Keys(ids)) {
+		stmts = append(stmts, sqlite.Statement{SQL: `UPDATE messages SET server_id = ?1 WHERE id = (SELECT min(m.id) ` + waiting + ` AND m.account_id = ?3 AND m.message_id = ?4)
+			AND NOT EXISTS (SELECT 1 FROM messages WHERE account_id = ?3 AND server_id = ?1)`,
+			Args: []any{sid, f.id, s.a.id, ids[sid]}})
+	}
+	_, err = s.db.Transaction(ctx, stmts)
+	return err
 }
 
 // HeldRefs is backend.Local's: which of refs folder has a location at.

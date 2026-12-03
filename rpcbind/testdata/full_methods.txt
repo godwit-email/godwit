@@ -249,6 +249,7 @@ StopSecurityRescan
 StoredHTML
 Subscribe
 SubscribeConversation
+SwitchToGraph
 SyncAddressBook
 SyncNow
 SystemLanguage

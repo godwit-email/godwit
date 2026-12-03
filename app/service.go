@@ -228,6 +228,7 @@ type Service interface {
 	UnsubscribeMethod(ctx context.Context, messageID int64) (core.Unsubscribe, error)
 	UntrustImageSender(ctx context.Context, addr string) error
 	UpdateAccount(ctx context.Context, id int64, p core.AccountPatch) (core.Account, error)
+	SwitchToGraph(ctx context.Context, id int64) (core.Account, error)
 	UpdateIdentity(ctx context.Context, id int64, p core.IdentityPatch) (core.Identity, error)
 	UpdateLabel(ctx context.Context, id int64, in core.LabelInput) (core.Label, error)
 	UpdateMCPServer(ctx context.Context, id int64, in core.MCPServerInput) (core.MCPServer, error)

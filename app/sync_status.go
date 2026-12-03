@@ -68,6 +68,11 @@ func (a *App) syncHealth(acc core.Account) syncHealth {
 		switch {
 		case oauthRefused(acc):
 			h.status, h.reason = i18n.T("settings.account.detail.auth_rejected"), i18n.T("shell.sync.refused.reason")
+			if canSwitchGraph(acc, accountProvider(a, acc)) { // signing in again may not help; Graph may
+				p := a.pages[PageSettings].(*settingsPage)
+				h.actions = append(h.actions, syncButton{label: i18n.T("settings.account.graph.switch"), disabled: p.toGraph[id] || p.reauth[id],
+					do: func() { p.switchToGraph(acc, false) }})
+			}
 		case acc.AuthType == "oauth":
 			h.status, h.reason = i18n.T("shell.sync.reauth"), i18n.T("shell.sync.reauth.reason")
 		case acc.StatusDetail == "credentials_missing":
@@ -119,7 +124,7 @@ func failCause(kind, host string) string {
 func (a *App) signInButton(acc core.Account) syncButton {
 	p := a.pages[PageSettings].(*settingsPage)
 	if acc.AuthType == "oauth" {
-		return syncButton{label: i18n.T("onboarding.relogin"), primary: true, do: func() { p.reauthorize(acc) }}
+		return syncButton{label: i18n.T("onboarding.relogin"), primary: true, disabled: p.reauth[acc.ID] || p.toGraph[acc.ID], do: func() { p.reauthorize(acc) }}
 	}
 	return syncButton{label: i18n.Tf("settings.account.login.update", secretName(accountProvider(a, acc))), primary: true, do: func() {
 		a.navigate(Route{Page: PageSettings, Settings: accountRoute(acc.ID)})

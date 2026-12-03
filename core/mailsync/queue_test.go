@@ -4,6 +4,7 @@ package mailsync_test
 // and when, and which state changes it refuses.
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -187,4 +188,35 @@ func TestRestoreTakesBackAnUnsentArchive(t *testing.T) {
 		{ID: back, Kind: "move", State: "pending"},
 	}, ops)
 	assert.Equal(t, [][]any{{archived, inbox}}, e.rows("SELECT depends_on, dst_folder_id FROM ops WHERE id = ?", back), "after the archive, into the folder")
+}
+
+// stableRecv is a receiver whose identity is stable, as Graph's.
+type stableRecv struct{ backend.Receiver }
+
+func (r stableRecv) Describe(ctx context.Context) (backend.Description, error) {
+	d, err := r.Receiver.Describe(ctx)
+	d.Identity = backend.IdentityStable
+	return d, err
+}
+
+// Mail an account kept moving to a stable backend has no server location
+// until its folder's first sync adopts it: a change to it waits for that
+// sync instead of ending as a conflict, and once the folder synced without
+// finding it, ends as one.
+func TestChangeToUnadoptedMailWaitsForItsFolder(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Deliver(t, "INBOX", raw("a@x"))
+	e.sync()
+	e.exec(sqlite.Statement{SQL: "UPDATE message_locations SET server_ref = NULL"}, sqlite.Statement{SQL: "UPDATE folders SET synced = 0"})
+	op := e.queueFlags("a@x", `\Seen`, `\Seen`)
+	push := func() error { return mailsync.PushOps(e.ctx, e.db, stableRecv{e.recv}, acct, time.Now()) }
+
+	require.NoError(t, push())
+	state, _, _ := e.op(op)
+	assert.Equal(t, "pending", state, "waits for the folder's first sync")
+
+	e.exec(sqlite.Statement{SQL: "UPDATE folders SET synced = 1"})
+	require.Error(t, push())
+	state, _, _ = e.op(op)
+	assert.Equal(t, "conflict", state, "the synced folder did not have it")
 }

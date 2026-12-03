@@ -56,6 +56,7 @@ var table = []Error{
 	{Code: "keychain_unavailable", Err: core.ErrKeychainUnavailable, Key: "error.keychain"},
 	{Code: "secret_not_found", Err: core.ErrSecretNotFound},
 	{Code: "wrong_account", Err: core.ErrWrongAccount},
+	{Code: "graph_consent", Err: core.ErrGraphConsent},
 	{Code: "account_not_found", Err: core.ErrAccountNotFound},
 	{Code: "account_exists", Err: core.ErrAccountExists},
 	{Code: "bad_account_export", Err: core.ErrBadAccountExport},
