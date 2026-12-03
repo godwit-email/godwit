@@ -150,6 +150,13 @@ func TestOutlookSwitchesFromIMAPToGraph(t *testing.T) {
 	assert.Equal(t, planID, searchOne(t, e, acc.ID, "Project plan").ID)
 	assert.Equal(t, reportID, searchOne(t, e, acc.ID, "Weekly report").ID)
 	assert.Equal(t, archivedID, searchOne(t, e, acc.ID, "Archive me").ID, "the conflicted move keeps the message's row")
+	inFolder := func(role string, id int64) bool {
+		page, err := e.Svc.ListMessages(t.Context(), core.View{FolderID: graphFolderID(t, e, acc.ID, role)}, "", 200)
+		require.NoError(t, err)
+		return slices.ContainsFunc(page.Items, func(m core.MessageSummary) bool { return m.ID == id })
+	}
+	assert.True(t, inFolder("inbox", archivedID), "back where the server has it")
+	assert.False(t, inFolder("archive", archivedID), "not also where the conflicted move put it")
 	assert.Equal(t, filedID, searchOne(t, e, acc.ID, "File me later").ID, "moved after the switch: adopted, not downloaded again")
 	filedAt, _, _, _, ok := srv.MessageState(filedGID)
 	require.True(t, ok)

@@ -104,7 +104,17 @@ func (s *Service) SwitchToGraph(ctx context.Context, id int64) (Account, error) 
 	if err != nil {
 		return Account{}, err
 	}
-	stmts := append(repoint, forgetServer(id, "the account moved to Microsoft Graph, so a change queued for IMAP was not applied", "1")...)
+	// The queued moves end as conflicts: each one's unconfirmed destination
+	// goes and the message shows where IMAP has it, as settle would, before the
+	// IMAP refs go.
+	stmts := append(repoint,
+		sqlite.Statement{SQL: `DELETE FROM message_locations WHERE server_ref IS NULL
+			AND folder_id IN (SELECT id FROM folders WHERE account_id = ?1 AND server_ref IS NOT NULL)
+			AND EXISTS (SELECT 1 FROM message_locations c WHERE c.message_id = message_locations.message_id AND c.server_ref IS NOT NULL)`, Args: []any{id}},
+		sqlite.Statement{SQL: `UPDATE message_locations SET shown = 1, entered_at = unixepoch() WHERE server_ref IS NOT NULL AND NOT shown
+			AND message_id IN (SELECT id FROM messages WHERE account_id = ?1)
+			AND NOT EXISTS (SELECT 1 FROM message_locations c WHERE c.message_id = message_locations.message_id AND c.shown)`, Args: []any{id}})
+	stmts = append(stmts, forgetServer(id, "the account moved to Microsoft Graph, so a change queued for IMAP was not applied", "1")...)
 	stmts = append(stmts, sqlite.Statement{SQL: `UPDATE accounts SET recv_protocol = ?, send_protocol = ?,
 		recv_host = ?, recv_port = ?, recv_security = ?, recv_path = ?, send_host = ?, send_port = ?, send_security = ?,
 		features = ?, receive_only = 0, status = 'ok', status_detail = '', smtp_reauth = 0 WHERE id = ?`,
