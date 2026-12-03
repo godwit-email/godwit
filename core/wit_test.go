@@ -1300,14 +1300,19 @@ func TestAskCreateDraftKeepsIdentity(t *testing.T) {
 	require.NoError(t, err)
 	id, err := e.s.AddIdentity(t.Context(), 1, IdentityInput{Name: "Acme", Email: "contact@acme.example", ReplyTo: "team@acme.example", SignatureID: sig.ID, IsDefault: true})
 	require.NoError(t, err)
-	propose := func() int64 { // the model's identity_id is ignored
+	propose := func() (approval, run int64) { // the model's identity_id is ignored
 		conv := e.askConv(t)
 		e.srv.Script(testllm.Turn{Calls: []testllm.Call{{Name: "create_draft", Args: `{"to":["carol@y"],"subject":"Hi","html":"<p>Hello</p>","identity_id":999}`}}},
 			testllm.Turn{Text: []string{"Drafted."}})
 		evs := e.ask(t, conv.ID, "Draft a hello to Carol")
-		return evs[len(evs)-1].Approvals[0].ID
+		last := evs[len(evs)-1]
+		require.NotEmpty(t, last.Approvals, "%+v", last)
+		return last.Approvals[0].ID, last.RunID
 	}
-	require.NoError(t, e.s.ResolveApproval(t.Context(), propose(), true))
+	a, run := propose()
+	require.NoError(t, e.s.ResolveApproval(t.Context(), a, true))
+	// the run resumes in the background on its "Drafted." turn: done, before the next one is scripted
+	e.waitRunOf(t, run, "done")
 	ds, err := e.s.ListDrafts(t.Context(), 1)
 	require.NoError(t, err)
 	require.Len(t, ds, 1)
@@ -1318,7 +1323,7 @@ func TestAskCreateDraftKeepsIdentity(t *testing.T) {
 	assertFrom(t, d.From, "Acme", "contact@acme.example")
 	assert.Equal(t, "team@acme.example", mail.AddrKey(d.ReplyTo))
 
-	b := propose()
+	b, _ := propose()
 	require.NoError(t, e.s.RemoveIdentity(t.Context(), id.ID))
 	require.NoError(t, e.s.ResolveApproval(t.Context(), b, true))
 	r, err := e.s.db.Query(t.Context(), "SELECT identity_id, reply_to FROM drafts WHERE ai_approval_id = ?", b)
