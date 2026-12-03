@@ -544,6 +544,11 @@ function ToolCard({
     );
   const list = (v: unknown) => strList(v).join(", ");
   const text = (v: unknown) => (typeof v === "string" ? v : "");
+  // a body's text, as the card shows it (an empty or image-only body has none)
+  const bodyText = (v: unknown) =>
+    typeof v === "string"
+      ? clip((new DOMParser().parseFromString(v, "text/html").body.textContent ?? "").trim(), BODY)
+      : "";
   const fields: [string, ReactNode][] = isEdit
     ? [
         [t("wit.approval.to"), change("to", list)],
@@ -653,11 +658,19 @@ function ToolCard({
                   </div>
                 ),
             )}
-            {isEdit && body ? (
-              <div className="flex items-start gap-3.5">
-                <span className="shrink-0 text-muted-foreground">{t("compose.body")}</span>
-                <p className="line-clamp-3 min-w-0 break-words">{body}</p>
-              </div>
+            {isEdit ? (
+              // the body it replaces too: a change that empties it is as plain as any other
+              "html" in args && (
+                <div className="flex items-start gap-3.5">
+                  <span className="shrink-0 text-muted-foreground">{t("compose.body")}</span>
+                  <span className="flex min-w-0 flex-col gap-1 break-words">
+                    <del className="line-clamp-3 text-muted-foreground">
+                      {bodyText(args.old) || "—"}
+                    </del>
+                    <span className="line-clamp-3">{bodyText(args.html) || "—"}</span>
+                  </span>
+                </div>
+              )
             ) : isSkill && typeof args.instructions === "string" ? (
               <div className="flex flex-col gap-1.5">
                 <span className="text-muted-foreground">{t("wit.skill.instructions")}</span>

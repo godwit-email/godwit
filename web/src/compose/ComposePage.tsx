@@ -502,7 +502,10 @@ function Compose({
         return;
       }
       if (s.status === "conflict" || s.dirty || l.revision <= s.revision) return;
-      if (elsewhere) return take(l); // no undo of it here: not this window's run
+      if (elsewhere) {
+        setApplied(false); // an undo of an earlier run would be stale now
+        return take(l);
+      }
       if (edits.current !== runEdits.current) return;
       take(l);
       setApplied(true);

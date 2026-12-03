@@ -97,6 +97,26 @@ func TestEditDraftStale(t *testing.T) {
 	assert.Contains(t, e.getDraft(t, d.ID).HTML, "Mine")
 }
 
+// An edit_draft takes no edited arguments: they could name another draft,
+// outside the revision and outbox check its approval is bound to.
+func TestEditDraftNoEditedArgs(t *testing.T) {
+	e := newAssistEnv(t)
+	a := e.newDraft(t, "A", "<p>One</p>")
+	b := e.newDraft(t, "B", "<p>Two</p>")
+	in := e.proposeEdit(t, fmt.Sprintf(`{"draft_id":%d,"html":"<p>New</p>"}`, a.ID))
+	err := e.s.ResolveApprovalWithArgs(t.Context(), in.Approvals[0].ID, true, json.RawMessage(fmt.Sprintf(`{"draft_id":%d,"html":"<p>x</p>"}`, b.ID)))
+	require.ErrorContains(t, err, "takes no edited arguments")
+	assert.Equal(t, b.Revision, e.getDraft(t, b.ID).Revision, "the other draft is untouched")
+	assert.Equal(t, "pending", e.approvalState(t, in.Approvals[0].ID), "still to decide")
+	require.NoError(t, e.s.ResolveApproval(t.Context(), in.Approvals[0].ID, true))
+	assert.Contains(t, e.getDraft(t, a.ID).HTML, "New")
+}
+
+func (e skillEnv) approvalState(t *testing.T, id int64) string {
+	t.Helper()
+	return queryStr(t, e.s, "SELECT state FROM approvals WHERE id = ?", id)
+}
+
 // edit_draft refuses, as a tool error the model reads, a draft queued to
 // send, a change that changes nothing, an empty To and a bad address.
 func TestEditDraftRefused(t *testing.T) {

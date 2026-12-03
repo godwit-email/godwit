@@ -1809,11 +1809,48 @@ describe("Panel", () => {
     expect(screen.getByText("carol@example.com")).toBeInTheDocument();
     expect(screen.getByText("周五见").tagName).toBe("DEL");
     expect(screen.getByText("周六见")).toBeInTheDocument();
+    expect(screen.getByText("周五见。").tagName).toBe("DEL"); // the body it replaces
     expect(screen.getByText("改到周六。")).toBeInTheDocument();
     expect(screen.queryByText("抄送")).toBeNull(); // unchanged: no row
     expect(screen.queryByRole("button", { name: "编辑草稿" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "允许" }));
     expect(onDecide).toHaveBeenCalledWith(expect.objectContaining({ id: 9 }), true, false);
+  });
+
+  it("an edit_draft card that empties the body says so: the old body struck, then —", async () => {
+    const user = userEvent.setup();
+    const { emit } = await setup({ onDecide: vi.fn(), page: true });
+    await user.type(input("向 Wit 提问"), "清空{Enter}");
+    const call = { id: "e1", name: "edit_draft", args: "{}" };
+    emit({ kind: "tool_call", call });
+    emit({
+      kind: "interrupted",
+      interrupts: [call],
+      approvals: [
+        {
+          id: 9,
+          run: 7,
+          callId: "e1",
+          tool: "edit_draft",
+          summary: "Edit draft: 周五见",
+          state: "pending",
+          error: "",
+          destinations: [],
+          args: JSON.stringify({
+            draft_id: 4,
+            old_subject: "周五见",
+            html: "",
+            old: "<p>我写的话</p>",
+          }),
+          draftEdit: false,
+          sessionAllow: false,
+          draft: 0,
+        },
+      ],
+      ends: true,
+    });
+    expect((await screen.findByText("我写的话")).tagName).toBe("DEL");
+    expect(screen.getByText("—")).toBeInTheDocument();
   });
 
   it("text before a card, after only citations, stays text: nothing to fold", async () => {

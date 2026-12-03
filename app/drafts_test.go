@@ -341,20 +341,16 @@ func TestDraftPaneSendRechecksAtClick(t *testing.T) {
 }
 
 // A draft Wit changed (edit_draft's drafts.changed, with the draft) reaches
-// the compose window open on it.
+// the compose window open on it; another drafts.changed tells none.
 func TestDraftChangedReachesItsWindow(t *testing.T) {
 	h := newHarness(t)
+	h.env.Svc.Publish(events.Event{Type: events.DraftsChanged})
 	h.env.Svc.Publish(events.Event{Type: events.DraftsChanged, DraftID: 42})
+	// the bus keeps its order: once 42 is told, the one before it was handled
 	h.until("the platform told", func() bool { return slices.Contains(h.plat.Calls(), "DraftChanged 42") })
-	h.env.Svc.Publish(events.Event{Type: events.DraftsChanged}) // any other drafts.changed tells no window
-	h.post(func() {})
-	n := 0
 	for _, c := range h.plat.Calls() {
-		if strings.HasPrefix(c, "DraftChanged") {
-			n++
+		if strings.HasPrefix(c, "DraftChanged") && c != "DraftChanged 42" {
+			t.Errorf("told %q for a drafts.changed naming no draft", c)
 		}
-	}
-	if n != 1 {
-		t.Errorf("DraftChanged told %d times, want once: %q", n, h.plat.Calls())
 	}
 }

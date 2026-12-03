@@ -63,8 +63,9 @@ type Approval struct {
 	Destinations              []string
 	// SessionAllow: 本次对话都允许 can approve it (ResolveApprovalForConversation).
 	SessionAllow bool
-	// DraftID is the draft it made (an allowed create_draft), while that
-	// draft exists: 0 once it is sent or deleted.
+	// DraftID is the draft it made (an allowed create_draft) or changed (an
+	// allowed edit_draft), while that draft exists: 0 once it is sent or
+	// deleted.
 	DraftID int64
 	// DraftEdit: it edits the draft of its conversation (update_draft,
 	// update_selection), which the compose window shows in place.
@@ -413,6 +414,11 @@ func (s *Service) decideAs(ctx context.Context, id int64, accept bool, args json
 		if args, err = s.editedDraftArgs(ctx, a.Args, args); err != nil {
 			return err
 		}
+	}
+	// What these write is bound to the draft their approval names (its revision,
+	// not in the outbox): edited arguments could name another, unchecked.
+	if accept && args != nil && (a.Tool == "edit_draft" || a.Tool == "delete_draft") {
+		return fmt.Errorf("%s takes no edited arguments", a.Tool)
 	}
 	run := func(ctx context.Context) error {
 		start := time.Now()
