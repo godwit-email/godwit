@@ -401,6 +401,20 @@ func (s *Service) decideAs(ctx context.Context, id int64, accept bool, args json
 			return err
 		}
 	}
+	if accept && args != nil && a.targetKind == "draft" {
+		// execute's guard checks the bound draft and revision: edited arguments name them too.
+		var in struct {
+			DraftID  int64  `json:"draft_id"`
+			Revision *int64 `json:"revision"`
+		}
+		if err := json.Unmarshal(args, &in); err != nil {
+			return err
+		}
+		// An edit's revision is its undo's: it must be there (delete_draft has none).
+		if in.Revision == nil && isDraftEdit(a.Tool) || in.DraftID != a.targetID || in.Revision != nil && *in.Revision != a.targetVersion {
+			return fmt.Errorf("the edited arguments name another draft than approval %d", id)
+		}
+	}
 	if accept && args != nil && (a.Tool == "create_draft" || a.Tool == "reply_to_mail" || a.Tool == "forward_mail") {
 		if args, err = s.editedDraftArgs(ctx, a.Args, args); err != nil {
 			return err
