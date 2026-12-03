@@ -27,7 +27,6 @@ vi.mock("@/mygo", () => ({
     setModel: vi.fn(),
     titleBar: vi.fn(),
     toast: vi.fn(),
-    toastBar: vi.fn(),
   },
   events: {
     closing: {
@@ -132,7 +131,7 @@ beforeEach(() => {
   vi.mocked(api.save).mockResolvedValue({ revision: 8, conflict: false });
   vi.mocked(api.closed).mockResolvedValue();
   vi.mocked(api.send).mockResolvedValue({ ...noWarnings, sent: true });
-  for (const f of [api.titleBar, api.toast, api.toastBar]) vi.mocked(f).mockResolvedValue();
+  for (const f of [api.titleBar, api.toast]) vi.mocked(f).mockResolvedValue();
 });
 
 const body = () => screen.findByRole("textbox", { name: "正文" });
@@ -636,6 +635,7 @@ test("account switch keeps body", async () => {
     signatureHtml: '<p>-- work</p><img src="data:image/png;base64,AAAA">',
     updatedAt: new Date(2026, 9, 10, 11, 42).getTime(),
     replyTo: "",
+    cc: [],
   });
   render(<ComposePage />);
   const el = await body();
@@ -696,6 +696,7 @@ test("picking an identity sends as it, with its signature and Reply-To", async (
     signatureHtml: "<p>-- Acme</p>",
     updatedAt: new Date(2026, 9, 10, 11, 42).getTime(),
     replyTo: "team@x.com",
+    cc: [],
   });
   render(<ComposePage />);
   await body();
@@ -710,6 +711,27 @@ test("picking an identity sends as it, with its signature and Reply-To", async (
   );
 });
 
+test("picking an identity shown as a mailbox on a reply puts its group in Cc (ADR 0052)", async () => {
+  vi.mocked(api.setFrom).mockResolvedValue({
+    revision: 8,
+    attachments: [],
+    conflict: false,
+    signatureHtml: "<p>-- Acme</p>",
+    updatedAt: new Date(2026, 9, 10, 11, 42).getTime(),
+    replyTo: "",
+    cc: ["contact@x.com"],
+  });
+  render(<ComposePage />);
+  await body();
+  await pickAccount("Acme <contact@x.com>");
+  await waitFor(() => expect(api.setFrom).toHaveBeenCalledWith(1, 5, 7));
+  // The Cc the switch set shows, and the next save keeps it.
+  expect(await screen.findByRole("button", { name: "移除 contact@x.com" })).toBeInTheDocument();
+  await waitFor(() =>
+    expect(api.save).toHaveBeenLastCalledWith(expect.objectContaining({ cc: ["contact@x.com"] })),
+  );
+});
+
 test("an account switch that conflicts reverts the pill", async () => {
   vi.mocked(api.setFrom).mockResolvedValue({
     revision: 0,
@@ -718,6 +740,7 @@ test("an account switch that conflicts reverts the pill", async () => {
     signatureHtml: "",
     updatedAt: 0,
     replyTo: "",
+    cc: [],
   });
   render(<ComposePage />);
   await body();

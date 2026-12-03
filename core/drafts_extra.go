@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/godwit-email/godwit/core/mail"
 	"github.com/godwit-email/godwit/core/store"
 )
@@ -71,8 +72,10 @@ func (s *Service) SetDraftAccount(ctx context.Context, id, accountID, revision i
 // 0047). The body's signature becomes the identity's, or the account's
 // when the identity has none. The identity's Reply-To replaces the draft's
 // when the draft had none or the previous identity's; one the user typed
-// stays. Attachments and the reply's source stay, and the revision grows
-// by one. revision must be the stored one (ErrStaleDraft).
+// stays. On a reply, an identity shown as a mailbox puts its address in Cc,
+// and the previous one's leaves it (ADR 0052). Attachments and the reply's
+// source stay, and the revision grows by one. revision must be the stored
+// one (ErrStaleDraft).
 func (s *Service) SetDraftFrom(ctx context.Context, id, accountID, identityID, revision int64) (Draft, error) {
 	if err := s.auditMCPDraft(ctx, "SetDraftFrom", id, s.draftMoveFound(ctx), id, accountID, identityID, identityID); err != nil {
 		return Draft{}, err
@@ -181,19 +184,43 @@ func (s *Service) resign(ctx context.Context, id, revision int64, sig string, fr
 		if from.identity != nil {
 			identityID = from.identity.ID
 		}
-		q = `UPDATE drafts SET account_id = ?, identity_id = ?, reply_to = ?, body_html = ?, updated_at = ?,
+		// A reply keeps the group of an identity shown as a mailbox in Cc
+		// (ADR 0052): the address the last From choice added goes, the new one's comes.
+		cc := d.Cc
+		auto, err := s.draftGroupCc(ctx, id)
+		if err != nil {
+			return Draft{}, err
+		}
+		if isReply(d.Mode) {
+			cc, auto = switchGroupCc(d.To, d.Cc, auto, from.identity)
+		}
+		q = `UPDATE drafts SET account_id = ?, identity_id = ?, reply_to = ?, cc_addrs = ?, group_cc = ?, body_html = ?, updated_at = ?,
 		revision = revision + 1, from_program = MAX(from_program, ?) WHERE id = ? AND revision = ?`
-		args = append([]any{from.accountID, nullID(identityID), replyTo}, args...)
+		args = append([]any{from.accountID, nullID(identityID), replyTo, encodeList(cc), auto}, args...)
 	}
-	r, err := s.db.Execute(ctx, q, args...)
+	stmts := []sqlite.Statement{{SQL: q, Args: args}}
+	if from != nil { // a From picked here is not a SimpleLogin alias (ADR 0053); a signature change keeps it
+		stmts = append(stmts, sqlite.Statement{SQL: "DELETE FROM simplelogin_drafts WHERE draft_id = ? AND EXISTS (SELECT 1 FROM drafts WHERE id = ? AND revision = ?)",
+			Args: []any{id, id, revision + 1}})
+	}
+	res, err := s.db.Transaction(ctx, stmts)
 	if err != nil {
 		return Draft{}, err
 	}
-	if r.Changes == 0 {
+	if res[0].Changes == 0 {
 		return Draft{}, fmt.Errorf("draft %d changed or was deleted meanwhile", id)
 	}
 	s.programChanged(ctx, nil)
 	return s.GetDraft(ctx, id)
+}
+
+// draftGroupCc is the Cc address a From choice added to draft id (drafts.group_cc), "" for none.
+func (s *Service) draftGroupCc(ctx context.Context, id int64) (string, error) {
+	rows, err := s.db.Query(ctx, "SELECT group_cc FROM drafts WHERE id = ?", id)
+	if err != nil || len(rows.Values) == 0 {
+		return "", err
+	}
+	return store.Str(rows.Values[0][0]), nil
 }
 
 // identityReplyTo is identity id's Reply-To, "" for none or no identity.

@@ -285,6 +285,8 @@ type Service struct {
 	abWake           chan struct{}           // wakes the background address-book sync loop
 	addressBooksHook func(context.Context)   // optional instance callback invoked on AddressBooksChanged
 
+	sl simpleLoginState // the SimpleLogin integration (simplelogin.go)
+
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -488,6 +490,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	perftrace.Mark("core.start_workers")
 	s.startAddressBookSync()
 	perftrace.Mark("core.address_books")
+	s.startSimpleLogin()
 	if err := s.ledger.recover(ctx); err != nil {
 		s.Close()
 		return nil, err
@@ -1176,6 +1179,12 @@ func (s *Service) ListFolders(ctx context.Context, accountID int64) ([]Folder, e
 		cnt := byFolder[id]
 		out = append(out, Folder{ID: id, AccountID: store.Int(r[1]), Name: store.Str(r[2]),
 			Role: cmp.Or(roles[id], det), Delim: store.Str(r[5]), Unread: cnt.unread, Total: cnt.total})
+	}
+	if err := s.hideMailboxUnread(ctx, accountID, out); err != nil { // an only identity's mail counts on its row
+		return nil, err
+	}
+	if err := s.hideListMailFromSent(ctx, accountID, out); err != nil { // as Sent lists it (ADR 0052)
+		return nil, err
 	}
 	return out, nil
 }
