@@ -145,7 +145,7 @@ func upload(ctx context.Context, base, msg, tok string, a attachment) error {
 	// Graph itself is reached over, a test server's).
 	u, err := url.Parse(sess.UploadURL)
 	if b, berr := url.Parse(base); err != nil || berr != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != b.Scheme {
-		return fmt.Errorf("graph send: unusable upload URL %q", sess.UploadURL)
+		return fmt.Errorf("graph send: unusable upload URL %q", bareURL(sess.UploadURL))
 	}
 	n := len(a.data)
 	for off := 0; off < n; off += uploadChunk {
@@ -169,6 +169,16 @@ func discard(ctx context.Context, msg, tok string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	_ = call(ctx, http.MethodDelete, msg, tok, "", nil, nil)
+}
+
+// bareURL is u without what may authorize it (its query and user), for an error.
+func bareURL(u string) string {
+	p, err := url.Parse(u)
+	if err != nil {
+		return "(unparsable URL)"
+	}
+	p.User, p.RawQuery, p.ForceQuery, p.Fragment, p.RawFragment = nil, "", false, "", ""
+	return p.String()
 }
 
 // graphStepError is a refused request before the draft is sent.
@@ -205,6 +215,9 @@ func call(ctx context.Context, method, u, tok, ctype string, body io.Reader, out
 func do(req *http.Request, out any) error {
 	resp, err := graphClient.Do(req)
 	if err != nil {
+		if ue := (*url.Error)(nil); errors.As(err, &ue) {
+			ue.URL = bareURL(ue.URL) // the outbox keeps the error: never an upload session's authtoken
+		}
 		return fmt.Errorf("graph send: %w", err)
 	}
 	defer resp.Body.Close()
