@@ -2245,6 +2245,7 @@ export function Panel({
       !mounted.current ||
       returning.current ||
       !first ||
+      first.id === taken.current ||
       locked ||
       holding ||
       checkingQueued.current !== undefined
@@ -2270,6 +2271,9 @@ export function Panel({
   // not asked, the first now is checked in its place; mail gone since drops out; a failed check
   // puts the questions back in the input.
   const checked = useRef((_id: number, _gone: number[], _failed: boolean) => {});
+  // the queued question last taken to ask: a drain that runs before its removal has rendered (one
+  // more chained on the same read) sees it still first, and must not ask it again
+  const taken = useRef<number>(undefined);
   checked.current = (id, gone, failed) => {
     checkingQueued.current = undefined;
     if (!mounted.current) return;
@@ -2277,7 +2281,8 @@ export function Panel({
     if (q?.id !== id) return askQueued.current();
     const hits = q.hits.filter((h) => !gone.includes(h.id));
     if (failed) return unqueue([{ ...q, hits }, ...queue.slice(1)]);
-    if (locked || holding) return;
+    if (locked || holding || taken.current === id) return;
+    taken.current = id;
     setQueue((qs) => qs.filter((x) => x.id !== id));
     setSendingNow(false);
     if (q.text === "/compact" && transport.compacts) return compact();

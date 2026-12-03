@@ -1186,6 +1186,25 @@ describe("Panel", () => {
     expect(api.ask).toHaveBeenCalledTimes(1);
   });
 
+  it("a queued question is asked once when a ⌘K run ends while the run's end is read back", async () => {
+    const user = userEvent.setup();
+    const { api, emit, rerenderBusy } = await setup();
+    await user.type(input(), "hi{Enter}");
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    await user.type(input(), "later{Enter}");
+    let read!: (h: WitHistory) => void;
+    api.follow.mockReturnValueOnce(new Promise<WitHistory>((r) => (read = r)));
+    emit({ kind: "done" });
+    await waitFor(() => expect(api.follow).toHaveBeenCalledTimes(2));
+    rerenderBusy(true);
+    rerenderBusy(false);
+    read(empty);
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.ask).toHaveBeenCalledTimes(2);
+    expect(api.ask.mock.calls[1][0]).toBe("later");
+  });
+
   it("a queue going back after a failed run is not also asked when a ⌘K run ends meanwhile", async () => {
     const user = userEvent.setup();
     const { api, emit, rerenderBusy } = await setup();
