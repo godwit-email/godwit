@@ -78,18 +78,20 @@ func TestOutlookSwitchesFromIMAPToGraph(t *testing.T) {
 	plan := coretest.Msg("carol@example.com", "alice@outlook.com", "Project plan", "in a folder of its own", coretest.MessageID("p1@example.com"))
 	report := coretest.Msg("alice@outlook.com", "dave@example.com", "Weekly report", "sent earlier", coretest.MessageID("s1@example.com"))
 	archived := coretest.Msg("gina@example.com", "alice@outlook.com", "Archive me", "moved while IMAP refused", coretest.MessageID("a1@example.com"))
+	filed := coretest.Msg("hank@example.com", "alice@outlook.com", "File me later", "moved right after the switch", coretest.MessageID("f1@example.com"))
 	gone := coretest.Msg("frank@example.com", "alice@outlook.com", "Old news", "deleted on the server before the switch", coretest.MessageID("o1@example.com"))
 	require.NoError(t, im.User.Create("Projects", nil))
 	for _, m := range []struct {
 		folder string
 		raw    []byte
-	}{{"INBOX", welcome}, {"INBOX", archived}, {"Projects", plan}, {"Sent", report}, {"Trash", gone}} {
+	}{{"INBOX", welcome}, {"INBOX", archived}, {"INBOX", filed}, {"Projects", plan}, {"Sent", report}, {"Trash", gone}} {
 		_, err := im.User.Append(m.folder, bytes.NewReader(m.raw), &imap.AppendOptions{})
 		require.NoError(t, err)
 	}
 	require.NoError(t, e.Svc.SyncNow(t.Context(), acc.ID))
 	welcomeID, planID, reportID := searchOne(t, e, acc.ID, "Welcome").ID, searchOne(t, e, acc.ID, "Project plan").ID, searchOne(t, e, acc.ID, "Weekly report").ID
 	archivedID := searchOne(t, e, acc.ID, "Archive me").ID
+	filedID := searchOne(t, e, acc.ID, "File me later").ID
 	searchOne(t, e, acc.ID, "Old news")
 	inbox, sentF, projects := graphFolderID(t, e, acc.ID, "inbox"), graphFolderID(t, e, acc.ID, "sent"), folderNamed(t, e, acc.ID, "Projects").ID
 
@@ -117,6 +119,7 @@ func TestOutlookSwitchesFromIMAPToGraph(t *testing.T) {
 	srv.SetTokenValidator(oa.ValidAccess)
 	welcomeGID := srv.Deliver("INBOX", welcome)
 	srv.Deliver("INBOX", archived)
+	filedGID := srv.Deliver("INBOX", filed)
 	srv.Deliver("Projects", plan)
 	srv.Deliver("Sent Items", report)
 	core.SetGraphSlotForTest(t, graphInput(t, srv, "alice@outlook.com", "").Receiving)
@@ -130,6 +133,8 @@ func TestOutlookSwitchesFromIMAPToGraph(t *testing.T) {
 	assert.Empty(t, acc.StatusDetail)
 	// Read before the Graph round found it: the change waits for it, not a conflict.
 	require.NoError(t, e.Svc.SetFlags(t.Context(), []int64{welcomeID}, []string{`\Seen`}, nil))
+	// Moved before the Graph round found it: its Inbox location goes (ShowIn), the move waits.
+	require.NoError(t, e.Svc.Move(t.Context(), []int64{filedID}, graphFolderID(t, e, acc.ID, "archive")))
 	e.AdvanceClock(time.Minute) // due at the round's first push, before its fetch
 
 	require.NoError(t, e.Svc.SyncNow(t.Context(), acc.ID))
@@ -145,6 +150,10 @@ func TestOutlookSwitchesFromIMAPToGraph(t *testing.T) {
 	assert.Equal(t, planID, searchOne(t, e, acc.ID, "Project plan").ID)
 	assert.Equal(t, reportID, searchOne(t, e, acc.ID, "Weekly report").ID)
 	assert.Equal(t, archivedID, searchOne(t, e, acc.ID, "Archive me").ID, "the conflicted move keeps the message's row")
+	assert.Equal(t, filedID, searchOne(t, e, acc.ID, "File me later").ID, "moved after the switch: adopted, not downloaded again")
+	filedAt, _, _, _, ok := srv.MessageState(filedGID)
+	require.True(t, ok)
+	assert.Equal(t, srv.Folder("Archive"), filedAt, "the move pushed through Graph")
 	ms, err := e.Svc.Search(t.Context(), acc.ID, "Old news", 10)
 	require.NoError(t, err)
 	assert.Empty(t, ms, "mail the Graph round did not find is gone, as on any server")

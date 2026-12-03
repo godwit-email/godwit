@@ -532,7 +532,10 @@ func (s *syncRun) KnownIDs(ctx context.Context, ids []string) (map[string]bool, 
 // Adopt is backend.Adopter's: a message shown in folder at no server location
 // there and without a server_id (one an account kept moving to another
 // backend) takes the server_id of ids with its Message-ID; locate then gives
-// it its location. Of twins the lowest id goes first, one per server_id.
+// it its location. Of twins the lowest id goes first, one per server_id. A
+// kept message moved before its folder's first sync lost its location there
+// (ShowIn): the only one of the account with that Message-ID and a move
+// queued takes it wherever ids are, and the move then pushes from there.
 func (s *syncRun) Adopt(ctx context.Context, ref backend.FolderRef, ids map[string]string) error {
 	f := s.folders[ref]
 	if f == nil || len(ids) == 0 {
@@ -541,16 +544,21 @@ func (s *syncRun) Adopt(ctx context.Context, ref backend.FolderRef, ids map[stri
 	// A location kept without its server_ref, of a message without a server_id.
 	const waiting = `FROM messages m JOIN message_locations l ON l.message_id = m.id
 		WHERE l.folder_id = ?2 AND l.server_ref IS NULL AND m.server_id IS NULL`
-	// Most folders have none. ?1 is the UPDATE's.
-	r, err := s.db.Query(ctx, "SELECT EXISTS (SELECT 1 "+waiting+")", nil, f.id)
+	// A kept message at no server location with a move queued.
+	const moved = `FROM messages WHERE account_id = ?3 AND server_id IS NULL AND ` + unlocated + `
+		AND EXISTS (SELECT 1 FROM ops WHERE message_id = messages.id AND kind = 'move' AND state IN ` + unfinished + `)`
+	// Most folders have none. ?1 is the UPDATEs'.
+	r, err := s.db.Query(ctx, "SELECT EXISTS (SELECT 1 "+waiting+") OR EXISTS (SELECT 1 "+moved+")", nil, f.id, s.a.id)
 	if err != nil || len(r.Values) == 0 || store.Int(r.Values[0][0]) == 0 {
 		return err
 	}
+	const free = ` AND NOT EXISTS (SELECT 1 FROM messages WHERE account_id = ?3 AND server_id = ?1)`
 	var stmts []sqlite.Statement
 	for _, sid := range slices.Sorted(maps.Keys(ids)) {
-		stmts = append(stmts, sqlite.Statement{SQL: `UPDATE messages SET server_id = ?1 WHERE id = (SELECT min(m.id) ` + waiting + ` AND m.account_id = ?3 AND m.message_id = ?4)
-			AND NOT EXISTS (SELECT 1 FROM messages WHERE account_id = ?3 AND server_id = ?1)`,
-			Args: []any{sid, f.id, s.a.id, ids[sid]}})
+		args := []any{sid, f.id, s.a.id, ids[sid]}
+		stmts = append(stmts,
+			sqlite.Statement{SQL: `UPDATE messages SET server_id = ?1 WHERE id = (SELECT min(m.id) ` + waiting + ` AND m.account_id = ?3 AND m.message_id = ?4)` + free, Args: args},
+			sqlite.Statement{SQL: `UPDATE messages SET server_id = ?1 WHERE id = (SELECT min(id) ` + moved + ` AND message_id = ?4 AND ?2 IS NOT NULL HAVING count(*) = 1)` + free, Args: args})
 	}
 	_, err = s.db.Transaction(ctx, stmts)
 	return err

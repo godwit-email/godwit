@@ -62,6 +62,14 @@ func (s *Service) SwitchToGraph(ctx context.Context, id int64) (Account, error) 
 	if acc.Receiving.Auth != AuthOAuth || acc.Receiving.Protocol != auth.IMAP || slot.Protocol != auth.Graph {
 		return Account{}, errNoGraphSwitch
 	}
+	cfg, err := oauthConfig(acc.Provider)
+	if err != nil {
+		return Account{}, err
+	}
+	// It reaches the provider's token endpoint and Graph now: audited first (ADR 0003).
+	if err := s.auditAPI(ctx, "SwitchToGraph", id, cfg.TokenURL, graphURL(slot)); err != nil {
+		return Account{}, err
+	}
 	g, err := s.graphSwitchGrant(ctx, acc)
 	if err != nil {
 		return Account{}, err
