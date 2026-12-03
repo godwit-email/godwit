@@ -658,6 +658,22 @@ describe("Panel", () => {
     expect(api.ask).toHaveBeenCalledTimes(2);
   });
 
+  it("a panel gone while the run's end is read back asks nothing of its queue", async () => {
+    const user = userEvent.setup();
+    const { api, emit, unmount } = await setup();
+    await user.type(input(), "hi{Enter}");
+    await waitFor(() => expect(api.ask).toHaveBeenCalledTimes(1));
+    await user.type(input(), "queued{Enter}");
+    let read!: (h: WitHistory) => void;
+    api.follow.mockReturnValueOnce(new Promise<WitHistory>((r) => (read = r)));
+    emit({ kind: "done" });
+    await waitFor(() => expect(api.follow).toHaveBeenCalledTimes(2));
+    unmount(); // another conversation shown: the transport follows it
+    read(empty);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(api.ask).toHaveBeenCalledTimes(1);
+  });
+
   it("Enter while questions still wait their turn queues behind them", async () => {
     const user = userEvent.setup();
     const { api, emit } = await setup();

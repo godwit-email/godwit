@@ -2201,11 +2201,21 @@ export function Panel({
   // Asks the queue's first as it is now. It stays queued while its quoted mail is checked (as
   // submit checks it), so what is sent meanwhile queues behind it.
   const askQueued = useRef(() => {});
+  // a drain or check that answers after the panel went (another conversation shown, the transport
+  // following it) asks nothing
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // the queued question whose mail is being checked: one check at a time
   const checkingQueued = useRef<number>(undefined);
   askQueued.current = () => {
     const first = queue[0];
-    if (!first || locked || holding || checkingQueued.current !== undefined) return;
+    if (!mounted.current || !first || locked || holding || checkingQueued.current !== undefined)
+      return;
     checkingQueued.current = first.id;
     if (!onCheckCited || first.hits.length === 0) return checked.current(first.id, [], false);
     void Promise.allSettled(first.hits.map((h) => onCheckCited(h.id))).then((rs) => {
@@ -2228,6 +2238,7 @@ export function Panel({
   const checked = useRef((_id: number, _gone: number[], _failed: boolean) => {});
   checked.current = (id, gone, failed) => {
     checkingQueued.current = undefined;
+    if (!mounted.current) return;
     const q = queue[0];
     if (q?.id !== id) return askQueued.current();
     const hits = q.hits.filter((h) => !gone.includes(h.id));
