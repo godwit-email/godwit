@@ -1300,19 +1300,23 @@ func TestAskCreateDraftKeepsIdentity(t *testing.T) {
 	require.NoError(t, err)
 	id, err := e.s.AddIdentity(t.Context(), 1, IdentityInput{Name: "Acme", Email: "contact@acme.example", ReplyTo: "team@acme.example", SignatureID: sig.ID, IsDefault: true})
 	require.NoError(t, err)
-	propose := func() (approval, run int64) { // the model's identity_id is ignored
-		conv := e.askConv(t)
+	propose := func() (conv, approval int64) { // the model's identity_id is ignored
+		c := e.askConv(t)
 		e.srv.Script(testllm.Turn{Calls: []testllm.Call{{Name: "create_draft", Args: `{"to":["carol@y"],"subject":"Hi","html":"<p>Hello</p>","identity_id":999}`}}},
 			testllm.Turn{Text: []string{"Drafted."}})
-		evs := e.ask(t, conv.ID, "Draft a hello to Carol")
-		last := evs[len(evs)-1]
-		require.NotEmpty(t, last.Approvals, "%+v", last)
-		return last.Approvals[0].ID, last.RunID
+		evs := e.ask(t, c.ID, "Draft a hello to Carol")
+		require.NotEmpty(t, evs[len(evs)-1].Approvals, "%+v", evs[len(evs)-1])
+		return c.ID, evs[len(evs)-1].Approvals[0].ID
 	}
-	a, run := propose()
-	require.NoError(t, e.s.ResolveApproval(t.Context(), a, true))
-	// the run resumes in the background on its "Drafted." turn: done, before the next one is scripted
-	e.waitRunOf(t, run, "done")
+	// The run resumes after the approval and takes its "Drafted." turn: wait
+	// for it, or the next proposal's turns can go to it.
+	approve := func(conv, approval int64) {
+		sub, unsub := e.s.SubscribeConversation(conv)
+		defer unsub()
+		require.NoError(t, e.s.ResolveApproval(t.Context(), approval, true))
+		require.Equal(t, "done", waitTerminal(t, sub).Kind)
+	}
+	approve(propose())
 	ds, err := e.s.ListDrafts(t.Context(), 1)
 	require.NoError(t, err)
 	require.Len(t, ds, 1)
@@ -1323,9 +1327,9 @@ func TestAskCreateDraftKeepsIdentity(t *testing.T) {
 	assertFrom(t, d.From, "Acme", "contact@acme.example")
 	assert.Equal(t, "team@acme.example", mail.AddrKey(d.ReplyTo))
 
-	b, _ := propose()
+	conv, b := propose()
 	require.NoError(t, e.s.RemoveIdentity(t.Context(), id.ID))
-	require.NoError(t, e.s.ResolveApproval(t.Context(), b, true))
+	approve(conv, b)
 	r, err := e.s.db.Query(t.Context(), "SELECT identity_id, reply_to FROM drafts WHERE ai_approval_id = ?", b)
 	require.NoError(t, err)
 	require.Len(t, r.Values, 1)
