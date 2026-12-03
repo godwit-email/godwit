@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godwit-email/godwit/core/ai/mask"
 	"github.com/godwit-email/godwit/core/events"
 	"github.com/godwit-email/godwit/core/internal/testllm"
 	"github.com/godwit-email/godwit/core/mail"
@@ -187,6 +188,21 @@ func TestDraftRecipientNamesMasked(t *testing.T) {
 	assert.Contains(t, body, "{{NAME_")
 	assert.NotContains(t, body, "Robert Smith")
 	assert.NotContains(t, body, "Margaret Hale")
+}
+
+// A stored list_drafts/get_draft result teaches a fresh masker (as after a
+// restart, the conversation sent again) its recipients' names.
+func TestDraftRecipientNamesRelearned(t *testing.T) {
+	out := untrustedList(4, "to", []string{"Robert Smith <bob@example.com>", "Margaret Hale <margaret@example.com>"})
+	b, err := json.Marshal(map[string]any{"messages": []map[string]any{{"role": "tool", "content": string(mustJSON(t, map[string]any{"to": out}))}}})
+	require.NoError(t, err)
+	m := mask.New([]byte("k"))
+	m.SetNames(true)
+	got, err := m.Body(string(b))
+	require.NoError(t, err)
+	assert.NotContains(t, got, "Robert Smith")
+	assert.NotContains(t, got, "Margaret Hale")
+	assert.Contains(t, got, "{{NAME_")
 }
 
 // create_draft tells the model the id of the draft it made, for edit_draft.

@@ -84,13 +84,16 @@ func (s *Service) learnRecipients(ds ...Draft) error {
 	return mk.LearnNames(names)
 }
 
-// untrustedList is untrustedDraft for a list of addresses, one a line ("" for
-// none): a reply's recipients are the sender's headers, display names and all.
+// untrustedList is untrustedDraft for a list of addresses, one a header line
+// ("To: …", "Cc: …"; "" for none): a reply's recipients are the sender's
+// headers, display names and all. As header lines, the masker learns their
+// names again from a stored result (after a restart its names are gone).
 func untrustedList(id int64, part string, l []string) string {
 	if len(l) == 0 {
 		return ""
 	}
-	return untrustedDraft(id, part, strings.Join(l, "\n"))
+	head := strings.ToUpper(part[:1]) + part[1:] + ": "
+	return untrustedDraft(id, part, head+strings.Join(l, "\n"+head))
 }
 
 func (s *Service) listDraftsTool(ctx context.Context, args json.RawMessage) (any, error) {
