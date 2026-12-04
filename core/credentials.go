@@ -243,7 +243,7 @@ func (s *Service) credentialsUpdated(ctx context.Context, id int64, g *auth.Gran
 	s.newCredentials(id, g)
 	_, err := s.execAccount(context.WithoutCancel(ctx), id,
 		"UPDATE accounts SET status = 'ok', status_detail = '', smtp_reauth = 0 WHERE id = ?", id)
-	s.wakeWorker(id)
+	s.redialWorker(id)
 	return err
 }
 

@@ -534,10 +534,17 @@ func (s *Service) SetSettings(ctx context.Context, st Settings) (Settings, error
 	if err := s.saveProxyPassword(password, st, stored); err != nil {
 		return Settings{}, undo(err)
 	}
+	var prevPassword string
+	if prev := s.proxy.Load(); prev != nil {
+		prevPassword = prev.password
+	}
 	if password == "" && st.ProxyPasswordSet {
-		password = s.proxy.Load().password // kept as it is
+		password = prevPassword // kept as it is
 	}
 	s.setProxy(st, password)
+	if proxyChanged(st, stored, password, prevPassword) {
+		s.redialAllWorkers()
+	}
 	s.maskingChanged(st)
 	if (st.BackgroundSync == BackgroundSyncAll) != (stored.BackgroundSync == BackgroundSyncAll) {
 		s.applyUIBackgroundSync(st)

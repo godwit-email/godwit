@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -388,7 +389,16 @@ func TestSyncNowQueuedBeforeParkStillResumes(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- e.s.SyncNow(bg, e.acc.ID) }() // starts while the account is fine
 	waitSignal(t, e.lockWait, "SyncNow waiting for the lock", 5*time.Second)
-	parkWorker(t, e, ch) // the worker's IDLE login fails without needing the lock; it parks
+	require.NoError(t, keyring.Set(keyringService, e.s.keyringUser(e.acc.ID), "wrong"))
+	// Drop the persistent IDLE connection so Watch reconnects without needing the lock, fails login, and parks.
+	e.im.Stop()
+	e.im.Restart()
+	waitEvent(t, ch, events.SyncFailed, 5*time.Second)
+	require.Eventually(t, func() bool {
+		a, err := e.s.account(bg, e.acc.ID)
+		return err == nil && a.Status == "reauth_required"
+	}, 5*time.Second, 10*time.Millisecond)
+	waitSignal(t, e.parked, "worker parking", 5*time.Second)
 	require.NoError(t, keyring.Set(keyringService, e.s.keyringUser(e.acc.ID), "secret"))
 	unlock()
 	require.NoError(t, <-done)
@@ -687,4 +697,172 @@ func TestWorkerPacesServerChatter(t *testing.T) {
 		got := e.onServer(t, "INBOX")
 		return len(got) == 1 && strings.Contains(got[0], "\\Seen")
 	}, 5*time.Second, 20*time.Millisecond)
+}
+
+// Watch stays connected across IDLE wakes instead of tearing down and redialing
+// a fresh Watch login on every arriving message.
+func TestWorkerKeepsWatchConnectionAcrossWakes(t *testing.T) {
+	e, ch := newWorkerEnv(t)
+	baseLogins := e.im.Logins()
+	for i := range 3 {
+		id := fmt.Sprintf("keep%d@x", i)
+		e.put(t, "INBOX", msg(id))
+		waitEvent(t, ch, events.MessageReceived, 5*time.Second)
+		waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	}
+	// Each arrival runs one syncAccount login; Watch does not redial per wake
+	// (re-dialing Watch would cost 2 logins per arrival = 6 logins).
+	got := e.im.Logins() - baseLogins
+	assert.Equal(t, int64(3), got, "Watch should stay connected across IDLE wakes")
+}
+
+// redialWorker drops any open Watch and resets partial-folder state so the next
+// round runs a full sync (not a stale partial Only list from before the redial).
+func TestRedialWorkerForcesFullRound(t *testing.T) {
+	synced := make(chan []backend.FolderRef, 8)
+	setFor(t, &afterWorkerSync, func(_ int64, only []backend.FolderRef) {
+		synced <- only
+	})
+	e, ch := newWorkerEnv(t)
+	<-synced // initial full round
+	e.put(t, "Archive", msg("arch-after-redial@x"))
+	e.s.redialWorker(e.acc.ID)
+	select {
+	case only := <-synced:
+		assert.Nil(t, only, "redial should run a full round")
+	case <-time.After(5 * time.Second):
+		t.Fatal("redial did not run a sync")
+	}
+	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'arch-after-redial@x'"))
+}
+
+// When another call marks the account reauth_required while Watch is open,
+// parking in awaitCredentials closes the lingering Watch before waiting.
+func TestWorkerClosesWatchWhenParkingOnExternalReauth(t *testing.T) {
+	e, _ := newWorkerEnv(t)
+	require.NoError(t, keyring.Set(keyringService, e.s.keyringUser(e.acc.ID), "wrong"))
+	require.ErrorIs(t, e.s.SyncNow(bg, e.acc.ID), backend.ErrAuthFailed)
+
+	e.s.wakeWorker(e.acc.ID)
+	waitSignal(t, e.parked, "worker parking on external reauth", 5*time.Second)
+
+	// Fixing credentials and waking SyncNow resumes and re-establishes Watch.
+	require.NoError(t, keyring.Set(keyringService, e.s.keyringUser(e.acc.ID), "secret"))
+	require.NoError(t, e.s.SyncNow(bg, e.acc.ID))
+	workerResumed(t, e, "after-external-reauth@x")
+}
+
+// Changing proxy settings via SetSettings redials running workers so active
+// Watch connections pick up the new proxy right away; unrelated settings do not.
+func TestSetSettingsProxyChangeRedialsWorkers(t *testing.T) {
+	e, ch := newWorkerEnv(t)
+	collect(ch)
+	baseLogins := e.im.Logins()
+
+	// Unrelated setting change does not redial.
+	st, err := e.s.GetSettings(bg)
+	require.NoError(t, err)
+	st.FontSize = 16
+	st, err = e.s.SetSettings(bg, st)
+	require.NoError(t, err)
+	time.Sleep(150 * time.Millisecond)
+	assert.Equal(t, baseLogins, e.im.Logins(), "unrelated setting should not redial Watch")
+
+	// Proxy setting change drops Watch and redials (1 Watch login + 1 sync login).
+	st.ProxyMode = ProxyOff
+	_, err = e.s.SetSettings(bg, st)
+	require.NoError(t, err)
+	waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	assert.Equal(t, int64(2), e.im.Logins()-baseLogins, "proxy change should redial Watch and run a sync")
+}
+
+// An active Watch session expires after watchMaxAge even when idleMax is longer,
+// so unhookable OS/PAC/VPN proxy changes still take effect promptly.
+func TestWorkerRecyclesWatchAtMaxAge(t *testing.T) {
+	setFor(t, &watchMaxAge, 150*time.Millisecond)
+	e, ch := newWorkerEnv(t)
+	collect(ch)
+	baseLogins := e.im.Logins()
+
+	waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	assert.GreaterOrEqual(t, e.im.Logins()-baseLogins, int64(2), "expired Watch should redial")
+}
+
+// A cached ErrUnsupported poll fallback expires after watchMaxAge so transient
+// push refusals (such as EWS subscription quotas) retry Watch instead of staying
+// on polling until restart.
+func TestWorkerRetriesWatchAfterUnsupportedExpires(t *testing.T) {
+	setFor(t, &imapbackend.PollInterval, 60*time.Millisecond)
+	setFor(t, &watchMaxAge, 220*time.Millisecond)
+
+	rounds := make(chan int64, 32)
+	var im atomic.Pointer[testmail.IMAP]
+	setFor(t, &afterWorkerSync, func(int64, []backend.FolderRef) {
+		if srv := im.Load(); srv != nil {
+			select {
+			case rounds <- srv.Logins():
+			default:
+			}
+		}
+	})
+	e, _ := newWorkerEnv(t, testmail.WithoutIdle())
+	prev := e.im.Logins()
+	im.Store(e.im)
+
+	var sawCached, sawRetry bool
+	deadline := time.After(5 * time.Second)
+	for !(sawCached && sawRetry) {
+		select {
+		case cur := <-rounds:
+			delta := cur - prev
+			prev = cur
+			if delta == 1 {
+				sawCached = true // poll round reused cached ErrUnsupported (syncNow only)
+			} else if delta >= 2 {
+				sawRetry = true // expired fallback retried Watch + ran syncNow
+			}
+		case <-deadline:
+			t.Fatalf("did not observe both cached poll (%v) and Watch retry (%v)", sawCached, sawRetry)
+		}
+	}
+}
+
+// Regression test for F1: when idleMax == watchMaxAge, a quiet periodic full
+// round recycles Watch in the same round instead of expiring Watch milliseconds
+// later and triggering an immediate back-to-back full sync.
+func TestWorkerIdleMaxDoesNotDoubleSyncOnWatchExpiry(t *testing.T) {
+	setFor(t, &idleMax, 180*time.Millisecond)
+	setFor(t, &watchMaxAge, 180*time.Millisecond)
+
+	times := make(chan time.Time, 16)
+	setFor(t, &afterWorkerSync, func(int64, []backend.FolderRef) {
+		select {
+		case times <- time.Now():
+		default:
+		}
+	})
+	e, _ := newWorkerEnv(t)
+	select {
+	case <-times: // initial sync
+	case <-time.After(5 * time.Second):
+		t.Fatal("initial sync did not complete")
+	}
+	baseLogins := e.im.Logins()
+
+	var t1, t2 time.Time
+	select {
+	case t1 = <-times:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first periodic sync did not run")
+	}
+	// Watch should have recycled on t1 (1 Watch login + 1 syncNow login).
+	assert.GreaterOrEqual(t, e.im.Logins()-baseLogins, int64(2), "periodic full round should recycle Watch")
+
+	select {
+	case t2 = <-times:
+	case <-time.After(5 * time.Second):
+		t.Fatal("second periodic sync did not run")
+	}
+	assert.GreaterOrEqual(t, t2.Sub(t1), 120*time.Millisecond, "should wait a full idleMax interval rather than double-syncing immediately")
 }

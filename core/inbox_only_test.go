@@ -67,8 +67,9 @@ func TestWorkerInboxOnlySyncsInboxOnly(t *testing.T) {
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'in@x'"))
 	assert.Zero(t, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'ar@x'"))
 
+	collect(ch)
 	e.s.SetInboxOnly(false)
-	waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'ar@x'"))
 }
 
