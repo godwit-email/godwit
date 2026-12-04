@@ -29,7 +29,6 @@ type MailNotifierService interface {
 	GetThread(ctx context.Context, threadID int64) (core.Thread, error)
 	BlockedSenders(ctx context.Context) ([]string, error)
 	MoveToRole(ctx context.Context, messageIDs []int64, role string) error
-	RecentSignInCodes(ctx context.Context, now time.Time) ([]core.SignInCode, error)
 	GetSettings(ctx context.Context) (core.Settings, error)
 }
 
@@ -42,25 +41,30 @@ type NotificationSink interface {
 
 // MailNotifierDeps are MailNotifier's collaborators.
 type MailNotifierDeps struct {
-	Svc        MailNotifierService
-	Sink       NotificationSink
-	Clock      Clock
-	Foreground func() bool
-	Language   func() string
-	Post       func(func())
-	Logf       func(format string, args ...any)
+	// ClaimAlert coordinates with a sign-in banner; nil disables deduplication.
+	ClaimAlert   func(int64) bool
+	ReleaseAlert func(int64)
+	Svc          MailNotifierService
+	Sink         NotificationSink
+	Clock        Clock
+	Foreground   func() bool
+	Language     func() string
+	Post         func(func())
+	Logf         func(format string, args ...any)
 }
 
 // MailNotifier batches newly received mail per account and decides what to
 // move to Junk or show as a system notification, without needing a window.
 type MailNotifier struct {
-	svc        MailNotifierService
-	sink       NotificationSink
-	clock      Clock
-	foreground func() bool
-	lang       func() string
-	post       func(func())
-	logf       func(format string, args ...any)
+	claimAlert   func(int64) bool
+	releaseAlert func(int64)
+	svc          MailNotifierService
+	sink         NotificationSink
+	clock        Clock
+	foreground   func() bool
+	lang         func() string
+	post         func(func())
+	logf         func(format string, args ...any)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -74,15 +78,17 @@ type MailNotifier struct {
 func NewMailNotifier(d MailNotifierDeps) *MailNotifier {
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &MailNotifier{
-		svc:        d.Svc,
-		sink:       d.Sink,
-		clock:      d.Clock,
-		foreground: d.Foreground,
-		lang:       d.Language,
-		post:       d.Post,
-		logf:       d.Logf,
-		ctx:        ctx,
-		cancel:     cancel,
+		claimAlert:   d.ClaimAlert,
+		releaseAlert: d.ReleaseAlert,
+		svc:          d.Svc,
+		sink:         d.Sink,
+		clock:        d.Clock,
+		foreground:   d.Foreground,
+		lang:         d.Language,
+		post:         d.Post,
+		logf:         d.Logf,
+		ctx:          ctx,
+		cancel:       cancel,
 	}
 	if n.clock == nil {
 		n.clock = realClock{}
@@ -152,12 +158,10 @@ func (n *MailNotifier) flush(acc int64, got *arrivals) {
 	n.mu.Unlock()
 	ctx := n.ctx
 	fg := n.foreground != nil && n.foreground()
-	banner := n.sink != nil && n.sink.SignInCodeBannerSupported()
-	now := n.clock.Now()
-	go n.notifyBatch(ctx, acc, got, fg, banner, now)
+	go n.notifyBatch(ctx, acc, got, fg)
 }
 
-func (n *MailNotifier) notifyBatch(ctx context.Context, acc int64, got *arrivals, fg, banner bool, now time.Time) {
+func (n *MailNotifier) notifyBatch(ctx context.Context, acc int64, got *arrivals, fg bool) {
 	msgs, err := inboxArrivals(ctx, n.svc, acc, got)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -193,25 +197,26 @@ func (n *MailNotifier) notifyBatch(ctx context.Context, acc int64, got *arrivals
 		}
 		return
 	}
-	if !st.NotifyNewMail || !n.sink.NotificationsSupported() {
+	if !st.NotifyNewMail || st.NotifyNewMailDisabledAccounts[acc] || !n.sink.NotificationsSupported() {
 		return
-	}
-	if st.NotifyPreview && banner {
-		// Only the newest code takes the banner; older ones in the same batch
-		// keep their ordinary notification.
-		if codes, err := n.svc.RecentSignInCodes(ctx, now); err == nil && len(codes) > 0 {
-			msgs = slices.DeleteFunc(msgs, func(m core.MessageSummary) bool { return m.ID == codes[0].MessageID })
-		}
 	}
 	texts := i18n.In(i18n.Match(cmp.Or(st.UILanguage, n.lang())))
 	for _, m := range msgs {
+		if n.claimAlert != nil && !n.claimAlert(m.ID) {
+			continue
+		}
 		note := Notification{ID: "message:" + strconv.FormatInt(m.ID, 10), MessageID: m.ID, Title: "Godwit", Body: texts.NotifyNewMail()}
 		if st.NotifyPreview {
 			note.Title, note.Subtitle, note.Body = displayName(m.From), m.Subject, m.Snippet
 			note.Sender, note.ThreadID = m.From, m.ThreadID
 		}
-		if err := n.sink.Notify(note); err != nil && ctx.Err() == nil {
-			n.logf("notify: account %d: %v", acc, err)
+		if err := n.sink.Notify(note); err != nil {
+			if n.releaseAlert != nil {
+				n.releaseAlert(m.ID)
+			}
+			if ctx.Err() == nil {
+				n.logf("notify: account %d: %v", acc, err)
+			}
 		}
 	}
 }

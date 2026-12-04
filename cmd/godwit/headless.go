@@ -342,7 +342,19 @@ func startHeadlessServer(ctx context.Context, dataDir string, stderr io.Writer, 
 			}
 		}
 	}
+	claims := new(app.NotificationClaims)
+	if tray != nil {
+		tray.claimAlert = claims.Claim
+	}
 	notifier := app.NewMailNotifier(app.MailNotifierDeps{
+		ClaimAlert: claims.Claim,
+		ReleaseAlert: func(id int64) {
+			if tray != nil {
+				tray.releaseAlert(claims, id)
+			} else {
+				claims.Release(id)
+			}
+		},
 		Svc:        svc,
 		Sink:       sink,
 		Clock:      clock,
@@ -569,19 +581,22 @@ type backendTray struct {
 	dirtyMu sync.Mutex
 	dirty   trayDirty // owed by the next read; events add to it off the main thread
 
-	settings     core.Settings
-	inbox        map[int64]int // inbox unread by account, as last read
-	trayUnread   int
-	codesStarted time.Time
-	codes        []core.SignInCode
-	codesReady   bool
-	loading      bool
-	again        bool
-	closed       bool
-	lastLoad     time.Time   // the last read's start, by loadClock
-	lastFull     time.Time   // the start of the last read of every account, by loadClock
-	lastMail     time.Time   // when a read last owed new mail (trayDirty.received), by clock
-	loadWait     func() bool // stops the timer of a read held back by trayLoadEvery
+	settings      core.Settings
+	inbox         map[int64]int // inbox unread by account, as last read
+	trayUnread    int
+	codesStarted  time.Time
+	codes         []core.SignInCode
+	codesReady    bool
+	claimAlert    func(int64) bool
+	startupCodes  map[int64]bool
+	bannerAccount int64
+	loading       bool
+	again         bool
+	closed        bool
+	lastLoad      time.Time   // the last read's start, by loadClock
+	lastFull      time.Time   // the start of the last read of every account, by loadClock
+	lastMail      time.Time   // when a read last owed new mail (trayDirty.received), by clock
+	loadWait      func() bool // stops the timer of a read held back by trayLoadEvery
 }
 
 func newBackendTray(svc trayService, plat headlessPlatform, sysLang string, post func(func()), clock app.Clock, logf func(string, ...any), show func(string), onQuit func()) *backendTray {
@@ -998,17 +1013,42 @@ func (t *backendTray) applySnapshot(snap traySnapshot, d trayDirty, err error) {
 	t.scheduleCodesTimer()
 }
 
+// releaseAlert retries a banner that lost its claim to a failed ordinary notification.
+// Post the retry: only the platform thread may read codes or show a banner.
+func (t *backendTray) releaseAlert(claims *app.NotificationClaims, id int64) {
+	claims.Release(id)
+	t.post(func() { t.applyCodes(t.codes) })
+}
+
 func (t *backendTray) applyCodes(codes []core.SignInCode) {
+	if !t.codesReady {
+		t.startupCodes = make(map[int64]bool)
+		for _, code := range codes {
+			if code.ReceivedAt.Before(t.codesStarted) {
+				t.startupCodes[code.MessageID] = true
+			}
+		}
+	}
 	fg := t.svc.UIForeground()
-	if len(codes) > 0 && (t.codesReady || !codes[0].ReceivedAt.Before(t.codesStarted)) && !fg &&
+	var candidate *core.SignInCode
+	for i := range codes {
+		if !t.startupCodes[codes[i].MessageID] && !t.settings.NotifyNewMailDisabledAccounts[codes[i].AccountID] {
+			candidate = &codes[i]
+			break
+		}
+	}
+	if candidate != nil && (t.codesReady || !candidate.ReceivedAt.Before(t.codesStarted)) && !fg &&
 		t.settings.NotifyNewMail && t.settings.NotifyPreview && t.plat.SignInCodeBannerSupported() &&
-		!slices.ContainsFunc(t.codes, func(old core.SignInCode) bool { return old.MessageID == codes[0].MessageID }) {
-		t.plat.ShowSignInCode(&codes[0])
+		((t.claimAlert != nil && t.claimAlert(candidate.MessageID)) ||
+			(t.claimAlert == nil && !slices.ContainsFunc(t.codes, func(old core.SignInCode) bool { return old.MessageID == candidate.MessageID }))) {
+		t.plat.ShowSignInCode(candidate)
+		t.bannerAccount = candidate.AccountID
 	}
 	t.codes, t.codesReady = codes, true
 	t.plat.SetSignInCodes(codes)
-	if !t.settings.NotifyNewMail || !t.settings.NotifyPreview || len(codes) == 0 || fg {
+	if !t.settings.NotifyNewMail || !t.settings.NotifyPreview || candidate == nil || fg || t.settings.NotifyNewMailDisabledAccounts[t.bannerAccount] {
 		t.plat.ShowSignInCode(nil)
+		t.bannerAccount = 0
 	}
 }
 
