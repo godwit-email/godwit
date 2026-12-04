@@ -1,5 +1,7 @@
 {
   "@@locale": "pl",
+  "settings_list_time_12_hour": "Format 12-godzinny na liście wiadomości",
+  "settings_list_time_12_hour_help": "Pokazuj AM/PM przy dzisiejszych wiadomościach. Wyłącz, aby używać formatu 24-godzinnego; starsze daty pozostaną bez zmian.",
   "settings_collapse_quotes": "Zwijaj cytowany tekst",
   "settings_collapse_quotes_help": "Ukrywa cytowany tekst za przyciskiem, dzięki czemu widoczne jest tylko to, co napisał nadawca",
   "reader_quote_expand": "Pokaż cytowany tekst",

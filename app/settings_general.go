@@ -268,6 +268,7 @@ func (p *settingsPage) generalView(c *ui.Context) {
 			opts := append([]kit.Option[int]{{Value: 0, Label: i18n.T("settings.body_font_size.ui")}}, sizeOptions([]int{16, 18}, 0, cmp.Or(st.BodyFontSize, 16))...)
 			return settingSelect(c, i18n.T("settings.body_font_size"), &st.BodyFontSize, opts)
 		}),
+		sw(&st.ListTime12Hour, i18n.T("settings.list_time_12_hour"), i18n.T("settings.list_time_12_hour.help")),
 		sel(i18n.T("settings.list_order"), i18n.T("settings.list_order.help"), func() ui.Element {
 			cur := cmp.Or(st.ListRowOrder, core.ListRowSender)
 			el := settingSelect(c, i18n.T("settings.list_order"), &cur, []kit.Option[string]{

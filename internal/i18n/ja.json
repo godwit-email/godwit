@@ -1,5 +1,7 @@
 {
   "@@locale": "ja",
+  "settings_list_time_12_hour": "メール一覧で12時間表示を使用",
+  "settings_list_time_12_hour_help": "今日のメールの時刻にAM/PMを表示します。オフにすると24時間表示になります。過去の日付表示は変わりません。",
   "settings_collapse_quotes": "引用文を折りたたむ",
   "settings_collapse_quotes_help": "返信が引用している部分をボタンの後ろに隠し、送信者が書いた部分だけを表示します",
   "reader_quote_expand": "引用文を展開",

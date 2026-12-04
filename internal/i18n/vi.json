@@ -1,5 +1,7 @@
 {
   "@@locale": "vi",
+  "settings_list_time_12_hour": "Định dạng 12 giờ trong danh sách thư",
+  "settings_list_time_12_hour_help": "Hiển thị AM/PM cho thư hôm nay. Tắt để dùng định dạng 24 giờ; cách hiển thị các ngày trước không thay đổi.",
   "settings_collapse_quotes": "Thu gọn văn bản trích dẫn",
   "settings_collapse_quotes_help": "Ẩn phần mà thư trả lời trích dẫn sau một nút, chỉ hiện những gì người gửi đã viết",
   "reader_quote_expand": "Mở rộng văn bản trích dẫn",

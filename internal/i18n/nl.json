@@ -1,5 +1,7 @@
 {
   "@@locale": "nl",
+  "settings_list_time_12_hour": "12-uursnotatie in de berichtenlijst",
+  "settings_list_time_12_hour_help": "Toon AM/PM voor berichten van vandaag. Schakel uit voor de 24-uursnotatie; oudere datums blijven ongewijzigd.",
   "settings_collapse_quotes": "Geciteerde tekst inklappen",
   "settings_collapse_quotes_help": "Verberg wat een antwoord citeert achter een knop, zodat alleen te zien is wat de afzender schreef",
   "reader_quote_expand": "Geciteerde tekst uitklappen",

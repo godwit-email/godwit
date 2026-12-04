@@ -1,5 +1,7 @@
 {
   "@@locale": "tr",
+  "settings_list_time_12_hour": "Posta listesinde 12 saat biçimi",
+  "settings_list_time_12_hour_help": "Bugünkü iletilerde AM/PM göster. 24 saat biçimi için kapatın; önceki tarihlerin gösterimi değişmez.",
   "settings_collapse_quotes": "Alıntılanan metni katla",
   "settings_collapse_quotes_help": "Bir yanıtın alıntıladığı kısmı bir düğmenin arkasına gizle, yalnızca gönderenin yazdığı görünsün",
   "reader_quote_expand": "Alıntılanan metni aç",

@@ -1,5 +1,7 @@
 {
   "@@locale": "ko",
+  "settings_list_time_12_hour": "메일 목록에서 12시간 형식 사용",
+  "settings_list_time_12_hour_help": "오늘 받은 메일의 시간에 AM/PM을 표시합니다. 끄면 24시간 형식을 사용하며 이전 날짜 표시는 바뀌지 않습니다.",
   "settings_collapse_quotes": "인용문 접기",
   "settings_collapse_quotes_help": "답장이 인용한 부분을 버튼 뒤로 숨겨 보낸 사람이 쓴 내용만 보여 줍니다",
   "reader_quote_expand": "인용문 펼치기",

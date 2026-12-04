@@ -1,5 +1,7 @@
 {
   "@@locale": "zh-Hans",
+  "settings_list_time_12_hour": "邮件列表使用 12 小时制",
+  "settings_list_time_12_hour_help": "今天的邮件时间显示 AM/PM。关闭后使用 24 小时制；较早的日期显示不变。",
   "settings_collapse_quotes": "折叠引用的文字",
   "settings_collapse_quotes_help": "把回复引用的内容收在一个按钮后面，只显示发件人自己写的部分",
   "reader_quote_expand": "展开引用的文字",
