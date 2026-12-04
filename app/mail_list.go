@@ -1298,11 +1298,19 @@ func (p *mailPage) accountLabelUnread(accID, labelID int64) int {
 // listTime is a row's time: HH:mm today, then yesterday, a weekday within
 // this calendar week (from Monday), else localized date.
 func listTime(now, t time.Time) string {
+	return listTimeFormat(now, t, false)
+}
+
+// listTimeFormat changes only the clock on today's rows, not older date labels.
+func listTimeFormat(now, t time.Time, twelveHour bool) string {
 	t = t.In(now.Location())
 	y, m, d := now.Date()
 	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
 	switch {
 	case !t.Before(today):
+		if twelveHour {
+			return t.Format("3:04 PM")
+		}
 		return t.Format("15:04")
 	case !t.Before(today.AddDate(0, 0, -1)):
 		return i18n.T("mail.yesterday")
@@ -1962,7 +1970,7 @@ func (p *mailPage) resultRow(c *ui.Context, it mailItem) ui.Element {
 				if it.Attach {
 					ui.Icon(c, icons.Get("paperclip")).Size(theme.IconXs, theme.IconXs).Shrink(0).TextColor(t.Muted).Label(i18n.T("mail.attachment"))
 				}
-				kit.Text(c, listTime(p.a.clock.Now(), it.Date), t.Text.Xs).TextColor(t.Muted).SingleLine().Shrink(0)
+				kit.Text(c, listTimeFormat(p.a.clock.Now(), it.Date, p.a.settings.ListTime12Hour), t.Text.Xs).TextColor(t.Muted).SingleLine().Shrink(0)
 			})
 			subject := it.Subject
 			if subject == "" {
@@ -2270,7 +2278,7 @@ func (p *mailPage) row(c *ui.Context, it mailItem, toggleStar func()) ui.Element
 				if it.Attach {
 					ui.Icon(c, icons.Get("paperclip")).Size(theme.IconXs, theme.IconXs).Shrink(0).TextColor(t.Muted).Label(i18n.T("mail.attachment"))
 				}
-				kit.Text(c, listTime(p.a.clock.Now(), it.Date), small).TextColor(t.Muted).SingleLine().Shrink(0) // the sender gives way first
+				kit.Text(c, listTimeFormat(p.a.clock.Now(), it.Date, p.a.settings.ListTime12Hour), small).TextColor(t.Muted).SingleLine().Shrink(0) // the sender gives way first
 			})
 			if subjectFirst {
 				ui.Row(c).Gap(th.Space(1.5)).AlignItems(ui.Center).Children(func() { who(400) })

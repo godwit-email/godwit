@@ -1,5 +1,7 @@
 {
   "@@locale": "it",
+  "settings_list_time_12_hour": "Formato a 12 ore nell’elenco dei messaggi",
+  "settings_list_time_12_hour_help": "Mostra AM/PM per i messaggi di oggi. Disattiva per il formato a 24 ore; le date precedenti restano invariate.",
   "settings_collapse_quotes": "Comprimi il testo citato",
   "settings_collapse_quotes_help": "Nascondi ciò che una risposta cita dietro un pulsante, così si vede solo ciò che ha scritto il mittente",
   "reader_quote_expand": "Espandi il testo citato",

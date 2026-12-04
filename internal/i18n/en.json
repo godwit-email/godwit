@@ -1,5 +1,7 @@
 {
   "@@locale": "en",
+  "settings_list_time_12_hour": "12-hour time in the mail list",
+  "settings_list_time_12_hour_help": "Show AM/PM for today’s messages. Turn off for 24-hour time; older date labels stay unchanged.",
   "settings_collapse_quotes": "Fold quoted text",
   "settings_collapse_quotes_help": "Hide what a reply quotes behind a button, so only what the sender wrote shows",
   "reader_quote_expand": "Show quoted text",

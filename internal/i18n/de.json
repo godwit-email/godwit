@@ -1,5 +1,7 @@
 {
   "@@locale": "de",
+  "settings_list_time_12_hour": "12-Stunden-Zeit in der Nachrichtenliste",
+  "settings_list_time_12_hour_help": "AM/PM für heutige Nachrichten anzeigen. Ausschalten für die 24-Stunden-Zeit; ältere Datumsangaben bleiben unverändert.",
   "settings_collapse_quotes": "Zitierten Text einklappen",
   "settings_collapse_quotes_help": "Zitierten Text hinter einer Schaltfläche verbergen, sodass nur der eigene Text des Absenders zu sehen ist",
   "reader_quote_expand": "Zitierten Text aufklappen",
