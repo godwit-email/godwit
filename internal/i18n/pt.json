@@ -1089,6 +1089,15 @@
   "settings_labels_untitled": "Novo marcador",
   "settings_language": "Idioma",
   "settings_launch_at_login": "Abrir ao iniciar sessão",
+  "settings_imap_poll": "Sincronização IMAP",
+  "settings_imap_poll_help": "Use push ou consulte o IMAP em intervalos regulares. Alterações locais e sincronização manual podem ser aplicadas de imediato.",
+  "settings_imap_poll_push": "Automática (push)",
+  "settings_imap_poll_minutes": "A cada {arg1} min",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Sincronização em segundo plano",
   "settings_background_sync_help": "O que é sincronizado enquanto a janela está atrás de outra app; com Só a caixa de entrada, as outras pastas são atualizadas ao voltar",
   "settings_background_sync_inbox": "Só a caixa de entrada",

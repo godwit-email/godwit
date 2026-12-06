@@ -332,6 +332,14 @@ func (p *settingsPage) generalView(c *ui.Context) {
 			}
 			return el
 		}),
+		sel(i18n.T("settings.imap_poll"), i18n.T("settings.imap_poll.help"), func() ui.Element {
+			return settingSelect(c, i18n.T("settings.imap_poll"), &st.IMAPPollMinutes, []kit.Option[int]{
+				{Value: 0, Label: i18n.T("settings.imap_poll.push")},
+				{Value: 1, Label: i18n.Tf("settings.imap_poll.minutes", 1)},
+				{Value: 5, Label: i18n.Tf("settings.imap_poll.minutes", 5)},
+				{Value: 15, Label: i18n.Tf("settings.imap_poll.minutes", 15)},
+			})
+		}),
 		sw(&st.UnreadOnAppIcon, i18n.T("settings.unread_on_app_icon"), unreadOnAppIconHelp(st.ShowTrayIcon)),
 		sw(&st.ShowTrayIcon, i18n.T("settings.show_tray_icon"), i18n.T("settings.show_tray_icon.help")),
 	}

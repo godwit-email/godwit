@@ -1094,6 +1094,15 @@
   "settings_labels_untitled": "Nowa etykieta",
   "settings_language": "Język",
   "settings_launch_at_login": "Otwieraj przy logowaniu",
+  "settings_imap_poll": "Synchronizacja IMAP",
+  "settings_imap_poll_help": "Używaj trybu push lub sprawdzaj IMAP w odstępach czasu. Zmiany lokalne i ręczna synchronizacja mogą być wykonane od razu.",
+  "settings_imap_poll_push": "Automatyczna (push)",
+  "settings_imap_poll_minutes": "Co {arg1} min",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Synchronizacja w tle",
   "settings_background_sync_help": "Co jest synchronizowane, gdy okno jest przykryte inną aplikacją; przy opcji „Tylko skrzynka odbiorcza” pozostałe foldery nadrabiają zaległości po powrocie",
   "settings_background_sync_inbox": "Tylko skrzynka odbiorcza",

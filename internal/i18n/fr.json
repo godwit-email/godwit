@@ -1089,6 +1089,15 @@
   "settings_labels_untitled": "Nouvelle étiquette",
   "settings_language": "Langue",
   "settings_launch_at_login": "Ouvrir à la connexion",
+  "settings_imap_poll": "Synchronisation IMAP",
+  "settings_imap_poll_help": "Utilisez le push ou relevez le courrier à intervalles réguliers. Les modifications locales et la synchronisation manuelle peuvent être appliquées immédiatement.",
+  "settings_imap_poll_push": "Automatique (push)",
+  "settings_imap_poll_minutes": "Toutes les {arg1} min",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Synchronisation en arrière-plan",
   "settings_background_sync_help": "Ce qui est synchronisé quand la fenêtre est derrière une autre app ; avec Boîte de réception seule, les autres dossiers suivent à votre retour",
   "settings_background_sync_inbox": "Boîte de réception seule",

@@ -1089,6 +1089,15 @@
   "settings_labels_untitled": "Nhãn mới",
   "settings_language": "Ngôn ngữ",
   "settings_launch_at_login": "Mở khi đăng nhập máy",
+  "settings_imap_poll": "Đồng bộ IMAP",
+  "settings_imap_poll_help": "Dùng chế độ đẩy hoặc kiểm tra IMAP định kỳ. Thay đổi cục bộ và đồng bộ thủ công vẫn có thể được xử lý ngay.",
+  "settings_imap_poll_push": "Tự động (đẩy)",
+  "settings_imap_poll_minutes": "Mỗi {arg1} phút",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Đồng bộ khi ở nền",
   "settings_background_sync_help": "Những gì được đồng bộ khi cửa sổ nằm sau ứng dụng khác; với Chỉ Hộp thư đến, các thư mục khác đồng bộ khi bạn quay lại",
   "settings_background_sync_inbox": "Chỉ Hộp thư đến",

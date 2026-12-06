@@ -1089,6 +1089,15 @@
   "settings_labels_untitled": "새 라벨",
   "settings_language": "언어",
   "settings_launch_at_login": "로그인 시 자동으로 열기",
+  "settings_imap_poll": "IMAP 동기화",
+  "settings_imap_poll_help": "푸시를 사용하거나 정해진 간격으로 IMAP을 확인합니다. 로컬 변경 사항과 수동 동기화는 즉시 처리할 수 있습니다.",
+  "settings_imap_poll_push": "자동(푸시)",
+  "settings_imap_poll_minutes": "{arg1}분마다",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "백그라운드 동기화",
   "settings_background_sync_help": "창이 다른 앱 뒤에 있을 때 동기화할 범위입니다. 받은편지함만을 선택하면 돌아왔을 때 나머지 폴더를 동기화합니다",
   "settings_background_sync_inbox": "받은편지함만",

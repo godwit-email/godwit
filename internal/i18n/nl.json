@@ -1089,6 +1089,15 @@
   "settings_labels_untitled": "Nieuw label",
   "settings_language": "Taal",
   "settings_launch_at_login": "Openen bij inloggen",
+  "settings_imap_poll": "IMAP-synchronisatie",
+  "settings_imap_poll_help": "Gebruik push of controleer IMAP op vaste tijden. Lokale wijzigingen en handmatige synchronisatie kunnen meteen worden verwerkt.",
+  "settings_imap_poll_push": "Automatisch (push)",
+  "settings_imap_poll_minutes": "Elke {arg1} min",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Synchronisatie op de achtergrond",
   "settings_background_sync_help": "Wat wordt gesynchroniseerd terwijl het venster achter een andere app staat; bij Alleen inbox volgen de andere mappen zodra je terugkomt",
   "settings_background_sync_inbox": "Alleen inbox",

@@ -986,7 +986,10 @@ func (s *Service) syncAccount(ctx context.Context, accountID int64, explicit boo
 			}
 			s.workersMu.Unlock()
 		}
-		s.wakeWorker(accountID) // the backfill yielded: the worker's next round goes on with it
+		// Let the next scheduled poll continue the backfill in paced IMAP mode.
+		if s.imapPollInterval(ctx, accountID) == 0 {
+			s.wakeWorker(accountID)
+		}
 	}
 	if err != nil {
 		if ctx.Err() != nil {

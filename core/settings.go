@@ -37,7 +37,9 @@ type Settings struct {
 	// BackgroundSync is what syncs while the window is behind another app:
 	// BackgroundSyncInbox (the default; "" too), whose other folders catch up
 	// when the window comes back, or BackgroundSyncAll.
-	BackgroundSync               string
+	BackgroundSync string
+	// IMAPPollMinutes opts out of IMAP push for automatic sync. Zero keeps the default.
+	IMAPPollMinutes              int
 	NotifyNewMail, NotifyPreview bool
 	QuickReplies, ThreadView     bool
 	// SummaryMode is 邮件总结: SummaryOff (the default; "" too), SummaryOpen
@@ -330,6 +332,8 @@ func (st Settings) validate(kept []mask.Rule) error {
 		return fmt.Errorf("invalid list row order %q", st.ListRowOrder)
 	case !in(st.BackgroundSync, "", BackgroundSyncInbox, BackgroundSyncAll):
 		return fmt.Errorf("invalid background sync %q", st.BackgroundSync)
+	case st.IMAPPollMinutes != 0 && st.IMAPPollMinutes != 1 && st.IMAPPollMinutes != 5 && st.IMAPPollMinutes != 15:
+		return fmt.Errorf("invalid IMAP polling interval %d", st.IMAPPollMinutes)
 	case !in(st.BackgroundReceive, "", BackgroundReceiveStopOnClose, BackgroundReceiveUntilQuit, BackgroundReceiveAlways):
 		return fmt.Errorf("invalid background receive %q", st.BackgroundReceive)
 	case !in(st.ReaderWidth, "", ReaderWidthNormal, ReaderWidthWide, ReaderWidthFull):

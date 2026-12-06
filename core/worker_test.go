@@ -688,3 +688,43 @@ func TestWorkerPacesServerChatter(t *testing.T) {
 		return len(got) == 1 && strings.Contains(got[0], "\\Seen")
 	}, 5*time.Second, 20*time.Millisecond)
 }
+
+// Scheduled polling must not reopen an IDLE session. An explicit sync still
+// fetches immediately, even when a long automatic interval is selected.
+func TestWorkerIMAPPollingKeepsManualSyncImmediate(t *testing.T) {
+	e, ch := newWorkerEnv(t)
+	id := e.acc.ID
+	e.s.stopWorker(id)
+	st, err := e.s.GetSettings(bg)
+	require.NoError(t, err)
+	st.IMAPPollMinutes = 15
+	_, err = e.s.SetSettings(bg, st)
+	require.NoError(t, err)
+	require.Equal(t, 15*time.Minute, e.s.imapPollInterval(bg, id))
+	collect(ch)
+	e.s.startWorker(id)
+	waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	e.put(t, "INBOX", msg("paced@x"))
+	assert.Never(t, func() bool {
+		return len(ofType(collect(ch), events.SyncStarted)) > 0
+	}, 300*time.Millisecond, 10*time.Millisecond)
+	require.NoError(t, e.s.SyncNow(bg, id))
+	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
+}
+
+func TestIMAPPollRetryDelay(t *testing.T) {
+	for _, tc := range []struct {
+		interval time.Duration
+		want     []time.Duration
+	}{
+		{0, []time.Duration{backoffMin, 2 * backoffMin, 4 * backoffMin}},
+		{time.Minute, []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute}},
+		{15 * time.Minute, []time.Duration{15 * time.Minute, 30 * time.Minute, 30 * time.Minute}},
+	} {
+		var delay time.Duration
+		for _, want := range tc.want {
+			delay = syncRetryDelay(delay, tc.interval)
+			require.Equal(t, want, delay)
+		}
+	}
+}
