@@ -377,6 +377,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 					}
 					setLanguage(uiLang)
 					i18n.SetLanguage(mygo.App.Locale())
+					i18n.SetRegion(mygo.App.Region())
 
 					opts := windowOptions(runtime.GOOS, windowsBuild())
 					bench.configureWindow(&opts)
@@ -570,6 +571,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 						i18n.SetLanguage(locale)
 						updateMenu()
 					})
+					mygo.App.OnRegionChanged(i18n.SetRegion) // before the frame it redraws
 
 					// Closing the window while the App keeps running in the background
 					// hides it; hidden for hiddenExitAfter, the interface exits, the

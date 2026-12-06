@@ -2273,7 +2273,7 @@ func (r *reader) details(c *ui.Context, anchor ui.Element, m core.MessageSummary
 			row(1, i18n.T("reader.details.to"), "", m.To)
 			row(2, i18n.T("reader.details.cc"), "", m.Cc)
 			row(3, i18n.T("reader.details.reply_to"), "", replyTo)
-			row(4, i18n.T("reader.details.date"), "", []string{i18n.FullDate(date) + " " + i18n.T(fmt.Sprintf("mail.weekday.%d", date.Weekday())) + " " + date.Format("15:04")})
+			row(4, i18n.T("reader.details.date"), "", []string{i18n.FullDate(date) + " " + i18n.T(fmt.Sprintf("mail.weekday.%d", date.Weekday())) + " " + i18n.FormatTime(date)})
 			if acc := r.accountOf(m); acc != "" && len(r.p.a.accounts) > 1 {
 				row(5, i18n.T("reader.details.account"), "", []string{acc})
 			}
@@ -2909,7 +2909,7 @@ func (a *App) BodyFailed(view ui.NativeWebView, message int64, err error) {
 // and its folded row give it (today, yesterday, the weekday this week, else
 // the locale's numeric date), with the hour.
 func senderDate(now, t time.Time) string {
-	clock := t.In(now.Location()).Format("15:04")
+	clock := i18n.FormatTime(t.In(now.Location()))
 	if day := listTime(now, t); day != clock {
 		return day + " " + clock
 	}

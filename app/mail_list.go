@@ -1295,15 +1295,16 @@ func (p *mailPage) accountLabelUnread(accID, labelID int64) int {
 	return 0
 }
 
-// listTime is a row's time: HH:mm today, then yesterday, a weekday within
-// this calendar week (from Monday), else localized date.
+// listTime is a row's time: the clock today (i18n.FormatTime), then
+// yesterday, a weekday within this calendar week (from Monday), else
+// localized date.
 func listTime(now, t time.Time) string {
 	t = t.In(now.Location())
 	y, m, d := now.Date()
 	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location())
 	switch {
 	case !t.Before(today):
-		return t.Format("15:04")
+		return i18n.FormatTime(t)
 	case !t.Before(today.AddDate(0, 0, -1)):
 		return i18n.T("mail.yesterday")
 	case !t.Before(today.AddDate(0, 0, -(int(now.Weekday())+6)%7)): // this week, from Monday
