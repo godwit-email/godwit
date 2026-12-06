@@ -150,6 +150,18 @@ func gui(ctx context.Context, dataDir, open string) int {
 		}
 		a.Open(openArg(args))
 	})
+	// A mailto: link, Godwit being the system's mail app: macOS sends it, Windows and
+	// Linux pass it as an argument, at launch or to the first Godwit (urlSchemes).
+	mygo.App.OnOpenURL(func(link string) {
+		if !app.IsMailto(link) {
+			return
+		}
+		if a == nil {
+			launched = append(launched, link)
+			return
+		}
+		a.Open(link)
+	})
 	mygo.App.OnNotificationClick(func(id string) { // before Run, to get that one
 		if a == nil {
 			clicked = append(clicked, id)
@@ -365,6 +377,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 					}
 					setLanguage(uiLang)
 					i18n.SetLanguage(mygo.App.Locale())
+					i18n.SetRegion(mygo.App.Region())
 
 					opts := windowOptions(runtime.GOOS, windowsBuild())
 					bench.configureWindow(&opts)
@@ -558,6 +571,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 						i18n.SetLanguage(locale)
 						updateMenu()
 					})
+					mygo.App.OnRegionChanged(i18n.SetRegion) // before the frame it redraws
 
 					// Closing the window while the App keeps running in the background
 					// hides it; hidden for hiddenExitAfter, the interface exits, the

@@ -2273,7 +2273,7 @@ func (r *reader) details(c *ui.Context, anchor ui.Element, m core.MessageSummary
 			row(1, i18n.T("reader.details.to"), "", m.To)
 			row(2, i18n.T("reader.details.cc"), "", m.Cc)
 			row(3, i18n.T("reader.details.reply_to"), "", replyTo)
-			row(4, i18n.T("reader.details.date"), "", []string{i18n.FullDate(date) + " " + i18n.T(fmt.Sprintf("mail.weekday.%d", date.Weekday())) + " " + date.Format("15:04")})
+			row(4, i18n.T("reader.details.date"), "", []string{i18n.FullDate(date) + " " + i18n.T(fmt.Sprintf("mail.weekday.%d", date.Weekday())) + " " + i18n.FormatTime(date)})
 			if acc := r.accountOf(m); acc != "" && len(r.p.a.accounts) > 1 {
 				row(5, i18n.T("reader.details.account"), "", []string{acc})
 			}
@@ -2506,7 +2506,7 @@ func (r *reader) unsubInline(c *ui.Context, id int64, b *msgBody) {
 	if id != r.unsubMessage() || b == nil {
 		return
 	}
-	if b.unsubbing {
+	if r.isUnsubscribing(id, b) {
 		kit.Spinner(c)
 		return
 	}
@@ -2909,7 +2909,7 @@ func (a *App) BodyFailed(view ui.NativeWebView, message int64, err error) {
 // and its folded row give it (today, yesterday, the weekday this week, else
 // the locale's numeric date), with the hour.
 func senderDate(now, t time.Time) string {
-	clock := t.In(now.Location()).Format("15:04")
+	clock := i18n.FormatTime(t.In(now.Location()))
 	if day := listTime(now, t); day != clock {
 		return day + " " + clock
 	}
@@ -2930,11 +2930,15 @@ func (r *reader) unsubMessage() int64 {
 	return 0
 }
 
+func (r *reader) isUnsubscribing(id int64, b *msgBody) bool {
+	return (b != nil && b.unsubbing) || (r.p != nil && r.p.unsubbing[id])
+}
+
 // unsubscribe is a message's 退订, by its headers: one-click asks first, a
 // web page opens after the link confirmation, a mailto drafts.
 func (r *reader) unsubscribe(id int64) {
 	b := r.bodies[id]
-	if b == nil || b.unsubbing {
+	if b == nil || r.isUnsubscribing(id, b) {
 		return
 	}
 	switch b.unsub.Method {
@@ -2952,7 +2956,7 @@ func (r *reader) unsubscribe(id int64) {
 // compose window, never sent.
 func (r *reader) sendUnsubscribe(id int64) {
 	a, b := r.p.a, r.bodies[id]
-	if b == nil || b.unsubbing {
+	if b == nil || r.isUnsubscribing(id, b) {
 		return
 	}
 	b.unsubbing = true
@@ -3098,7 +3102,7 @@ func (r *reader) senderMenu(c *ui.Context, m *ui.Menu, addr, target string, msgI
 		c.WriteClipboard(target)
 		r.p.a.toast(i18n.T("reader.address_copied"))
 	}
-	if b := r.bodies[msgID]; b != nil && b.unsub.Method != "" && !b.unsubbing {
+	if b := r.bodies[msgID]; b != nil && b.unsub.Method != "" && !r.isUnsubscribing(msgID, b) {
 		if m.Item(i18n.T("reader.unsubscribe")).Icon(menuIcon("mail-forbid")).Chosen() {
 			r.unsubscribe(msgID)
 		}

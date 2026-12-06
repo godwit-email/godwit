@@ -166,6 +166,10 @@ func TestSettingsAccountEdit(t *testing.T) {
 		t.Fatalf("a search by the sidebar name misses the account: %+v", got)
 	}
 
+	h.click("自动（推送）")
+	h.click("每 15 分钟")
+	h.until("polling interval saved", func() bool { return h.account(acc.ID).IMAPPollMinutes == 15 })
+
 	// Sync range and Sync now.
 	h.click("每个文件夹最近 2000 封")
 	h.click("最近 3 个月")

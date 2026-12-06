@@ -501,7 +501,7 @@ func b2i(b bool) int {
 const accountCols = `id, email, name, alias, COALESCE((SELECT html FROM signatures WHERE id = signature_id), ''), username, is_default, sync_limit, recv_auth, status,
 	recv_host, recv_port, recv_security, send_host, send_port, send_security, smtp_reauth, provider, status_detail,
 	sync_since_months, (SELECT count(*) FROM folders WHERE account_id = accounts.id), signature_id, icon, ai_instructions, oauth_client_id, label_keywords, kind, receive_only,
-	recv_protocol, send_protocol, features, recv_path, send_auth, position`
+	recv_protocol, send_protocol, features, recv_path, send_auth, position, imap_poll_minutes`
 
 // ErrAccountNotFound is returned for an account id that does not exist.
 var ErrAccountNotFound = errors.New("account not found")
@@ -530,7 +530,7 @@ func scanAccount(r []any) Account {
 		Sending:   Server{store.Str(r[29]), store.Str(r[13]), int(store.Int(r[14])), Security(store.Str(r[15])), "", store.Str(r[32])},
 		Provider:  store.Str(r[17]), StatusDetail: store.Str(r[18]), SignatureID: store.Int(r[21]), Icon: store.Str(r[22]),
 		AIInstructions: store.Str(r[23]), OAuthClientID: store.Str(r[24]), LabelKeywords: store.Int(r[25]) == 1, Kind: store.Str(r[26]),
-		ReceiveOnly: store.Int(r[27]) == 1, Position: int(store.Int(r[33])),
+		ReceiveOnly: store.Int(r[27]) == 1, Position: int(store.Int(r[33])), IMAPPollMinutes: int(store.Int(r[34])),
 	}
 	if sendsViaReceiving(a.Receiving.Protocol) {
 		// EWS, JMAP, Graph and Gmail API send through the receiving server, whose
@@ -866,7 +866,7 @@ func (s *Service) UpdateAccount(ctx context.Context, id int64, p AccountPatch) (
 	if err := checkRange(p.Sync); err != nil {
 		return Account{}, err
 	}
-	if acc.Kind == KindLocalArchive && (p.Servers != nil || p.Sync != nil || p.IsDefault != nil && *p.IsDefault) {
+	if acc.Kind == KindLocalArchive && (p.Servers != nil || p.Sync != nil || p.IMAPPollMinutes != nil || p.IsDefault != nil && *p.IsDefault) {
 		return Account{}, ErrLocalArchive
 	}
 	if p.IsDefault != nil && !*p.IsDefault && acc.IsDefault {
@@ -919,6 +919,12 @@ func (s *Service) UpdateAccount(ctx context.Context, id int64, p AccountPatch) (
 	if p.Sync != nil {
 		set("sync_limit", p.Sync.Limit)
 		set("sync_since_months", p.Sync.Months)
+	}
+	if p.IMAPPollMinutes != nil {
+		if err := checkIMAPPollMinutes(acc.Receiving.Protocol, *p.IMAPPollMinutes); err != nil {
+			return Account{}, err
+		}
+		set("imap_poll_minutes", *p.IMAPPollMinutes)
 	}
 	if p.Servers != nil {
 		in := serverInput(acc.Email, *p.Servers)
@@ -1011,7 +1017,7 @@ func (s *Service) UpdateAccount(ctx context.Context, id int64, p AccountPatch) (
 	if moved { // the old server's locations went
 		s.bus.Publish(events.Event{Type: events.MessagesChanged, AccountID: id})
 	}
-	if p.Servers != nil || p.Sync != nil {
+	if p.Servers != nil || p.Sync != nil || p.IMAPPollMinutes != nil && *p.IMAPPollMinutes != acc.IMAPPollMinutes {
 		s.wakeWorker(id) // the next round dials the new servers or backfills
 	}
 	if p.LabelKeywords != nil && *p.LabelKeywords && !acc.LabelKeywords { // the keywords already synced show at once

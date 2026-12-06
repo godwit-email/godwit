@@ -695,12 +695,25 @@ func TestWorkerIMAPPollingKeepsManualSyncImmediate(t *testing.T) {
 	e, ch := newWorkerEnv(t)
 	id := e.acc.ID
 	e.s.stopWorker(id)
-	st, err := e.s.GetSettings(bg)
-	require.NoError(t, err)
-	st.IMAPPollMinutes = 15
-	_, err = e.s.SetSettings(bg, st)
+	minutes := 15
+	_, err := e.s.UpdateAccount(bg, id, AccountPatch{IMAPPollMinutes: &minutes})
 	require.NoError(t, err)
 	require.Equal(t, 15*time.Minute, e.s.imapPollInterval(bg, id))
+	invalid := 2
+	_, err = e.s.UpdateAccount(bg, id, AccountPatch{IMAPPollMinutes: &invalid})
+	require.Error(t, err)
+	// Import a second, unsigned-in account. It must keep Automatic.
+	doc := []byte(`{"version":1,"accounts":[{"email":"test@example.invalid","username":"test","receiving":{"protocol":"imap","host":"imap.example.invalid","port":993,"security":"tls","auth":"password"},"sending":{"protocol":"smtp","host":"smtp.example.invalid","port":465,"security":"tls","auth":"password"},"sync":{"limit":2000}}]}`)
+	_, err = e.s.ImportAccounts(bg, doc)
+	require.NoError(t, err)
+	accts, err := e.s.ListAccounts(bg)
+	require.NoError(t, err)
+	require.Len(t, accts, 2)
+	for _, acc := range accts {
+		if acc.ID != id {
+			require.Zero(t, e.s.imapPollInterval(bg, acc.ID))
+		}
+	}
 	collect(ch)
 	e.s.startWorker(id)
 	waitEvent(t, ch, events.SyncFinished, 5*time.Second)

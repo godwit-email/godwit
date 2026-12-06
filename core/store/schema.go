@@ -1129,6 +1129,8 @@ var Migrations = [][]string{{
 	// When an alias last sent through Godwit, kept across refreshes: the
 	// From menu lists the aliases used last.
 	`CREATE TABLE simplelogin_sent (alias TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
+}, {
+	`ALTER TABLE accounts ADD COLUMN imap_poll_minutes INTEGER NOT NULL DEFAULT 0 CHECK (imap_poll_minutes IN (0, 1, 5, 15))`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

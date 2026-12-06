@@ -246,17 +246,28 @@ func (s *Service) runWorker(ctx context.Context, id int64, w *worker) {
 	}
 }
 
+func checkIMAPPollMinutes(protocol string, minutes int) error {
+	if minutes == 0 {
+		return nil
+	}
+	if protocol != auth.IMAP {
+		return errors.New("polling interval can only be set for IMAP accounts")
+	}
+	switch minutes {
+	case 1, 5, 15:
+		return nil
+	default:
+		return errors.New("IMAP polling interval must be 1, 5, or 15 minutes")
+	}
+}
+
 // imapPollInterval leaves other receiving backends on their original schedule.
 func (s *Service) imapPollInterval(ctx context.Context, accountID int64) time.Duration {
-	st, err := s.storedSettings(ctx)
-	if err != nil || st.IMAPPollMinutes == 0 {
+	rows, err := s.db.Query(ctx, "SELECT imap_poll_minutes FROM accounts WHERE id = ? AND recv_protocol = ?", accountID, auth.IMAP)
+	if err != nil || len(rows.Values) == 0 {
 		return 0
 	}
-	rows, err := s.db.Query(ctx, "SELECT recv_protocol FROM accounts WHERE id = ?", accountID)
-	if err != nil || len(rows.Values) == 0 || store.Str(rows.Values[0][0]) != auth.IMAP {
-		return 0
-	}
-	return time.Duration(st.IMAPPollMinutes) * time.Minute
+	return time.Duration(store.Int(rows.Values[0][0])) * time.Minute
 }
 
 // syncRetryDelay preserves push behavior. Polling retries no sooner than its

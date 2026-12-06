@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -38,6 +39,8 @@ type accountForm struct {
 	okAt            uint64         // a.loads.Gen() when ok was confirmed; older loads are stale
 	edits           [3]fieldEdit   // fieldName, fieldAlias, fieldAI
 	syncBusy        int            // sync-range writes in flight
+	pollMinutes     int
+	pollBusy        int
 }
 
 // An account form's text fields: the indexes of its edits.
@@ -99,6 +102,9 @@ func (p *settingsPage) form(acc core.Account) *accountForm {
 	}
 	if f.syncBusy == 0 && acc.Sync != f.okSync {
 		f.sync, f.okSync = acc.Sync, acc.Sync
+	}
+	if f.pollBusy == 0 {
+		f.pollMinutes = acc.IMAPPollMinutes
 	}
 	return f
 }
@@ -568,6 +574,22 @@ func (p *settingsPage) accountView(c *ui.Context, acc core.Account) {
 	}
 	if !isArchive(acc) { // never the default
 		basic = append(basic, func() {
+			on := !a.settings.NotifyNewMailDisabledAccounts[acc.ID]
+			if kit.FieldWith(c, kit.FieldOpts{Horizontal: true, Switch: &on}, i18n.T("settings.notify_new_mail"), "", "", nil).Changed() {
+				st := a.settings
+				st.NotifyNewMailDisabledAccounts = maps.Clone(st.NotifyNewMailDisabledAccounts)
+				if st.NotifyNewMailDisabledAccounts == nil {
+					st.NotifyNewMailDisabledAccounts = map[int64]bool{}
+				}
+				if on {
+					delete(st.NotifyNewMailDisabledAccounts, acc.ID)
+				} else {
+					st.NotifyNewMailDisabledAccounts[acc.ID] = true
+				}
+				a.changeSettings(st)
+			}
+		})
+		basic = append(basic, func() {
 			on := acc.IsDefault
 			if kit.FieldWith(c, kit.FieldOpts{Horizontal: true, Switch: &on, Disabled: acc.IsDefault || acc.ReceiveOnly}, i18n.T("settings.account.make_default"), i18n.T("settings.account.make_default.help"), "", nil).Changed() && !acc.IsDefault && !acc.ReceiveOnly {
 				p.makeDefault(acc.ID)
@@ -619,6 +641,25 @@ func (p *settingsPage) accountView(c *ui.Context, acc core.Account) {
 			rowButton(c, i18n.T("settings.account.sync_now"), kit.Outline, a.syncBusy(acc.ID)).OnClick(func() { a.syncNow(acc.ID) })
 			return ui.Element{}
 		}),
+		func() {
+			if acc.Receiving.Protocol != "imap" {
+				return
+			}
+			row(i18n.T("settings.imap_poll"), i18n.T("settings.imap_poll.help"), func() ui.Element {
+				sel := settingSelect(c, i18n.T("settings.imap_poll"), &f.pollMinutes, []kit.Option[int]{
+					{Value: 0, Label: i18n.T("settings.imap_poll.push")},
+					{Value: 1, Label: i18n.Tf("settings.imap_poll.minutes", 1)},
+					{Value: 5, Label: i18n.Tf("settings.imap_poll.minutes", 5)},
+					{Value: 15, Label: i18n.Tf("settings.imap_poll.minutes", 15)},
+				})
+				if sel.Changed() {
+					n := f.pollMinutes
+					f.pollBusy++
+					p.patch(acc.ID, core.AccountPatch{IMAPPollMinutes: &n}, func(error) { f.pollBusy-- })
+				}
+				return sel
+			})()
+		},
 		row(i18n.T("settings.account.sync.range"), "", func() ui.Element {
 			sel := settingSelect(c, i18n.T("settings.account.sync.range"), &f.sync, rangeOptions(f.sync))
 			if sel.Changed() {
