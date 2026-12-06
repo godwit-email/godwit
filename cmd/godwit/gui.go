@@ -150,6 +150,18 @@ func gui(ctx context.Context, dataDir, open string) int {
 		}
 		a.Open(openArg(args))
 	})
+	// A mailto: link, Godwit being the system's mail app: macOS sends it, Windows and
+	// Linux pass it as an argument, at launch or to the first Godwit (urlSchemes).
+	mygo.App.OnOpenURL(func(link string) {
+		if !app.IsMailto(link) {
+			return
+		}
+		if a == nil {
+			launched = append(launched, link)
+			return
+		}
+		a.Open(link)
+	})
 	mygo.App.OnNotificationClick(func(id string) { // before Run, to get that one
 		if a == nil {
 			clicked = append(clicked, id)
