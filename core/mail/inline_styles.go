@@ -43,23 +43,28 @@ func (w *inlineWriter) Write(p []byte) (int, error) {
 // written into the style attribute of each element they apply to, before the
 // element's own declarations, which win as they do in a browser. src is
 // returned as is when it does not parse.
-func InlineStyles(src string) string { return inlineStyles(src, false) }
+func InlineStyles(src string) string {
+	out, _ := inlineStyles(src, false)
+	return out
+}
 
 // preserveVisibility is only used by the quote-image projection, before hidden
 // sources are removed. It does not widen the compose sanitizer's whitelist.
-func inlineStyles(src string, preserveVisibility bool) string {
+// ok is false when src came back unprocessed (a limit, or no parse): its
+// sheets were not applied, so nothing about visibility can be read from it.
+func inlineStyles(src string, preserveVisibility bool) (out string, ok bool) {
 	if len(src) > maxInlineInputBytes {
-		return src
+		return src, false
 	}
 	doc, err := html.Parse(strings.NewReader(src))
 	if err != nil {
-		return src
+		return src, false
 	}
 	var nodes []*html.Node
 	for n := doc; n != nil; {
 		nodes = append(nodes, n)
 		if len(nodes) > maxInlineNodes {
-			return src
+			return src, false
 		}
 		if n.FirstChild != nil {
 			n = n.FirstChild
@@ -84,19 +89,19 @@ func inlineStyles(src string, preserveVisibility bool) string {
 		text := nodeText(n)
 		cssBytes += len(text)
 		if cssBytes > maxCSSBytes {
-			return src
+			return src, false
 		}
 		for _, r := range parseSheet(text) {
 			total++
 			if total > maxCSSRules {
-				return src
+				return src, false
 			}
 			if r.at != "" {
 				continue
 			}
 			selectorCount += strings.Count(r.prelude, ",") + 1
 			if selectorCount > maxInlineSelectors {
-				return src
+				return src, false
 			}
 			normal, important := plainDeclarations(r.decls, preserveVisibility)
 			if normal == "" && important == "" {
@@ -104,15 +109,15 @@ func inlineStyles(src string, preserveVisibility bool) string {
 			}
 			for _, sel := range strings.Split(r.prelude, ",") {
 				if len(sel) > maxInlineSelectorBytes {
-					return src
+					return src, false
 				}
 				if s, ok := parseSelector(sel); ok {
 					if len(s.compounds) > maxInlineSelectorDepth {
-						return src
+						return src, false
 					}
 					for _, c := range s.compounds {
 						if len(c.classes) > maxInlineClasses {
-							return src
+							return src, false
 						}
 					}
 					rules = append(rules, inlineRule{sel: s, normal: normal, important: important, order: total})
@@ -140,7 +145,7 @@ func inlineStyles(src string, preserveVisibility bool) string {
 		for _, r := range rules {
 			if r.sel.matches(n, &steps) {
 				if len(r.normal)+len(r.important) > maxInlineOutputBytes-outputBytes-styleBytes {
-					return src
+					return src, false
 				}
 				styleBytes += len(r.normal) + len(r.important)
 				matched = true
@@ -148,7 +153,7 @@ func inlineStyles(src string, preserveVisibility bool) string {
 				important = append(important, r.important)
 			}
 			if steps > maxInlineSteps {
-				return src
+				return src, false
 			}
 		}
 		if !matched {
@@ -158,11 +163,11 @@ func inlineStyles(src string, preserveVisibility bool) string {
 		if hasOwn && strings.TrimSpace(own) != "" {
 			parsed := parseSheet("x{" + own + "}")
 			if len(parsed) != 1 {
-				return src
+				return src, false
 			}
 			n, i := plainDeclarations(parsed[0].decls, preserveVisibility)
 			if len(n)+len(i) > maxInlineOutputBytes-outputBytes-styleBytes {
-				return src
+				return src, false
 			}
 			styleBytes += len(n) + len(i)
 			normal = append(normal, n)
@@ -171,7 +176,7 @@ func inlineStyles(src string, preserveVisibility bool) string {
 		style := strings.Join(append(normal, important...), "")
 		outputBytes += len(style)
 		if outputBytes > maxInlineOutputBytes {
-			return src
+			return src, false
 		}
 		if hasOwn && !strings.HasSuffix(strings.TrimSpace(own), ";") {
 			style = strings.TrimSuffix(style, ";")
@@ -197,9 +202,9 @@ func inlineStyles(src string, preserveVisibility bool) string {
 	}
 	var sb inlineWriter
 	if err := html.Render(&sb, doc); err != nil {
-		return src
+		return src, false
 	}
-	return sb.b.String()
+	return sb.b.String(), true
 }
 
 // plainDeclarations partitions declarations by importance, preserving their

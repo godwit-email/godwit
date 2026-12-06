@@ -10,8 +10,14 @@ import (
 // ProjectQuoteImages keeps only compose-safe references visible under the
 // supported stylesheet cascade. Visibility survives inlining only long enough
 // to make that decision, then the ordinary compose sanitizer removes it.
+// When the cascade could not be applied (an inliner limit), a stylesheet may
+// still hide an image, so no reference is kept and no image is copied.
 func ProjectQuoteImages(src string, cids map[string]bool) string {
-	return SanitizeDraft(WithoutHiddenQuoteImages(inlineStyles(src, true)), cids)
+	inlined, ok := inlineStyles(src, true)
+	if !ok {
+		return ""
+	}
+	return SanitizeDraft(WithoutHiddenQuoteImages(inlined), cids)
 }
 
 // quoteVisibilityValue recognizes the supported display/visibility grammar.

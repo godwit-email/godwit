@@ -93,3 +93,15 @@ func TestInlineStylesOutputWriterBound(t *testing.T) {
 	require.Error(t, err)
 	require.Equal(t, maxInlineOutputBytes, w.b.Len())
 }
+
+// When the inliner falls back, a stylesheet can still hide an image the
+// projection cannot see: no reference may survive to be copied and shown.
+func TestProjectQuoteImagesDropsImagesOnInlinerFallback(t *testing.T) {
+	cids := map[string]bool{"secret": true, "shown": true}
+	small := `<style>.secret{display:none}</style><div class="secret"><img src="cid:secret"></div><img src="cid:shown">`
+	require.Equal(t, []string{"shown"}, CIDs(ProjectQuoteImages(small, cids)), "within limits the cascade hides the image")
+	big := small + strings.Repeat("<br>", maxInlineNodes)
+	_, ok := inlineStyles(big, true)
+	require.False(t, ok, "over the node limit the inliner falls back")
+	require.Empty(t, CIDs(ProjectQuoteImages(big, cids)))
+}

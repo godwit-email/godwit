@@ -332,6 +332,14 @@ const pageColors = () => {
   };
 };
 
+/**
+ * Whether the sanitized quote sets its own text or background colours. A dark page's light text
+ * would meet those unadapted (white on a receipt's white table), and the sandboxed frame can't be
+ * adapted like the reader's, so such a quote is shown on a light canvas instead.
+ */
+const authoredColors = (html: string) =>
+  /\bbgcolor\s*=|\b(?:color|background(?:-color|-image)?)\s*:/i.test(html);
+
 function usePageColors(): { scheme: "light" | "dark"; fg: string } {
   const [colors, setColors] = useState(pageColors);
   useEffect(() => {
@@ -381,6 +389,10 @@ function Compose({
   const [quoteHtml, setQuoteHtml] = useState(state.quoteHtml ?? "");
   const [showQuote, setShowQuote] = useState(false);
   const quoteColors = usePageColors();
+  const quoteCanvas =
+    quoteColors.scheme === "dark" && authoredColors(quoteHtml)
+      ? { scheme: "light", fg: "#000", bg: "#fff" }
+      : { ...quoteColors, bg: "transparent" };
   const [attachments, setAttachments] = useState<Attachment[]>(state.attachments);
   const [tooLarge, setTooLarge] = useState<string[]>([]);
   const [failed, setFailed] = useState<string[]>([]);
@@ -1036,8 +1048,8 @@ function Compose({
                 title={t("compose.quote.show")}
                 sandbox=""
                 className="mt-2 h-80 w-full border-l-2 pl-3"
-                style={{ colorScheme: quoteColors.scheme }} // as the srcdoc's, else the canvas is opaque
-                srcDoc={`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><style>html{color-scheme:${quoteColors.scheme};color:${quoteColors.fg};background:transparent}</style></head><body>${quoteHtml}</body></html>`}
+                style={{ colorScheme: quoteCanvas.scheme }} // as the srcdoc's, else the canvas is opaque
+                srcDoc={`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><style>html{color-scheme:${quoteCanvas.scheme};color:${quoteCanvas.fg};background:${quoteCanvas.bg}}</style></head><body>${quoteHtml}</body></html>`}
               />
             ) : (
               <div className="mt-2 whitespace-pre-wrap border-l-2 pl-3">{quote}</div>

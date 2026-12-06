@@ -183,6 +183,24 @@ test("the quote preview follows the page's appearance", async () => {
   expect(preview.style.colorScheme).toBe("dark");
 });
 
+test("a dark page shows a quote with its own colours on a light canvas", async () => {
+  vi.mocked(api.load).mockResolvedValue({
+    ...state,
+    quoteHtml: '<table style="background:#ffffff"><tr><td><p>Total</p></td></tr></table>',
+  });
+  render(<ComposePage />);
+  await body();
+  await userEvent.click(screen.getByRole("button", { name: "显示引用的原邮件（助手只读）" }));
+  const preview = screen.getByTitle("显示引用的原邮件（助手只读）");
+  act(() => h.theme?.({ ...theme, mode: "dark", dark: { "--foreground": "oklch(0.985 0 0)" } }));
+  await waitFor(() =>
+    expect(preview.getAttribute("srcdoc")).toContain(
+      "color-scheme:light;color:#000;background:#fff",
+    ),
+  );
+  expect(preview.style.colorScheme).toBe("light");
+});
+
 test("loads the draft", async () => {
   render(<ComposePage />);
   expect(await body()).toHaveValue("正文");
