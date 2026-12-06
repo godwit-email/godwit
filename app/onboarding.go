@@ -85,6 +85,9 @@ type onboarding struct {
 	manual               bool
 	imapHost, imapPort   string
 	smtpHost, smtpPort   string
+	smtpUsername         string // SMTP's own sign-in, "" the username and password
+	smtpSecret           string
+	showSMTPSecret       bool
 	imapSec, smtpSec     core.Security
 	proto                string              // the server form's receiving protocol: IMAP (""), auth.JMAP, auth.POP3 or auth.EWS (their Settings.Experimental*); auth.Graph for Outlook, its default
 	jmapURL              string              // JMAP's session URL, in place of the IMAP server
@@ -276,6 +279,7 @@ func (o *onboarding) found(p auth.Provider, email string) {
 	if o.step == stepPassword && feishuOrLark(o.prov) && feishuOrLark(p) && p.ID != o.prov.ID &&
 		o.imapHost == imapOf(o.prov).Host && o.smtpHost == smtpOf(o.prov).Host {
 		o.prov = p
+		o.dropSMTPLogin(smtpOf(p).Host)
 		o.imapHost, o.smtpHost = imapOf(p).Host, smtpOf(p).Host
 	}
 	if o.step == stepPassword && o.prov.ID == "other" && o.imapHost == imapOf(o.prov).Host && o.smtpHost == smtpOf(o.prov).Host {
@@ -292,10 +296,18 @@ func (o *onboarding) found(p auth.Provider, email string) {
 
 // setServers fills the server fields with p's, or the defaults if it has none.
 func (o *onboarding) setServers(p auth.Provider) {
+	o.dropSMTPLogin(smtpOf(p).Host)
 	o.imapHost, o.imapPort, o.imapSec = imapOf(p).Host, strconv.Itoa(imapOf(p).Port), imapOf(p).Security
 	o.smtpHost, o.smtpPort, o.smtpSec = smtpOf(p).Host, strconv.Itoa(smtpOf(p).Port), smtpOf(p).Security
 	if imapOf(p).Host == "" {
 		o.imapPort, o.imapSec, o.smtpPort, o.smtpSec = "993", core.SecurityTLS, "465", core.SecurityTLS
+	}
+}
+
+// dropSMTPLogin clears the SMTP login typed for another sending server than host.
+func (o *onboarding) dropSMTPLogin(host string) {
+	if host != o.smtpHost {
+		o.smtpUsername, o.smtpSecret, o.showSMTPSecret = "", "", false
 	}
 }
 
@@ -520,6 +532,9 @@ func (o *onboarding) input() core.AccountInput {
 		in.OAuthFlowID = o.flowID
 	} else {
 		in.Password = o.secret
+		if !o.jmap() && !o.ews() {
+			in.SendUsername, in.SendPassword = strings.TrimSpace(o.smtpUsername), o.smtpSecret
+		}
 	}
 	if o.apiToken() {
 		in.Receiving.Auth, in.Sending.Auth = core.AuthAPIToken, core.AuthAPIToken
@@ -1329,6 +1344,14 @@ func (o *onboarding) serversForm(c *ui.Context) {
 		ui.Field(c, i18n.T("onboarding.username"), func() {
 			kit.Input(c, &o.username, kit.InputOpts{Placeholder: i18n.T("onboarding.username.placeholder")})
 		})
+		if !o.jmap() {
+			ui.Field(c, i18n.T("onboarding.smtp.username"), func() {
+				kit.Input(c, &o.smtpUsername, kit.InputOpts{Placeholder: i18n.T("onboarding.smtp.username.placeholder")})
+			})
+			ui.Field(c, i18n.T("onboarding.smtp.password"), func() { secretInput(c, &o.smtpSecret, &o.showSMTPSecret) }).
+				Description(i18n.T("onboarding.smtp.password.help"))
+			secretWhitespaceHint(c, &o.smtpSecret)
+		}
 	})
 }
 

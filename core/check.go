@@ -194,7 +194,7 @@ func (s *Service) check(ctx context.Context, in AccountInput, token string) (Che
 		},
 		func() (conn.FailureKind, error) {
 			c, err := dialStep(ctx, func(ctx context.Context) (interface{ Close() error }, error) {
-				return conn.DialSMTP(ctx, conn.Endpoint{Host: in.Sending.Host, Port: in.Sending.Port, Security: in.Sending.Security, Username: user,
+				return conn.DialSMTP(ctx, conn.Endpoint{Host: in.Sending.Host, Port: in.Sending.Port, Security: in.Sending.Security, Username: cmp.Or(in.SendUsername, user),
 					Password: cmp.Or(in.SendPassword, in.Password), AccessToken: token})
 			})
 			if err == nil {
