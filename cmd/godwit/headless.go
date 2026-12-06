@@ -343,16 +343,18 @@ func startHeadlessServer(ctx context.Context, dataDir string, stderr io.Writer, 
 		}
 	}
 	claims := new(app.NotificationClaims)
+	var handOff func(int64)
 	if tray != nil {
 		tray.claimAlert = claims.Claim
+		handOff = tray.recheckCode
 	}
 	notifier := app.NewMailNotifier(app.MailNotifierDeps{
 		ClaimAlert: claims.Claim,
+		HandOff:    handOff,
 		ReleaseAlert: func(id int64) {
+			claims.Release(id)
 			if tray != nil {
-				tray.releaseAlert(claims, id)
-			} else {
-				claims.Release(id)
+				tray.recheckCode(id)
 			}
 		},
 		Svc:        svc,
@@ -588,7 +590,6 @@ type backendTray struct {
 	codes         []core.SignInCode
 	codesReady    bool
 	claimAlert    func(int64) bool
-	startupCodes  map[int64]bool
 	bannerAccount int64
 	loading       bool
 	again         bool
@@ -1013,34 +1014,31 @@ func (t *backendTray) applySnapshot(snap traySnapshot, d trayDirty, err error) {
 	t.scheduleCodesTimer()
 }
 
-// releaseAlert retries a banner that lost its claim to a failed ordinary notification.
-// Post the retry: only the platform thread may read codes or show a banner.
-func (t *backendTray) releaseAlert(claims *app.NotificationClaims, id int64) {
-	claims.Release(id)
-	t.post(func() { t.applyCodes(t.codes) })
+// recheckCode lets a code the tray has already seen take the banner: one the
+// notifier handed off or failed to notify, which the tray may have passed over
+// while its account was muted. Only the platform thread may read codes or show a banner.
+func (t *backendTray) recheckCode(id int64) {
+	t.post(func() {
+		codes := t.codes
+		t.codes = slices.DeleteFunc(slices.Clone(codes), func(c core.SignInCode) bool { return c.MessageID == id })
+		t.applyCodes(codes)
+	})
 }
 
 func (t *backendTray) applyCodes(codes []core.SignInCode) {
-	if !t.codesReady {
-		t.startupCodes = make(map[int64]bool)
-		for _, code := range codes {
-			if code.ReceivedAt.Before(t.codesStarted) {
-				t.startupCodes[code.MessageID] = true
-			}
-		}
-	}
 	fg := t.svc.UIForeground()
 	var candidate *core.SignInCode
 	for i := range codes {
-		if !t.startupCodes[codes[i].MessageID] && !t.settings.NotifyNewMailDisabledAccounts[codes[i].AccountID] {
+		if !t.settings.NotifyNewMailDisabledAccounts[codes[i].AccountID] {
 			candidate = &codes[i]
 			break
 		}
 	}
+	// A code is offered once, when first seen: turning alerts back on must not replay it.
 	if candidate != nil && (t.codesReady || !candidate.ReceivedAt.Before(t.codesStarted)) && !fg &&
 		t.settings.NotifyNewMail && t.settings.NotifyPreview && t.plat.SignInCodeBannerSupported() &&
-		((t.claimAlert != nil && t.claimAlert(candidate.MessageID)) ||
-			(t.claimAlert == nil && !slices.ContainsFunc(t.codes, func(old core.SignInCode) bool { return old.MessageID == candidate.MessageID }))) {
+		!slices.ContainsFunc(t.codes, func(old core.SignInCode) bool { return old.MessageID == candidate.MessageID }) &&
+		(t.claimAlert == nil || t.claimAlert(candidate.MessageID)) {
 		t.plat.ShowSignInCode(candidate)
 		t.bannerAccount = candidate.AccountID
 	}

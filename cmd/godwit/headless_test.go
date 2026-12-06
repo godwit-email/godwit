@@ -1081,13 +1081,14 @@ func TestHeadlessTrayQuitUnderAlways(t *testing.T) {
 func TestAccountNotificationBannerUnmuteBeforeBatch(t *testing.T) {
 	env := coretest.New(t, coretest.WithoutAutoSync())
 	sink := &recordingSink{supported: true, bannerSupported: true, trayVisible: true}
-	tray := &backendTray{svc: env.Svc, plat: sink, codesReady: true, settings: core.Settings{NotifyNewMail: true, NotifyPreview: true, NotifyNewMailDisabledAccounts: map[int64]bool{1: true}}}
+	tray := &backendTray{svc: env.Svc, plat: sink, codesReady: true, settings: core.Settings{NotifyNewMail: true, NotifyPreview: true, NotifyNewMailDisabledAccounts: map[int64]bool{1: true}}, post: func(f func()) { f() }}
 	claims := new(app.NotificationClaims)
 	tray.claimAlert = claims.Claim
 	codes := []core.SignInCode{{MessageID: 1, AccountID: 1}}
 	tray.applyCodes(codes) // arrival while muted
 	delete(tray.settings.NotifyNewMailDisabledAccounts, 1)
 	tray.applyCodes(codes) // unmuted before the ordinary notification batch flushes
+	tray.recheckCode(1)    // the batch hands the code to the banner
 	tray.applyCodes(codes)
 	var shown int
 	for _, b := range sink.Banners() {
@@ -1138,6 +1139,24 @@ func TestAccountNotificationStartupDoesNotReplay(t *testing.T) {
 	}
 }
 
+func TestAccountNotificationSettingsOnDoesNotReplay(t *testing.T) {
+	env := coretest.New(t, coretest.WithoutAutoSync())
+	sink := &recordingSink{supported: true, bannerSupported: true, trayVisible: true}
+	claims := new(app.NotificationClaims)
+	tray := &backendTray{svc: env.Svc, plat: sink, codesReady: true, claimAlert: claims.Claim, settings: core.Settings{NotifyPreview: true, NotifyNewMailDisabledAccounts: map[int64]bool{2: true}}}
+	codes := []core.SignInCode{{MessageID: 7, AccountID: 2}}
+	tray.applyCodes(codes) // arrival while new-mail alerts are off
+	tray.settings.NotifyNewMail = true
+	tray.applyCodes(codes)
+	delete(tray.settings.NotifyNewMailDisabledAccounts, 2)
+	tray.applyCodes(codes)
+	for _, b := range sink.Banners() {
+		if b != nil {
+			t.Fatal("turning alerts back on replayed an old code's banner")
+		}
+	}
+}
+
 func TestAccountNotificationFailureRetriesBanner(t *testing.T) {
 	env := coretest.New(t, coretest.WithoutAutoSync())
 	sink := &recordingSink{supported: true, bannerSupported: true, trayVisible: true}
@@ -1148,7 +1167,8 @@ func TestAccountNotificationFailureRetriesBanner(t *testing.T) {
 		t.Fatal("ordinary notification could not start")
 	}
 	tray.applyCodes([]core.SignInCode{{MessageID: 1, AccountID: 1}}) // loses to in-flight Notify
-	tray.releaseAlert(claims, 1)                                     // Notify fails
+	claims.Release(1)                                                // Notify fails
+	tray.recheckCode(1)
 	for _, f := range pending {
 		f()
 	}

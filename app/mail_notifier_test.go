@@ -235,7 +235,7 @@ func TestMailNotifierBannerClaim(t *testing.T) {
 	delete(r.notifier.newMail, r.acc.ID)
 	delete(r.notifier.timers, r.acc.ID)
 	r.notifier.mu.Unlock()
-	r.notifier.notifyBatch(context.Background(), r.acc.ID, got, false)
+	r.notifier.notifyBatch(context.Background(), r.acc.ID, got, false, false, time.Now())
 	notes := r.sink.Notes()
 	if len(notes) != 1 || notes[0].MessageID == bannerID {
 		t.Fatalf("ordinary notes = %+v, want only the message without a banner", notes)
@@ -270,7 +270,7 @@ func TestMailNotifierAccountDisabled(t *testing.T) {
 	delete(r.notifier.newMail, r.acc.ID)
 	delete(r.notifier.timers, r.acc.ID)
 	r.notifier.mu.Unlock()
-	r.notifier.notifyBatch(context.Background(), r.acc.ID, got, false)
+	r.notifier.notifyBatch(context.Background(), r.acc.ID, got, false, false, time.Now())
 	if notes := r.sink.Notes(); len(notes) != 0 {
 		t.Fatalf("disabled account notified: %+v", notes)
 	}
@@ -423,7 +423,29 @@ func TestMailNotifierBlockedSenders(t *testing.T) {
 }
 
 func TestMailNotifierSignInCodes(t *testing.T) {
-	t.Run("notifies codes when no banner was delivered", func(t *testing.T) {
+	t.Run("hands newest sign-in code to the banner when preview on", func(t *testing.T) {
+		r := newNotifierRig(t, func(st *core.Settings) { st.NotifyPreview = true })
+		handed := make(chan int64, 2)
+		r.notifier.handOff = func(id int64) { handed <- id }
+		r.deliver("INBOX",
+			coretest.Msg("first@example.com", r.acc.Email, "Verification code: 111111", ""),
+			coretest.Msg("second@example.com", r.acc.Email, "Verification code: 222222", ""),
+		)
+		notes := r.waitNotes(1)
+		if len(notes) != 1 || notes[0].Subtitle != "Verification code: 111111" {
+			t.Fatalf("notes = %+v, want only older code notified while newest uses banner", notes)
+		}
+		select {
+		case id := <-handed:
+			if id == notes[0].MessageID {
+				t.Fatalf("handed off the notified code %d", id)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("newest code was not handed to the banner")
+		}
+	})
+
+	t.Run("notifies codes when there is no banner path", func(t *testing.T) {
 		r := newNotifierRig(t, func(st *core.Settings) { st.NotifyPreview = true })
 		r.deliver("INBOX",
 			coretest.Msg("first@example.com", r.acc.Email, "Verification code: 111111", ""),
@@ -431,7 +453,7 @@ func TestMailNotifierSignInCodes(t *testing.T) {
 		)
 		notes := r.waitNotes(2)
 		if len(notes) != 2 {
-			t.Fatalf("notes = %+v, want both codes notified when no banner was delivered", notes)
+			t.Fatalf("notes = %+v, want both codes notified without a banner path", notes)
 		}
 	})
 

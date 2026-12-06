@@ -29,6 +29,7 @@ type MailNotifierService interface {
 	GetThread(ctx context.Context, threadID int64) (core.Thread, error)
 	BlockedSenders(ctx context.Context) ([]string, error)
 	MoveToRole(ctx context.Context, messageIDs []int64, role string) error
+	RecentSignInCodes(ctx context.Context, now time.Time) ([]core.SignInCode, error)
 	GetSettings(ctx context.Context) (core.Settings, error)
 }
 
@@ -44,13 +45,16 @@ type MailNotifierDeps struct {
 	// ClaimAlert coordinates with a sign-in banner; nil disables deduplication.
 	ClaimAlert   func(int64) bool
 	ReleaseAlert func(int64)
-	Svc          MailNotifierService
-	Sink         NotificationSink
-	Clock        Clock
-	Foreground   func() bool
-	Language     func() string
-	Post         func(func())
-	Logf         func(format string, args ...any)
+	// HandOff gives the newest sign-in code to the banner path instead of an
+	// ordinary notification; nil means no banner path, so it is notified.
+	HandOff    func(int64)
+	Svc        MailNotifierService
+	Sink       NotificationSink
+	Clock      Clock
+	Foreground func() bool
+	Language   func() string
+	Post       func(func())
+	Logf       func(format string, args ...any)
 }
 
 // MailNotifier batches newly received mail per account and decides what to
@@ -58,6 +62,7 @@ type MailNotifierDeps struct {
 type MailNotifier struct {
 	claimAlert   func(int64) bool
 	releaseAlert func(int64)
+	handOff      func(int64)
 	svc          MailNotifierService
 	sink         NotificationSink
 	clock        Clock
@@ -80,6 +85,7 @@ func NewMailNotifier(d MailNotifierDeps) *MailNotifier {
 	n := &MailNotifier{
 		claimAlert:   d.ClaimAlert,
 		releaseAlert: d.ReleaseAlert,
+		handOff:      d.HandOff,
 		svc:          d.Svc,
 		sink:         d.Sink,
 		clock:        d.Clock,
@@ -158,10 +164,12 @@ func (n *MailNotifier) flush(acc int64, got *arrivals) {
 	n.mu.Unlock()
 	ctx := n.ctx
 	fg := n.foreground != nil && n.foreground()
-	go n.notifyBatch(ctx, acc, got, fg)
+	banner := n.sink != nil && n.sink.SignInCodeBannerSupported()
+	now := n.clock.Now()
+	go n.notifyBatch(ctx, acc, got, fg, banner, now)
 }
 
-func (n *MailNotifier) notifyBatch(ctx context.Context, acc int64, got *arrivals, fg bool) {
+func (n *MailNotifier) notifyBatch(ctx context.Context, acc int64, got *arrivals, fg, banner bool, now time.Time) {
 	msgs, err := inboxArrivals(ctx, n.svc, acc, got)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -199,6 +207,19 @@ func (n *MailNotifier) notifyBatch(ctx context.Context, acc int64, got *arrivals
 	}
 	if !st.NotifyNewMail || st.NotifyNewMailDisabledAccounts[acc] || !n.sink.NotificationsSupported() {
 		return
+	}
+	if st.NotifyPreview && banner && n.handOff != nil {
+		// Only the newest code of an account that notifies takes the banner, as the
+		// tray picks it; older ones in the same batch keep their ordinary notification.
+		if codes, err := n.svc.RecentSignInCodes(ctx, now); err == nil {
+			if i := slices.IndexFunc(codes, func(c core.SignInCode) bool { return !st.NotifyNewMailDisabledAccounts[c.AccountID] }); i >= 0 {
+				id := codes[i].MessageID
+				if j := slices.IndexFunc(msgs, func(m core.MessageSummary) bool { return m.ID == id }); j >= 0 {
+					msgs = slices.Delete(msgs, j, j+1)
+					n.handOff(id)
+				}
+			}
+		}
 	}
 	texts := i18n.In(i18n.Match(cmp.Or(st.UILanguage, n.lang())))
 	for _, m := range msgs {
