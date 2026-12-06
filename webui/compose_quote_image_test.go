@@ -2,14 +2,19 @@ package webui
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/godwit-email/godwit/core/mail"
+	"github.com/godwit-email/godwit/internal/imagefetch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -49,4 +54,22 @@ func TestComposeQuoteImageLoadSave(t *testing.T) {
 	_, err = f.page.Save(f.ctx(1), ComposeEdit{Body: "<p>edited</p>", Revision: st.Revision})
 	require.NoError(t, err)
 	assert.Contains(t, f.stored(t, d.ID).HTML, "cid:"+a.ContentID)
+}
+
+// One stored image referenced thousands of times is expanded within the image
+// budget only, before the sanitizer (whose output is bounded either way) sees it.
+func TestQuoteShownBoundsRepeatedImages(t *testing.T) {
+	img := image.NewGray(image.Rect(0, 0, 300, 300))
+	_, err := rand.Read(img.Pix) // noise does not compress: a ~90 KB PNG
+	require.NoError(t, err)
+	var b bytes.Buffer
+	require.NoError(t, png.Encode(&b, img))
+	url := "data:image/png;base64," + base64.StdEncoding.EncodeToString(b.Bytes())
+	quote := strings.Repeat(`<img src="cid:x">`, 2000)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	shown := quoteShown(quote, map[string]string{"x": url})
+	runtime.ReadMemStats(&after)
+	assert.Equal(t, imagefetch.MaxImages, strings.Count(shown, "data:image/png"))
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(1<<30), "unbounded, the 2000 data URLs allocate ~4 GB")
 }

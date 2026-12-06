@@ -48,3 +48,24 @@ func TestQuotedImagesIgnoreHiddenReferences(t *testing.T) {
 	assert.Empty(t, d.Attachments)
 	assert.Contains(t, d.HTML, "visible")
 }
+
+// Images only the read-only quote shows do not keep an untouched reply; one in the body does.
+func TestQuotedImagesDoNotKeepUntouchedReply(t *testing.T) {
+	e, id := quotedFixture(t, `<img src="cid:x">`, map[string][]byte{"x": logo(t, 1)})
+	d, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
+	require.NoError(t, err)
+	require.Len(t, d.Attachments, 1)
+	deleted, err := e.s.DeleteDraftIfEmpty(bg, d.ID, d.Revision)
+	require.NoError(t, err)
+	assert.True(t, deleted)
+
+	d, err = e.s.NewDraft(bg, e.acc.ID, "reply", id)
+	require.NoError(t, err)
+	_, q, sig := mail.SplitDraft(d.HTML)
+	d.HTML = mail.JoinDraft(`<p><img src="cid:`+d.Attachments[0].ContentID+`"></p>`, q, sig)
+	d, err = e.s.SaveDraft(bg, d)
+	require.NoError(t, err)
+	deleted, err = e.s.DeleteDraftIfEmpty(bg, d.ID, d.Revision)
+	require.NoError(t, err)
+	assert.False(t, deleted, "an image the user put in the body is theirs")
+}

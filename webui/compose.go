@@ -15,6 +15,7 @@ import (
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/mail"
 	"github.com/godwit-email/godwit/internal/i18n"
+	"github.com/godwit-email/godwit/internal/imagefetch"
 )
 
 var (
@@ -309,9 +310,12 @@ func (p *ComposePage) Load(ctx context.Context) (ComposeState, error) {
 }
 
 func quoteShown(quote string, images map[string]string) string {
+	// The sanitizer's image budget, taken before expanding: one stored image
+	// referenced thousands of times must not become thousands of data URLs.
+	budget := imagefetch.NewBudget()
 	local := mail.ReplaceImages(quote, func(src string) string {
-		if strings.HasPrefix(src, "cid:") {
-			return images[strings.TrimPrefix(src, "cid:")]
+		if u := images[strings.TrimPrefix(src, "cid:")]; strings.HasPrefix(src, "cid:") && u != "" && budget.TakeInline(int64(len(u))*3/4, 0) == nil {
+			return u
 		}
 		return ""
 	})

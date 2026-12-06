@@ -167,6 +167,22 @@ test("shows the sanitized quoted HTML and embedded images in an isolated preview
   expect(document.querySelector('img[src^="data:"]')).toBeNull();
 });
 
+test("the quote preview follows the page's appearance", async () => {
+  vi.mocked(api.load).mockResolvedValue({ ...state, quoteHtml: "<p>Receipt</p>" });
+  render(<ComposePage />);
+  await body();
+  await userEvent.click(screen.getByRole("button", { name: "显示引用的原邮件（助手只读）" }));
+  const preview = screen.getByTitle("显示引用的原邮件（助手只读）");
+  expect(preview.getAttribute("srcdoc")).toContain("color-scheme:light");
+  act(() => h.theme?.({ ...theme, mode: "dark", dark: { "--foreground": "oklch(0.985 0 0)" } }));
+  await waitFor(() =>
+    expect(preview.getAttribute("srcdoc")).toContain(
+      "color-scheme:dark;color:oklch(0.985 0 0);background:transparent",
+    ),
+  );
+  expect(preview.style.colorScheme).toBe("dark");
+});
+
 test("loads the draft", async () => {
   render(<ComposePage />);
   expect(await body()).toHaveValue("正文");
