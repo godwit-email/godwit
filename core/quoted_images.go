@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"fmt"
 	"image"
 	"io"
 	"os"
@@ -21,24 +20,21 @@ const quoteImagesTotalMax = 10 << 20
 
 // copyQuoteImages makes source image references draft-owned before saving the quote.
 // The source is looked up again through the same account and access scope as buildDraft.
+// Copying is best effort: an image that is missing, invalid, unfetchable or over a
+// limit is left out of the quote, so one bad image never stops a reply. Only
+// storage errors fail, for NewDraft to roll the draft back.
 func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount int64) (Draft, error) {
 	orig, err := s.sourceMessage(ctx, sourceAccount, d.SourceMessageID)
 	if err != nil {
 		return Draft{}, err
 	}
 	if len(orig.HTML) > 2<<20 {
-		if strings.Contains(strings.ToLower(orig.HTML), "cid:") {
-			return Draft{}, ErrTooLarge
-		}
-		return d, nil
+		return d, nil // too large to project: keep buildDraft's quote, which has no images
 	}
 	candidates := map[string]bool{}
 	for _, id := range mail.CIDs(orig.HTML) {
 		if id != "" {
 			candidates[id] = true
-		}
-		if len(candidates) > quoteImageCountMax {
-			return Draft{}, ErrTooLarge
 		}
 	}
 	if len(candidates) == 0 {
@@ -56,71 +52,69 @@ func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount in
 	}
 	type source struct{ id, size int64 }
 	sources := map[string]source{}
+	ambiguous := map[string]bool{}
 	for _, r := range rows.Values {
 		id := strings.TrimSpace(strings.Trim(strings.TrimSpace(store.Str(r[1])), "<>"))
-		if _, exists := sources[id]; exists && candidates[id] {
-			return Draft{}, fmt.Errorf("ambiguous quoted image %q", id)
+		if _, exists := sources[id]; exists {
+			ambiguous[id] = true
 		}
 		sources[id] = source{store.Int(r[0]), store.Int(r[2])}
 	}
 	fetcher := s.newAttachmentFetcher(ctx)
 	defer fetcher.close()
 	remap := map[string]string{}
+	tried := map[string]bool{}
 	budget := imagefetch.NewBudget()
 	total := 0
 	for _, id := range ids {
-		if _, done := remap[id]; done {
+		if tried[id] {
 			continue
 		}
-		src, ok := sources[id]
-		if !ok {
-			return Draft{}, fmt.Errorf("quoted image %q not found", id)
+		if len(tried) == quoteImageCountMax {
+			break // the rest of the images stay out of the quote
 		}
-		if src.size > quoteImageBytesMax {
-			return Draft{}, ErrTooLarge
+		tried[id] = true
+		if err := ctx.Err(); err != nil {
+			return Draft{}, err
+		}
+		src, ok := sources[id]
+		if !ok || ambiguous[id] || src.size > quoteImageBytesMax {
+			continue
 		}
 		path, info, err := fetcher.get(src.id)
 		if err != nil {
-			return Draft{}, fmt.Errorf("quoted image %q: %w", id, err)
+			if cerr := ctx.Err(); cerr != nil {
+				return Draft{}, cerr
+			}
+			continue // offline, not on the server yet, or gone
 		}
-		f, err := os.Open(path)
-		if err != nil {
-			return Draft{}, err
+		data, ok := readQuoteImage(path)
+		if !ok {
+			continue
 		}
-		data, err := io.ReadAll(io.LimitReader(f, quoteImageBytesMax+1))
-		cerr := f.Close()
-		if err != nil {
-			return Draft{}, err
-		}
-		if cerr != nil {
-			return Draft{}, cerr
-		}
-		total += len(data)
-		if len(data) > quoteImageBytesMax || total > quoteImagesTotalMax {
-			return Draft{}, ErrTooLarge
+		if total+len(data) > quoteImagesTotalMax {
+			break // over the total: keep what is copied, leave the rest out
 		}
 		format, pixels, err := imagefetch.Config(data)
 		if err == nil && format == "gif" {
 			pixels, err = imagefetch.GIFPixels(data)
 		}
-		if err != nil {
-			return Draft{}, fmt.Errorf("quoted image %q: %w", id, err)
-		}
-		if err := budget.TakeInline(int64(len(data)), pixels); err != nil {
-			return Draft{}, fmt.Errorf("quoted image %q: %w", id, err)
+		if err != nil || budget.TakeInline(int64(len(data)), pixels) != nil {
+			continue
 		}
 		if format != "gif" {
 			if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
-				return Draft{}, fmt.Errorf("quoted image %q: %w", id, err)
+				continue
 			}
 		}
 		ct, clean, cid, err := inlineImage(data)
 		if err != nil {
-			return Draft{}, fmt.Errorf("quoted image %q: %w", id, err)
+			continue
 		}
 		if _, _, err = s.addAttachment(ctx, d.ID, -1, info.Filename, ct, cid, clean); err != nil {
 			return Draft{}, err
 		}
+		total += len(data)
 		remap[id] = cid
 	}
 	orig.HTML = mail.ReplaceImages(projected, func(src string) string {
@@ -149,4 +143,15 @@ func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount in
 	ed, _, sig := mail.SplitDraft(d.HTML)
 	d.HTML = mail.JoinDraft(ed, quote, sig)
 	return s.saveDraft(ctx, d)
+}
+
+// readQuoteImage reads a cached source image, false when unreadable or over quoteImageBytesMax.
+func readQuoteImage(path string) ([]byte, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, false
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, quoteImageBytesMax+1))
+	return data, err == nil && len(data) <= quoteImageBytesMax
 }

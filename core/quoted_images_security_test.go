@@ -1,7 +1,9 @@
 package core
 
 import (
+	"encoding/binary"
 	"fmt"
+	"hash/crc32"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,32 +75,35 @@ func TestQuoteSwitchReopenRemoveAndCoexist(t *testing.T) {
 	}
 }
 
-func TestQuoteInvalidAndImageBudgetsRollback(t *testing.T) {
+func TestQuoteInvalidAndOverBudgetImagesAreDropped(t *testing.T) {
 	cases := map[string][]byte{"svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), "invalid": []byte("\x89PNG\r\n\x1a\nbroken"), "too large": make([]byte, quoteImageBytesMax+1)}
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
-			e, id := quotedFixture(t, `<img src="cid:x">`, map[string][]byte{"x": data})
-			_, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
-			require.Error(t, err)
-			assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
-			assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
-			entries, err := os.ReadDir(filepath.Join(e.dir, "drafts"))
-			if !os.IsNotExist(err) {
-				require.NoError(t, err)
-				assert.Empty(t, entries)
-			}
+			requireQuoteDropsBad(t, `<img src="cid:x">`, data)
 		})
 	}
+	t.Run("ambiguous", func(t *testing.T) {
+		e, id := quotedFixture(t, `<img src="cid:x"><img src="cid:ok">`, map[string][]byte{"x": logo(t, 1), "ok": logo(t, 9)})
+		_, err := e.s.db.Execute(bg, "UPDATE attachments SET content_id = '<x>' WHERE message_id = ?", id)
+		require.NoError(t, err)
+		d, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
+		require.NoError(t, err)
+		assert.Empty(t, d.Attachments)
+		assert.Empty(t, mail.CIDs(d.HTML))
+	})
 	t.Run("count", func(t *testing.T) {
+		parts := map[string][]byte{}
 		var html strings.Builder
 		for i := 0; i < quoteImageCountMax+1; i++ {
-			fmt.Fprintf(&html, `<img src="cid:x%d">`, i)
+			id := fmt.Sprintf("x%d", i)
+			parts[id] = logo(t, uint8(i))
+			fmt.Fprintf(&html, `<img src="cid:%s">`, id)
 		}
-		e, id := quotedFixture(t, html.String(), nil)
-		_, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
-		require.Error(t, err)
-		assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
-		assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
+		e, id := quotedFixture(t, html.String(), parts)
+		d, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
+		require.NoError(t, err)
+		assert.Len(t, d.Attachments, quoteImageCountMax)
+		assert.Len(t, mail.CIDs(d.HTML), quoteImageCountMax, "images past the count are left out")
 	})
 	t.Run("total", func(t *testing.T) {
 		parts := map[string][]byte{}
@@ -110,18 +115,16 @@ func TestQuoteInvalidAndImageBudgetsRollback(t *testing.T) {
 		}
 		e, id := quotedFixture(t, html.String(), parts)
 		big := withChunk(logo(t, 1), "tEXt", strings.Repeat("a", (quoteImagesTotalMax/6)+1))
+		at := 8 + 12 + 13 + 8 + (quoteImagesTotalMax / 6) + 1 // withChunk leaves the CRC zero
+		binary.BigEndian.PutUint32(big[at:], crc32.ChecksumIEEE(big[8+12+13+4:at]))
 		path := filepath.Join(t.TempDir(), "large.png")
 		require.NoError(t, os.WriteFile(path, big, 0600))
 		_, err := e.s.db.Execute(bg, "UPDATE attachments SET cache_path = ?, size = ? WHERE message_id = ?", path, len(big), id)
 		require.NoError(t, err)
-		_, err = e.s.NewDraft(bg, e.acc.ID, "reply", id)
-		require.Error(t, err)
-		assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
-		assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
-		entries, err := os.ReadDir(filepath.Join(e.dir, "drafts"))
-		if !os.IsNotExist(err) {
-			require.NoError(t, err)
-			assert.Empty(t, entries)
-		}
+		d, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
+		require.NoError(t, err)
+		require.Len(t, d.Attachments, 1, "the same bytes are stored once")
+		assert.Len(t, mail.CIDs(d.HTML), 5, "the image past the total is left out")
+		assert.NotContains(t, d.HTML, "cid:x5")
 	})
 }

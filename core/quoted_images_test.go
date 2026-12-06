@@ -1,18 +1,39 @@
 package core
 
 import (
+	"github.com/godwit-email/godwit/core/mail"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"testing"
 )
 
-func TestQuotedImagesMissingRollsBack(t *testing.T) {
-	e := newSendEnv(t, false)
-	raw := "From: a@example.org\r\nTo: alice@example.com\r\nMessage-ID: <missing-quote@example.org>\r\nSubject: X\r\nContent-Type: text/html\r\n\r\n<img src=\"cid:missing\">"
-	e.put(t, "INBOX", raw)
-	e.sync(t)
-	_, err := e.s.NewDraft(bg, e.acc.ID, "reply", e.idOf(t, "missing-quote@example.org"))
-	require.ErrorContains(t, err, "quoted image")
+// requireQuoteDropsBad replies to a mail quoting a bad image x next to a good
+// one: the reply is built with the good image only, and x is gone from the quote.
+func requireQuoteDropsBad(t *testing.T, html string, bad []byte) {
+	t.Helper()
+	parts := map[string][]byte{"ok": logo(t, 9)}
+	if bad != nil {
+		parts["x"] = bad
+	}
+	e, id := quotedFixture(t, html+`<img src="cid:ok">`, parts)
+	d, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
+	require.NoError(t, err)
+	require.Len(t, d.Attachments, 1, "only the good image is copied")
+	assert.Equal(t, []string{d.Attachments[0].ContentID}, mail.CIDs(d.HTML))
+	assert.NotContains(t, d.HTML, "cid:x")
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM drafts"))
+}
+
+func TestQuotedImagesMissingIsDropped(t *testing.T) {
+	requireQuoteDropsBad(t, `<img src="cid:x">`, nil)
+}
+
+func TestQuotedImagesStorageFailureRollsBack(t *testing.T) {
+	e, id := quotedFixture(t, `<img src="cid:x">`, map[string][]byte{"x": logo(t, 1)})
+	_, err := e.s.db.Execute(bg, "CREATE TRIGGER fail_quote BEFORE INSERT ON draft_attachments BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+	require.NoError(t, err)
+	_, err = e.s.NewDraft(bg, e.acc.ID, "reply", id)
+	require.ErrorContains(t, err, "disk full")
 	assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
 	assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
 }

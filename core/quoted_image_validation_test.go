@@ -8,12 +8,9 @@ import (
 	"image/color"
 	"image/gif"
 	"image/jpeg"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/godwit-email/godwit/core/mail"
-	"github.com/godwit-email/godwit/internal/imagefetch"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -67,36 +64,17 @@ func TestQuotedImageGIFValidation(t *testing.T) {
 	}
 	for name, data := range map[string][]byte{"truncated": valid[:len(valid)-1], "frames": quoteGIF(t, 51), "aggregate pixels": oversized} {
 		t.Run(name, func(t *testing.T) {
-			e, id := quotedFixture(t, `<img src="cid:x">`, map[string][]byte{"x": data})
-			_, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
-			require.Error(t, err)
-			if name == "frames" {
-				require.ErrorIs(t, err, imagefetch.ErrTooMany)
-			}
-			if name == "aggregate pixels" {
-				require.ErrorIs(t, err, imagefetch.ErrPixels)
-			}
-			assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
-			assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
-			entries, err := os.ReadDir(filepath.Join(e.dir, "drafts"))
-			if !os.IsNotExist(err) {
-				require.NoError(t, err)
-				assert.Empty(t, entries)
-			}
+			requireQuoteDropsBad(t, `<img src="cid:x">`, data)
 		})
 	}
 }
 
-func TestQuotedImageCorruptPNGRollsBack(t *testing.T) {
+func TestQuotedImageCorruptPNGIsDropped(t *testing.T) {
 	p := logo(t, 1)
 	pos := bytes.Index(p, []byte("IDAT"))
 	require.Greater(t, pos, 0)
 	p[pos+4] ^= 0xff
-	e, id := quotedFixture(t, `<img src="cid:x">`, map[string][]byte{"x": p})
-	_, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
-	require.Error(t, err)
-	assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
-	assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
+	requireQuoteDropsBad(t, `<img src="cid:x">`, p)
 }
 
 func TestQuotedImageJPEGWebPValidation(t *testing.T) {
@@ -112,12 +90,7 @@ func TestQuotedImageJPEGWebPValidation(t *testing.T) {
 			require.Len(t, d.Attachments, 1)
 		})
 		t.Run(name+" corrupt", func(t *testing.T) {
-			bad := append([]byte(nil), data[:len(data)-10]...)
-			e, id := quotedFixture(t, `<img src="cid:x">`, map[string][]byte{"x": bad})
-			_, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
-			require.Error(t, err)
-			assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
-			assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
+			requireQuoteDropsBad(t, `<img src="cid:x">`, append([]byte(nil), data[:len(data)-10]...))
 		})
 	}
 }

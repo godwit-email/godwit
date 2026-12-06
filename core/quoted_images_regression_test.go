@@ -29,13 +29,15 @@ func quotedFixture(t *testing.T, html string, parts map[string][]byte) (*sendEnv
 	return e, e.idOf(t, "image-fixture@example.org")
 }
 
-func TestQuoteOversizedHTMLWithImageFailsClosed(t *testing.T) {
+func TestQuoteOversizedHTMLWithImageQuotesWithoutImages(t *testing.T) {
 	e, id := quotedFixture(t, `<img src="cid:x">`, map[string][]byte{"x": logo(t, 1)})
 	_, err := e.s.db.Execute(bg, "UPDATE messages SET body_html = ? WHERE id = ?", strings.Repeat("x", 2<<20)+`<img src="cid:x">`, id)
 	require.NoError(t, err)
-	_, err = e.s.NewDraft(bg, e.acc.ID, "reply", id)
-	require.Error(t, err)
-	assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
+	d, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
+	require.NoError(t, err)
+	assert.Empty(t, d.Attachments)
+	assert.Empty(t, mail.CIDs(d.HTML))
+	assert.Contains(t, d.HTML, "xxxx", "the text is still quoted")
 	assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
 	entries, err := os.ReadDir(filepath.Join(e.dir, "drafts"))
 	if !os.IsNotExist(err) {
@@ -44,16 +46,12 @@ func TestQuoteOversizedHTMLWithImageFailsClosed(t *testing.T) {
 	}
 }
 
-func TestQuoteOversizedPixelsRollsBack(t *testing.T) {
+func TestQuoteOversizedPixelsIsDropped(t *testing.T) {
 	image := logo(t, 1)
 	binary.BigEndian.PutUint32(image[16:20], 100000)
 	binary.BigEndian.PutUint32(image[20:24], 100000)
 	binary.BigEndian.PutUint32(image[29:33], crc32.ChecksumIEEE(image[12:29]))
-	e, id := quotedFixture(t, `<img src="cid:x">`, map[string][]byte{"x": image})
-	_, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
-	require.Error(t, err)
-	assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
-	assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
+	requireQuoteDropsBad(t, `<img src="cid:x">`, image)
 }
 
 func TestQuoteDuplicateReferencesAndSharedBytes(t *testing.T) {
