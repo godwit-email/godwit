@@ -128,3 +128,21 @@ func TestQuoteInvalidAndOverBudgetImagesAreDropped(t *testing.T) {
 		assert.NotContains(t, d.HTML, "cid:x5")
 	})
 }
+
+// The mcp role may reply but not download attachments: its reply copies only
+// quoted images already on this device, where the user's own reply fetches them.
+func TestQuoteMCPReplyDownloadsNothing(t *testing.T) {
+	e, id := quotedFixture(t, `<img src="cid:x">`, map[string][]byte{"x": logo(t, 1)})
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM attachments WHERE cache_path IS NOT NULL AND cache_path != ''"), "the fixture's image is not cached")
+	d, err := e.s.NewDraft(WithExternalSource(bg, AuditMCP), e.acc.ID, "reply", id)
+	require.NoError(t, err)
+	assert.Empty(t, d.Attachments)
+	assert.Empty(t, mail.CIDs(d.HTML))
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM attachments WHERE cache_path IS NOT NULL AND cache_path != ''"), "nothing was downloaded")
+	d, err = e.s.NewDraft(bg, e.acc.ID, "reply", id)
+	require.NoError(t, err)
+	assert.Len(t, d.Attachments, 1, "the user's own reply downloads and copies it")
+	d, err = e.s.NewDraft(WithExternalSource(bg, AuditMCP), e.acc.ID, "reply", id)
+	require.NoError(t, err)
+	assert.Len(t, d.Attachments, 1, "once on this device, the mcp reply copies it too")
+}

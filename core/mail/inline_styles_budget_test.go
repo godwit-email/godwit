@@ -105,3 +105,15 @@ func TestProjectQuoteImagesDropsImagesOnInlinerFallback(t *testing.T) {
 	require.False(t, ok, "over the node limit the inliner falls back")
 	require.Empty(t, CIDs(ProjectQuoteImages(big, cids)))
 }
+
+// A rule whose selector the inliner cannot apply may still hide an image in the
+// received mail: the projection fails closed rather than copying it.
+func TestProjectQuoteImagesFailsClosedOnUnsupportedHidingSelector(t *testing.T) {
+	cids := map[string]bool{"x": true}
+	hidden := `<style>img[alt=private]{display:none}</style><img alt="private" src="cid:x">`
+	require.Empty(t, CIDs(ProjectQuoteImages(hidden, cids)))
+	coloured := `<style>img[alt=private]{color:red}</style><img alt="private" src="cid:x">`
+	require.Equal(t, []string{"x"}, CIDs(ProjectQuoteImages(coloured, cids)), "a skipped rule that cannot hide changes nothing")
+	media := `<style>@media (max-width:600px){.m{display:none}}</style><img class="m" src="cid:x">`
+	require.Equal(t, []string{"x"}, CIDs(ProjectQuoteImages(media, cids)), "a narrow-screen rule does not hide the quote's image")
+}

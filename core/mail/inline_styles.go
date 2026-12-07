@@ -111,7 +111,13 @@ func inlineStyles(src string, preserveVisibility bool) (out string, ok bool) {
 				if len(sel) > maxInlineSelectorBytes {
 					return src, false
 				}
-				if s, ok := parseSelector(sel); ok {
+				s, ok := parseSelector(sel)
+				if !ok && preserveVisibility && hidesContent(r) {
+					// A selector the inliner cannot apply may still hide an
+					// image: the cascade is not complete, so fail closed.
+					return src, false
+				}
+				if ok {
 					if len(s.compounds) > maxInlineSelectorDepth {
 						return src, false
 					}
@@ -205,6 +211,20 @@ func inlineStyles(src string, preserveVisibility bool) (out string, ok bool) {
 		return src, false
 	}
 	return sb.b.String(), true
+}
+
+// hidesContent reports whether r can hide what it matches: a display:none or
+// a hidden or collapsed visibility. (Conditional at-rules are not counted: a
+// template's @media rule hides for narrow screens, not in the quote.)
+func hidesContent(r *cssRule) bool {
+	for _, d := range r.decls {
+		v := strings.ToLower(strings.TrimSpace(d.value))
+		if d.prop == "display" && strings.Contains(v, "none") ||
+			d.prop == "visibility" && (strings.Contains(v, "hidden") || strings.Contains(v, "collapse")) {
+			return true
+		}
+	}
+	return false
 }
 
 // plainDeclarations partitions declarations by importance, preserving their

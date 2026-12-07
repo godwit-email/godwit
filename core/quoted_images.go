@@ -62,6 +62,10 @@ func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount in
 	}
 	fetcher := s.newAttachmentFetcher(ctx)
 	defer fetcher.close()
+	// The mcp role may reply but not download attachments (rpc/roles.go): for
+	// it, only images already on this device are copied.
+	src, _ := ctx.Value(externalSourceKey{}).(string)
+	fetcher.cacheOnly = src == AuditMCP && uiSessionFromContext(ctx) == nil
 	remap := map[string]string{}
 	tried := map[string]bool{}
 	budget := imagefetch.NewBudget()
