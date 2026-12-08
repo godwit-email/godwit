@@ -409,6 +409,11 @@ func (s *syncRun) publishInboxArrivals(ctx context.Context, f *folder) {
 		delete(s.r.inboxArrivals, f.id)
 	}
 	if len(s.r.received) > 0 {
+		// Receive rules start now, not at the round's end, so they act on the
+		// mail before notifications read the inbox NotifyWait later.
+		if s.r.core != nil {
+			s.r.core.ArrivalsLogged()
+		}
 		s.bus.Publish(events.Event{Type: events.MessageReceived, AccountID: s.a.id, MessageIDs: s.r.received, ThreadIDs: s.r.threads})
 		s.r.received, s.r.threads = nil, nil
 	}

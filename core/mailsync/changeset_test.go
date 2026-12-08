@@ -649,6 +649,8 @@ func TestInboxArrivalPublishesBeforeOtherFoldersFinish(t *testing.T) {
 
 	inRaw, arRaw := raw("new-in@x"), raw("new-ar@x")
 	var midSync []int64
+	var midWakes int
+	core := &wakeCore{}
 	e.fake.OnSync = func(_ backend.SyncRequest, commit func(backend.Page) error) (bool, error) {
 		if err := commit(backend.Page{
 			Changes: []backend.Change{
@@ -663,8 +665,10 @@ func TestInboxArrivalPublishesBeforeOtherFoldersFinish(t *testing.T) {
 		}); err != nil {
 			return false, err
 		}
-		// Before Archive commits, INBOX's arrival is already announced and logged.
+		// Before Archive commits, INBOX's arrival is already announced and logged,
+		// and its receive rules woken.
 		midSync = received(e.events())
+		midWakes = core.wakes
 		if err := commit(backend.Page{
 			Changes: []backend.Change{
 				backend.MessageAppeared{
@@ -680,11 +684,13 @@ func TestInboxArrivalPublishesBeforeOtherFoldersFinish(t *testing.T) {
 		}
 		return false, nil
 	}
-	e.sync()
+	_, err := mailsync.Fetch(e.ctx, e.db, e.recv, acct, e.bus, nil, core)
+	require.NoError(t, err)
 
 	inID := e.id("new-in@x")
 	arID := e.id("new-ar@x")
 	assert.Equal(t, []int64{inID}, midSync, "INBOX arrival published before Archive synced")
+	assert.Equal(t, 1, midWakes, "receive rules woken before Archive synced")
 	assert.Equal(t, []int64{arID}, received(e.events()), "only Archive arrival published at round end")
 	assert.Equal(t, [][]any{{int64(1)}}, e.rows("SELECT count(*) FROM events_log WHERE type = 'message.received' AND message_id = ?", inID))
 	assert.Equal(t, [][]any{{int64(1)}}, e.rows("SELECT count(*) FROM events_log WHERE type = 'message.received' AND message_id = ?", arID))
@@ -709,7 +715,7 @@ func TestInboxArrivalPublishesBeforeOtherFoldersFinish(t *testing.T) {
 		}
 		return false, dropped
 	}
-	_, err := mailsync.Sync(e.ctx, e.db, e.recv, acct, e.bus)
+	_, err = mailsync.Sync(e.ctx, e.db, e.recv, acct, e.bus)
 	require.ErrorIs(t, err, dropped)
 	inID2 := e.id("new-in2@x")
 	assert.Equal(t, []int64{inID2}, received(e.events()))
@@ -720,3 +726,13 @@ func TestInboxArrivalPublishesBeforeOtherFoldersFinish(t *testing.T) {
 	assert.Empty(t, received(e.events()), "retry does not re-publish INBOX arrival")
 	assert.Equal(t, [][]any{{int64(1)}}, e.rows("SELECT count(*) FROM events_log WHERE type = 'message.received' AND message_id = ?", inID2))
 }
+
+// wakeCore is core's part in a sync that counts ArrivalsLogged.
+type wakeCore struct{ wakes int }
+
+func (c *wakeCore) Keep(string, []byte) error { return nil }
+func (c *wakeCore) Drop([]string)             {}
+func (c *wakeCore) MergedReplyDate(context.Context, []int64) (int64, error) {
+	return 0, nil
+}
+func (c *wakeCore) ArrivalsLogged() { c.wakes++ }
