@@ -176,7 +176,9 @@ func (n *MailNotifier) notifyBatch(ctx context.Context, acc int64, got *arrivals
 		if ctx.Err() == nil {
 			n.logf("notify: account %d: reading new mail: %v", acc, err)
 		}
-		return
+		if len(msgs) == 0 { // the ones read still notify
+			return
+		}
 	}
 	blockedSenders, err := n.svc.BlockedSenders(ctx) // the stored list: a block takes effect at once
 	if err != nil && ctx.Err() == nil {
@@ -243,7 +245,8 @@ func (n *MailNotifier) notifyBatch(ctx context.Context, acc int64, got *arrivals
 	}
 }
 
-// inboxArrivals are the arrived messages that are in an inbox-role folder.
+// inboxArrivals are the arrived messages that are in an inbox-role folder. With
+// an error, out still holds those it could read.
 func inboxArrivals(ctx context.Context, svc MailNotifierService, acc int64, got *arrivals) ([]core.MessageSummary, error) {
 	fs, err := svc.ListFolders(ctx, acc)
 	if err != nil {
@@ -301,8 +304,8 @@ func inboxArrivals(ctx context.Context, svc MailNotifierService, acc int64, got 
 			}
 		}
 	}
-	if len(out) == 0 && len(want) > 0 && lastErr != nil {
-		return nil, lastErr
+	if len(want) == 0 { // every arrival resolved: a thread merged away cost nothing
+		lastErr = nil
 	}
-	return out, nil
+	return out, lastErr
 }

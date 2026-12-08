@@ -391,9 +391,7 @@ func (s *syncRun) commit(p backend.Page) error {
 		s.a.cursor = string(p.Account)
 	}
 	for f := range states {
-		if err := s.publishInboxArrivals(ctx, f); err != nil {
-			return err
-		}
+		s.publishInboxArrivals(ctx, f)
 	}
 	return nil
 }
@@ -402,19 +400,18 @@ func (s *syncRun) commit(p backend.Page) error {
 // the inbox's state commits, instead of waiting for every other folder in a
 // full sync to finish. Only for location-identity accounts (!s.stable), where
 // a message's folder membership is complete with its own folder.
-func (s *syncRun) publishInboxArrivals(ctx context.Context, f *folder) error {
+func (s *syncRun) publishInboxArrivals(ctx context.Context, f *folder) {
 	if s.stable || s.older != 0 || s.bus == nil || !f.synced || !s.r.inboxArrivals[f.id] {
-		return nil
+		return
 	}
-	if err := s.r.logFolderArrivals(ctx, s.db, s.a.id, f.id); err != nil {
-		return err
+	// A failure must not stop the round: the markers left wait for its logArrivals.
+	if err := s.r.logFolderArrivals(ctx, s.db, s.a.id, f.id); err == nil {
+		delete(s.r.inboxArrivals, f.id)
 	}
-	delete(s.r.inboxArrivals, f.id)
 	if len(s.r.received) > 0 {
 		s.bus.Publish(events.Event{Type: events.MessageReceived, AccountID: s.a.id, MessageIDs: s.r.received, ThreadIDs: s.r.threads})
 		s.r.received, s.r.threads = nil, nil
 	}
-	return nil
 }
 
 func (s *syncRun) folder(ref backend.FolderRef) (*folder, error) {
@@ -522,7 +519,7 @@ func (s *syncRun) flushStash(ctx context.Context, f *folder) error {
 		if err := s.writeState(ctx, f, st); err != nil {
 			return err
 		}
-		return s.publishInboxArrivals(ctx, f)
+		s.publishInboxArrivals(ctx, f)
 	}
 	return nil
 }

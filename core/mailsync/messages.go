@@ -148,6 +148,8 @@ const ownMail = "(EXISTS (SELECT 1 FROM message_locations l JOIN folders f ON f.
 // logArrivals publishes imports only after a complete folder round, and clears
 // their durable markers in the same transaction. A stopped round leaves them
 // for the next sync, whose folder discovery precedes receive rules and hooks.
+// Inbox arrivals of a location-identity account may already be logged
+// mid-round, by logFolderArrivals.
 func (r *result) logArrivals(ctx context.Context, db *store.DB, accountID int64) error {
 	return r.logArrivalsIn(ctx, db, accountID, 0)
 }
