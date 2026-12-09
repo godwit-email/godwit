@@ -54,7 +54,7 @@
 - **托盘图标**：`style.Color{A: 255}` 这种字面量在 1.0 的样式属性里会被忽略（没有内部的"已设置"标记），托盘图标变成透明，改用 `style.RGB(0, 0, 0)`。
 - **Page 整块重建打断进行中的操作（已知代价）**：任何后台事件投递的函数都会 Bump，设置页、侧栏这些 Page 随之重建。
   - 设置页里正在拖的排序列表（标签、规则）会被取消；测试在按住期间只推进窗口时钟。
-  - 打开着的下拉菜单所属的控件被换掉后，菜单项写进的是旧信号。`kit.SelectWith` 现在按字段（`FieldOf`）把选择交给同一字段最新的下拉框（`choosers`）。
+  - 打开着的下拉菜单所属的控件被换掉后，菜单项写进的是旧信号。`kit.SelectWith` 现在按字段（`FieldOf`）把选择交给同一字段最新的下拉框（`choosers`）。选项存在渲染里的局部变量时（`settingPick` 的多数调用处），新下拉框不认得旧菜单，旧控件的 OnChange 也随元素销毁了：`SelectOpts.OnChoose` 由菜单项直接调用，`settingPick` 用它从信号取值后保存（`TestSettingPickMenuAcrossRemake`）。
   - MyGo 代码编辑器的 `editor.State` 里带着编辑器实例：同一个 State 重建时，旧编辑器的清理会把新编辑器的 Context 置空，之后一滚动就空指针崩溃。HTML 签名模式改为每次构建用新的 State，只共享 Buffer。
   - AI 总结、翻译和技能输出是流式的，原来每段文字都要通过 `a.post` 投递，而 `live.Post` 每投递一次就 Bump 一次，整个消息头（`messageHead`，一个 Page）跟着重建。总结卡片于是每段都塌一帧，下面的正文 web view 上下跳。现在第一段文字到达时 Bump（卡片要从"思考中"切到有内容），之后的片段改用 `live.Typed()`；投递的函数里调过 `Typed`，`live.Post` 就不再补 Bump；在窗口外调用的 `Typed` 也按 `Typed` 转投给窗口。回归测试是 `TestSummaryChunkKeepsTheHead`，按 `Stats().Made` 检查一段文字新建了多少节点。
   - 以后要根治，就把这些 Page 拆成 `live.On`/`live.F`，或者让后台事件只在改了可见状态时 Bump。

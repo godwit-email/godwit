@@ -671,10 +671,6 @@ func (m *modelsView) modelPicker(f *modelForm, p picker) {
 	c := ui.Current()
 	t, th := theme.Of(), ui.Untrack(c.Theme)
 	many := len(p.offered) > manyModels
-	shown := p.offered
-	if many {
-		shown = p.view.filter(p.offered, f.names, p.on)
-	}
 	manual := func() {
 		ui.Row().Style(style.Gap(th.Space(1)), style.Align(style.Center)).Children(func() {
 			kit.Input(live.Sig(p.manual), kit.InputOpts{Mono: true, Placeholder: i18n.T("settings.models.manual"), Flat: true, Size: kit.SizeSm}).OnSubmit(func() { live.Sync(); defer live.Bump(); p.add() }).
@@ -691,7 +687,7 @@ func (m *modelsView) modelPicker(f *modelForm, p picker) {
 			manual()
 		})
 	}
-	chips := func() {
+	chips := func(shown []string) {
 		ui.Row().Style(style.Wrap(true), style.Gap(th.Space(1.5)), style.Align(style.Center)).Children(func() {
 			for _, name := range shown {
 				on := p.on(name)
@@ -736,14 +732,19 @@ func (m *modelsView) modelPicker(f *modelForm, p picker) {
 	if many {
 		ui.Column().Style(style.Width(style.Fill), style.MaxHeight(th.Space(50)), style.Overflow(style.Clip)).Children(func() { // six rows of chips
 			ui.ScrollView().Style(style.Shrink(1)).Children(func() {
-				if len(shown) == 0 {
-					kit.Text(i18n.T("settings.models.filter.none"), t.Text.Xs).Style(style.TextColor(t.Muted))
-				}
-				chips()
+				// The filter's typing only Types, which remakes no Page: the chips follow the query here.
+				shown := func() []string { return p.view.filter(p.offered, f.names, p.on) }
+				live.On(func() string { return strings.Join(shown(), "\n") }, func(string) {
+					shown := shown()
+					if len(shown) == 0 {
+						kit.Text(i18n.T("settings.models.filter.none"), t.Text.Xs).Style(style.TextColor(t.Muted))
+					}
+					chips(shown)
+				})
 			})
 		})
 	} else {
-		chips()
+		chips(p.offered)
 	}
 	if id := f.lastModel[p.cap]; id != "" { // the last chip menu test, named
 		r := f.modelTests[p.cap+"\n"+id]

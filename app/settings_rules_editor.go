@@ -763,6 +763,9 @@ func (v *rulesView) actionRow(i int, labels []kit.Option[string]) {
 // fitActions clears what each action's kind does not use and fills in what
 // it needs: a label, a file action's folder and naming.
 func (v *rulesView) fitActions() {
+	if !v.editing { // a saved rule's actions are being written off the UI thread (commit)
+		return
+	}
 	d := &v.edit.Doc
 	for i := range d.Actions {
 		ac := &d.Actions[i]

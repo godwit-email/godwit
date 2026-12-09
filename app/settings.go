@@ -575,11 +575,16 @@ func reorderList[T any, K comparable](items func() []T, key func(T) K, label fun
 
 // settingPick is settingSelect whose choice changed hears, *sel set.
 func settingPick[T comparable](label string, sel *T, opts []kit.Option[T], changed func()) ui.Element {
-	return settingSelect(label, sel, opts).OnChange(func() {
+	sig := live.SigChoice(sel)
+	// sel is often a variable of the render, which no later select edits: a
+	// menu left open as the page was made anew chooses in this one, after
+	// its Sig let go of sel, so the choice is taken from the signal itself.
+	return kit.SelectWith(kit.SelectOpts{MinWidth: theme.SettingsControlWidth, MaxWidth: theme.SettingsSelectMax, Flat: true, OnChoose: func() {
 		live.Sync()
+		*sel = sig.Peek()
 		defer live.Bump()
 		changed()
-	})
+	}}, sig, opts).Label(label)
 }
 
 // privacyView is a page of 隐私与安全: masking with its log (the keychain's

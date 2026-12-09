@@ -226,6 +226,9 @@ func TestViewWhyAndRemove(t *testing.T) {
 	// Held under the pointer past its window, the toast stays but its undo goes.
 	h.click(i18n.T("view.remove"))
 	h.waitMail("it gone again", func() bool { return len(h.items()) == 0 })
+	h.see(i18n.Tf("view.removed", "Acme"))
+	h.tt.Advance(theme.MotionBase) // the toast in its place, not still coming in, before the pointer goes over it
+	h.tt.Frame()
 	title, _ := h.tt.Find(i18n.Tf("view.removed", "Acme"))
 	h.tt.MoveTo(ui.Point{X: title.X + 1, Y: title.Y + 1})
 	h.advance(viewUndoWindow + time.Second)

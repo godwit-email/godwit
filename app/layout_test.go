@@ -235,3 +235,20 @@ func TestSidebarFolderFoldSaved(t *testing.T) {
 		t.Fatal("re-expanded folders should start open after restart")
 	}
 }
+
+// A select's menu still open as its page is made anew (a background
+// update) chooses for the new select: a choice held in a variable of the
+// render, not a field, is saved too.
+func TestSettingPickMenuAcrossRemake(t *testing.T) {
+	h, _ := withAccount(t)
+	h.openSettings("general")
+	h.click(i18n.T("settings.list_order.sender")) // the select, by the choice it shows
+	subject := i18n.T("settings.list_order.subject")
+	if !slices.Contains(h.tt.Menu(), subject) {
+		t.Fatalf("the menu is not open: %q", h.tt.Menu())
+	}
+	live.Bump() // the settings page is made anew under the menu
+	h.tt.Frame()
+	h.click(subject)
+	h.until("the order saved", func() bool { return h.app.settings.ListRowOrder == core.ListRowSubject })
+}

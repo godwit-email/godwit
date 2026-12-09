@@ -846,6 +846,7 @@ func TestModelsPickerFilterAndRefresh(t *testing.T) {
 	if got := v.view.filter(f.offered, f.names, v.on); len(got) != 10 {
 		t.Fatalf("by ID, any case: %q", got)
 	}
+	h.until("the chips follow the filter as it is typed", func() bool { return !h.tt.HasText("vendor/m-05") && h.tt.HasText("vendor/m-15") })
 	h.click("仅已选")
 	if got := v.view.filter(f.offered, f.names, v.on); got != nil {
 		t.Fatalf("chosen and matching: %q", got)

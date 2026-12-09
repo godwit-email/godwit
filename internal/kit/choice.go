@@ -179,6 +179,10 @@ type SelectOpts struct {
 	Size               Size
 	MinWidth, MaxWidth float32
 	Flat               bool
+	// OnChoose hears a new choice, the signal set, as OnChange does, but
+	// also from a menu left open as the select was made anew, whose
+	// element's handlers are gone with it.
+	OnChoose func()
 }
 
 // selectFace makes e a select's face showing current: the input frame with
@@ -229,6 +233,9 @@ func SelectWith[T comparable](o SelectOpts, sel *ui.Signal[T], opts []Option[T])
 		if v != sel.Peek() {
 			sel.Set(v)
 			trigger.SetChanged()
+			if o.OnChoose != nil {
+				o.OnChoose()
+			}
 		}
 	}
 	// A menu open as its select is made anew (its page is) chooses in the new one.

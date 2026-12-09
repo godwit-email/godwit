@@ -916,8 +916,9 @@ func (o *onboarding) pickView() {
 				Autocomplete: true, Suggest: live.F(o.emailSuggestions), Leading: leading, Trailing: detected, Box: &box})
 			in.Label(i18n.T("onboarding.email"))
 			box.Style(style.Grow(1)).Style(style.MinWidth(0))
-			if o.focusEmail {
+			if o.focusEmail { // the caret before a prefilled domain: not where the platform puts it (the end, on Windows)
 				in.Focus()
+				in.SetTextSelection(0, 0)
 				o.focusEmail = false
 			}
 			in.OnChange(func() {
