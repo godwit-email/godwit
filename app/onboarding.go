@@ -922,12 +922,13 @@ func (o *onboarding) pickView() {
 				o.focusEmail = false
 			}
 			if len(o.prov.Domains) > 0 && o.email == "@"+o.prov.Domains[0] {
-				// Made anew with the focus (its page is), the field gets it back
-				// after it is mounted, with the caret at the end: before the
-				// domain still, as long as nothing was typed.
+				// Before the domain while nothing was typed, however the field
+				// gets the focus: given back as its page is made anew, or late,
+				// as the step it is in comes in. Set again once it is mounted.
 				pre := o.email
+				in.SetTextSelection(0, 0)
 				ui.Current().Post(func() {
-					if o.email == pre && in.Focused() {
+					if o.email == pre {
 						in.SetTextSelection(0, 0)
 					}
 				})

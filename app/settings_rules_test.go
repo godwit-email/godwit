@@ -698,20 +698,22 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 	if inked() {
 		t.Fatal("hover edit shown before hovering")
 	}
-	h.still()
-	r, ok := h.tt.Find("供应商账单") // not a template's name: Find would hover that card
-	if !ok {
-		t.Fatal("rule row not found")
-	}
-	h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
-	h.tt.Frame()
-	for range 10 { // the fade in, in steps with frames: one jump of the clock does not finish it (Linux)
-		h.tt.Advance(100 * time.Millisecond)
-		h.tt.Frame()
-	}
-	if !inked() {
-		t.Fatal("hover edit not shown on hover")
-	}
+	// The pointer onto the row, again should the page be made anew under it
+	// (a background update), which leaves the new row unhovered until it moves.
+	h.until("hover edit shown on hover", func() bool {
+		h.still()
+		r, ok := h.tt.Find("供应商账单") // not a template's name: Find would hover that card
+		if !ok {
+			return false
+		}
+		h.tt.MoveTo(ui.Point{})
+		h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+		for range 10 { // the fade in, in steps with frames: one jump of the clock does not finish it (Linux)
+			h.tt.Advance(100 * time.Millisecond)
+			h.tt.Frame()
+		}
+		return inked()
+	})
 	h.click(i18n.T("settings.rules.edit"))
 	h.see("保存")
 	if !h.app.pages[PageSettings].(*settingsPage).rules.editing {

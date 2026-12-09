@@ -668,7 +668,8 @@ func TestSettingsPrivacyAndAbout(t *testing.T) {
 	h.plat.gh = true
 	h.plat.mu.Unlock()
 	h.openSettings("masking")
-	h.openSettings("about")
+	sp := h.openSettings("about")
+	h.until("gh found", func() bool { return sp.gh }) // asked off the UI thread as the page opens
 	h.click("加星标")
 	h.called("StarRepo")
 	h.see("GitHub") // starred: a link like the others
