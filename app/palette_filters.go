@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -205,11 +206,14 @@ func filterGroup(kind string) string {
 	return i18n.T("palette.filter.status")
 }
 
-// chips are the filters chosen, before the search box.
+// chips are the filters chosen, before the search box, made anew as they
+// change: the panel around them, and its box, stay.
 func (p *palette) chips() {
-	for i, f := range p.filters {
-		kit.PaletteChip(f.label, i18n.Tf("palette.filter.remove", f.label)).OnClick(func() { defer live.Bump(); p.removeFilter(i) })
-	}
+	live.On(func() string { return fmt.Sprint(p.filters) }, func(string) {
+		for i, f := range p.filters {
+			kit.PaletteChip(f.label, i18n.Tf("palette.filter.remove", f.label)).OnClick(func() { defer live.Bump(); p.removeFilter(i) })
+		}
+	})
 }
 
 // filterList is the palette's body while / shows the filters.

@@ -1949,9 +1949,39 @@ func TestReaderRecipientDetailsLong(t *testing.T) {
 func (h *harness) hover(label string) {
 	h.t.Helper()
 	h.until(fmt.Sprintf("an element %q", label), func() bool { _, ok := h.tt.Find(label); return ok })
+	h.still()
 	r, _ := h.tt.Find(label)
 	h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
-	h.tt.Advance(900 * time.Millisecond)
+	h.tt.Frame()
+	for range 9 { // in steps, with frames: the tooltip's delay passed in one jump does not show it (Linux)
+		h.tt.Advance(100 * time.Millisecond)
+		h.tt.Frame()
+	}
+}
+
+// hoverSee hovers label until text shows: the element hovered may be made
+// anew under a still pointer (a write's end remaking its page), which then
+// hovers nothing until the pointer moves, as a user's would.
+func (h *harness) hoverSee(label, text string) {
+	h.t.Helper()
+	h.until(fmt.Sprintf("text %q on hovering %q", text, label), func() bool {
+		if h.tt.HasText(text) {
+			return true
+		}
+		h.tt.MoveTo(ui.Point{})
+		h.hover(label)
+		return h.tt.HasText(text)
+	})
+}
+
+// still runs frames past a motion's length, so what moves or resizes (a
+// thread's part growing to its body) is where it ends before the pointer
+// goes to it.
+func (h *harness) still() {
+	for range 3 {
+		h.tt.Advance(theme.MotionBase)
+		h.tt.Frame()
+	}
 }
 
 func TestReaderSecuritySpoofingWarning(t *testing.T) {
@@ -2038,8 +2068,7 @@ func TestReaderSecurityManualAdjustment(t *testing.T) {
 	h.until("manual safe applied", func() bool {
 		return h.app.mail.reader.msgs[0].Security.Reason == "manual_safe"
 	})
-	h.hover(i18n.T("reader.security.manual_safe_badge"))
-	h.see(i18n.T("reader.security.manual_safe_desc"))
+	h.hoverSee(i18n.T("reader.security.manual_safe_badge"), i18n.T("reader.security.manual_safe_desc"))
 	// Off the badge before it is made anew: MyGo's tooltip takes the new
 	// badge, at the old one's node, for the one it shows still.
 	h.tt.MoveTo(ui.Point{})
@@ -2051,8 +2080,7 @@ func TestReaderSecurityManualAdjustment(t *testing.T) {
 	h.until("manual warning applied", func() bool {
 		return h.app.mail.reader.msgs[0].Security.Reason == "manual_warning"
 	})
-	h.hover(i18n.T("reader.security.manual_warning_badge"))
-	h.see(i18n.T("reader.security.manual_warning_desc"))
+	h.hoverSee(i18n.T("reader.security.manual_warning_badge"), i18n.T("reader.security.manual_warning_desc"))
 
 	// 3. Reset security classification
 	h.app.mail.reader.applySecurity(m.ID, "")

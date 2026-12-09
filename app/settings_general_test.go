@@ -375,13 +375,10 @@ func TestSettingsProxyMode(t *testing.T) {
 	}
 	pick("自定义")
 	h.until("custom again", func() bool { return h.app.settings.ProxyMode == "custom" })
-	st, err = h.env.Svc.GetSettings(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.ProxyMode != "custom" || st.ProxyURL != "socks5://127.0.0.1:7890" {
-		t.Errorf("stored %q %q, want custom socks5://127.0.0.1:7890", st.ProxyMode, st.ProxyURL)
-	}
+	h.until("custom stored, with its address", func() bool { // the page saves off the UI thread
+		st, err = h.env.Svc.GetSettings(context.Background())
+		return err == nil && st.ProxyMode == "custom" && st.ProxyURL == "socks5://127.0.0.1:7890"
+	})
 	// 不使用代理的主机: comma-separated, saved as entries
 	h.see("不使用代理的主机")
 	h.fillRow("不使用代理的主机", "*.corp.example, 10.0.0.0/8 mail.lan")

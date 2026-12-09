@@ -1509,6 +1509,11 @@ func TestEmptyFolderLoadingOlder(t *testing.T) {
 	f := h.folderOf(accs[0], "trash")
 	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{FolderID: f.ID}}) })
 	h.until("the folder", func() bool { return h.app.mail.view.FolderID == f.ID && !h.app.mail.list.loading })
+	// its own fetch of older mail over first, or its end would take back the loading set below
+	h.until("its fetch over", func() bool {
+		o := &h.app.mail.older
+		return !o.read.loading && (o.done[f.ID] || o.err != nil || o.notYet == f.ID)
+	})
 	h.post(func() { h.app.mail.older.read.loading = true })
 	h.advance(refreshEvery)
 	for _, s := range h.tt.Texts() {

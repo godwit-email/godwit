@@ -697,6 +697,7 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 	if inked() {
 		t.Fatal("hover edit shown before hovering")
 	}
+	h.still()
 	r, ok := h.tt.Find("供应商账单") // not a template's name: Find would hover that card
 	if !ok {
 		t.Fatal("rule row not found")

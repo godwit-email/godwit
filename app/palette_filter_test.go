@@ -58,6 +58,7 @@ func TestPaletteFilterChips(t *testing.T) {
 
 	h.tt.Key(0, ui.KeyBackspace) // takes 已标星 off
 	h.see("邮件 · 1")
+	h.until("its chip gone", func() bool { return !h.tt.HasText("移除「已标星」") })
 
 	h.typeText("invoice")
 	h.see("邮件 · 1")
@@ -66,6 +67,7 @@ func TestPaletteFilterChips(t *testing.T) {
 	h.see("邮件 · 1")
 
 	h.click("移除「有附件」")
+	h.until("its chip gone", func() bool { return !h.tt.HasText("移除「有附件」") })
 	h.see("最近")
 	h.see("写邮件")
 }
