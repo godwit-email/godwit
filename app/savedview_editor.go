@@ -480,15 +480,15 @@ func (e *viewEditor) condRow(cd *core.RuleCondition) {
 		ruleSelect(i18n.T("settings.rules.op"), &cd.Op, []kit.Option[string]{is, notContains}, theme.RuleOpWidth)
 		ruleSelect(i18n.T("settings.rules.folder"), &cd.Value, roles, 0)
 	case core.FieldReply:
-		op := cd.Op
 		ruleSelect(i18n.T("settings.rules.field.reply"), &cd.Op, []kit.Option[string]{
-			{Value: core.OpIs, Label: i18n.T("view.field.reply.unreplied")}, {Value: core.OpOlderThan, Label: i18n.T("view.field.reply.waiting")}}, 0)
-		if cd.Op != op {
-			cd.Value = core.ViewReplyUnreplied
+			{Value: core.OpIs, Label: i18n.T("view.field.reply.unreplied")}, {Value: core.OpOlderThan, Label: i18n.T("view.field.reply.waiting")}}, 0).OnChange(func() {
+			live.Sync() // the choice in cd.Op
+			defer live.Bump()
+			cd.Value = core.ViewReplyUnreplied // the value each kind wants
 			if cd.Op == core.OpOlderThan {
 				cd.Value = "3"
 			}
-		}
+		})
 		if cd.Op == core.OpOlderThan {
 			kit.Input(live.Sig(&cd.Value), kit.InputOpts{Placeholder: "3"}).Label(i18n.T("settings.rules.days")).Style(style.Width(th.Space(16)))
 			kit.Text(i18n.T("view.field.reply.days"), t.Text.Xs).Style(style.NoShrink(true))

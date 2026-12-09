@@ -569,6 +569,27 @@ func TestViewDeadlineCondition(t *testing.T) {
 	}
 }
 
+// Switching a reply condition between 未回复 and 等待几天 sets its value to
+// match, so the view saves either way.
+func TestViewReplyConditionSwitchesValue(t *testing.T) {
+	h, _ := mailHarness(t, nil, "alice@example.com")
+	p := h.app.mail
+	e := newViewEditor(p)
+	e.box.Name = "待处理"
+	e.box.Doc.Conditions = []core.RuleCondition{{Field: core.FieldReply, Op: core.OpIs, Value: core.ViewReplyUnreplied}}
+	p.openViewEditor(e)
+	unreplied, waiting := i18n.T("view.field.reply.unreplied"), i18n.T("view.field.reply.waiting")
+	h.click(unreplied) // the select, by the choice it shows
+	h.click(waiting)
+	h.until("waiting 3 days", func() bool { cd := e.box.Doc.Conditions[0]; return cd.Op == core.OpOlderThan && cd.Value == "3" })
+	h.click(waiting)
+	h.click(unreplied)
+	h.until("unreplied again", func() bool {
+		cd := e.box.Doc.Conditions[0]
+		return cd.Op == core.OpIs && cd.Value == core.ViewReplyUnreplied
+	})
+}
+
 // TestViewGroupDragReorder: dragging a conversation group's grip handle
 // reorders Doc.Groups cleanly.
 func TestViewGroupDragReorder(t *testing.T) {

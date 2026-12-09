@@ -702,12 +702,15 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 	// (a background update), which leaves the new row unhovered until it moves.
 	h.until("hover edit shown on hover", func() bool {
 		h.still()
-		r, ok := h.tt.Find("供应商账单") // not a template's name: Find would hover that card
+		// Onto the row just left of the button: the name shows more than once
+		// on the page (the switch's label, the row), so Find may not land on it.
+		edit, ok := h.tt.AccessByRole(ui.RoleButton, i18n.T("settings.rules.edit"))
 		if !ok {
 			return false
 		}
+		b := edit.Bounds
 		h.tt.MoveTo(ui.Point{})
-		h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+		h.tt.MoveTo(ui.Point{X: b.X - 24, Y: b.Y + b.H/2})
 		for range 10 { // the fade in, in steps with frames: one jump of the clock does not finish it (Linux)
 			h.tt.Advance(100 * time.Millisecond)
 			h.tt.Frame()
