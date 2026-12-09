@@ -1810,8 +1810,14 @@ func (p *mailPage) mailList(ls *listSel) {
 	frame := ui.Column().Style(style.Grow(1), style.MinHeight(0))
 	frame.Children(func() {
 		l = kit.List(func() []mailLine { return data.Get().lines }, func(r mailLine) string { return r.key }, func(r mailLine, _ ui.ListRow) {
-			if r.e.group != "" {
-				viewHeading(r.e)
+			if r.e.group != "" { // made anew as its count changes, as the view's mail comes and goes
+				latest := func() listEntry {
+					if i, ok := data.Peek().at[r.key]; ok {
+						return data.Peek().lines[i].e
+					}
+					return r.e
+				}
+				live.On(func() string { data.Get(); e := latest(); return fmt.Sprint(e.head, e.count) }, func(string) { viewHeading(latest()) })
 				return
 			}
 			if r.e.head != "" { // a date heading: no row, never chosen

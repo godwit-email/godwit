@@ -704,7 +704,10 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 	}
 	h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	h.tt.Frame()
-	h.tt.Advance(time.Second) // the fade in
+	for range 10 { // the fade in, in steps with frames: one jump of the clock does not finish it (Linux)
+		h.tt.Advance(100 * time.Millisecond)
+		h.tt.Frame()
+	}
 	if !inked() {
 		t.Fatal("hover edit not shown on hover")
 	}

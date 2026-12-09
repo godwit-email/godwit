@@ -2055,6 +2055,23 @@ func TestReaderSecurityVerifiedDomainCard(t *testing.T) {
 	h.see(i18n.T("reader.security.verified_desc"))
 }
 
+// A mark on an open message shows at once, though the message stays where
+// it was: its head reads the message as it is now, not as it opened.
+func TestReaderSecurityMarkOverridesOpenWarning(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	acc := accs[0]
+	m := h.deliverOne(acc, coretest.Msg("\"PayPal Support\" <phisher@gmail.com>", acc.Email, "Urgent Notice", "Verify your account"))
+	h.openThread(m.ThreadID)
+	h.seeBody(m.ID)
+	h.see(i18n.T("reader.security.fraud_badge"))
+	h.app.mail.reader.applySecurity(m.ID, "manual_safe")
+	live.Bump()
+	h.see(i18n.T("reader.security.manual_safe_badge"))
+	if h.tt.HasText(i18n.T("reader.security.fraud_badge")) {
+		t.Fatalf("the warning stays after marking it safe: %q", h.tt.Texts())
+	}
+}
+
 func TestReaderSecurityManualAdjustment(t *testing.T) {
 	h, accs := mailHarness(t, nil, "alice@example.com")
 	acc := accs[0]

@@ -119,6 +119,35 @@ func TestViewArchiveAndUndo(t *testing.T) {
 	}
 }
 
+// A group's heading counts its conversations as mail comes into the view.
+func TestViewGroupHeadingCounts(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	h.put(accs[0], "INBOX", coretest.Msg("anna@acme.example", "alice@example.com", "needs a reply", "x"))
+	h.syncNow(accs[0])
+	if _, err := h.env.Svc.SaveView(context.Background(), core.SavedView{Name: "Acme", Icon: "team", Doc: core.SavedViewDoc{Match: core.MatchAll,
+		Conditions: []core.RuleCondition{{Field: core.FieldFrom, Op: core.OpContains, Value: "acme"}},
+		Groups: []core.ViewGroup{{ID: "r", Name: "To reply", Match: core.MatchAll,
+			Conditions: []core.RuleCondition{{Field: core.FieldReply, Op: core.OpIs, Value: core.ViewReplyUnreplied}}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	h.savedViewNamed("Acme")
+	h.click("Acme")
+	count := func() string {
+		xs := h.tt.Texts()
+		if i := slices.Index(xs, "To reply"); i >= 0 && i+1 < len(xs) {
+			return xs[i+1]
+		}
+		return ""
+	}
+	h.waitMail("the group of one", func() bool { return count() == "1" })
+	h.deliverOne(accs[0], coretest.Msg("ben@acme.example", "alice@example.com", "another to answer", "x"))
+	h.waitMail("the group of two", func() bool { return count() == "2" })
+	i := slices.IndexFunc(h.items(), func(it mailItem) bool { return it.Subject == "another to answer" })
+	h.app.mail.batch("archive", h.items()[i:i+1])
+	live.Bump()
+	h.waitMail("the group of one again, as it is archived", func() bool { return count() == "1" })
+}
+
 // TestViewArchiveAdvances: archiving the open conversation in a view moves
 // the reader and the list's choice to the next one, and the choice outlasts
 // the archive's completion.

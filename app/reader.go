@@ -2027,7 +2027,7 @@ func (r *reader) renderMessages() {
 					r.revealAt(m.ID, part)
 					r.message(m)
 				default:
-					live.Page(func() { r.folded(m) })
+					live.Page(func() { r.folded(r.now(m)) })
 				}
 			})
 		})
@@ -2447,11 +2447,22 @@ func (r *reader) message(m core.MessageSummary) {
 	r.column().Style(style.Padding(th.Space(2), th.Space(3), th.Space(2.5)), style.Gap(th.Space(3.5))).Children(func() {
 		// the header, 14 above what follows; the AI parts, alerts and body in a column of their own 10 apart
 		ui.Column().Style(style.Width(style.Fill), style.Gap(th.Space(2.5))).Children(func() {
-			live.Page(func() { r.messageHead(m) })
+			live.Page(func() { r.messageHead(r.now(m)) })
 			r.messageBody(m)
 		})
-		live.Page(func() { r.messageFoot(m) })
+		live.Page(func() { r.messageFoot(r.now(m)) })
 	})
+}
+
+// now is m as the thread has it now: a part stays while its message's
+// flags or security change, so what its Pages show reads them here.
+func (r *reader) now(m core.MessageSummary) core.MessageSummary {
+	for _, x := range r.msgs {
+		if x.ID == m.ID {
+			return x
+		}
+	}
+	return m
 }
 
 // messageSecurity is what m's sender checks say: the body's once read, the
