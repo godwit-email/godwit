@@ -2,17 +2,19 @@ package app
 
 import (
 	"context"
-	"github.com/godwit-email/godwit/internal/theme"
 	"reflect"
 	"slices"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/coretest"
 	"github.com/godwit-email/godwit/internal/i18n"
 	"github.com/godwit-email/godwit/internal/kit"
+	"github.com/godwit-email/godwit/internal/live"
+	"github.com/godwit-email/godwit/internal/theme"
 )
 
 // A folder synced while the rules settings are open is offered to a folder
@@ -420,6 +422,7 @@ func TestEditRuleWithoutSettingsPage(t *testing.T) {
 	delete(h.app.pages, PageSettings)
 	t.Cleanup(func() { h.app.pages[PageSettings] = settings })
 	h.app.EditRule(core.Rule{}, 0, 0, "")
+	live.Bump()
 }
 
 // Wit's actions are listed but not chosen until 「智能」's 规则可以使用 Wit
@@ -526,11 +529,11 @@ func TestSettingsRulesReorder(t *testing.T) {
 	drag := func(from int, rows float32) {
 		h.t.Helper()
 		x, y := first.X+first.W+row*2, first.Y+first.H/2+row*float32(from) // on the row, right of its switch
-		h.tt.Move(x, y)
-		h.tt.Press(x, y)
-		h.tt.Move(x, y+row*rows/2)
-		h.tt.Move(x, y+row*rows)
-		h.tt.Release(x, y+row*rows)
+		h.tt.MoveTo(ui.Point{X: x, Y: y})
+		h.tt.Press(ui.Point{X: x, Y: y}, 0)
+		h.tt.MoveTo(ui.Point{X: x, Y: y + row*rows/2})
+		h.tt.MoveTo(ui.Point{X: x, Y: y + row*rows})
+		h.tt.Release(ui.Point{X: x, Y: y + row*rows})
 		h.drain()
 	}
 	drag(0, 2)
@@ -565,7 +568,7 @@ func TestSettingsRulesListHeight(t *testing.T) {
 	closed := foot()
 	h.click("展开最近命中")
 	h.see("删除规则")
-	h.tt.Frame()
+	h.tt.Advance(time.Second)
 	if open := foot(); open <= closed {
 		t.Fatalf("the list did not grow: %v, closed %v", open, closed)
 	}
@@ -586,14 +589,14 @@ func TestSettingsRulesLogicButtonFitsAllLocales(t *testing.T) {
 		for _, m := range []string{core.MatchAll, core.MatchAny} {
 			outer, inner := m, m
 			var wordW, matchW float32
-			tt := ui.NewTester(func(c *ui.Context) {
+			tt := newTester(t, func() {
 				word := i18n.T("settings.rules.logic." + outer)
-				wordW, _ = c.MeasureText(0, ui.Span{Text: word})
+				wordW = ui.ShapeText(word, style.Of(), 0).Width
 				match := i18n.T("settings.rules.match." + inner)
-				matchW, _ = c.MeasureText(0, ui.Span{Text: match})
-				ui.Column(c).FillWidth().Gap(8).Children(func() {
-					condGroupConnector(c, &outer)
-					condMatchButton(c, &inner)
+				matchW = ui.ShapeText(match, style.Of(), 0).Width
+				ui.Column().Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+					condGroupConnector(&outer)
+					condMatchButton(&inner)
 				})
 			}, 400, 120)
 			word := i18n.T("settings.rules.logic." + m)
@@ -612,8 +615,8 @@ func TestSettingsRulesLogicButtonFitsAllLocales(t *testing.T) {
 			if mr.W < matchW+16 {
 				t.Errorf("%s/%s (%q): matchBtn=%+v matchW=%v", lang, m, match, mr, matchW)
 			}
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-			tt.ClickAt(mr.X+mr.W/2, mr.Y+mr.H/2)
+			tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+			tt.ClickAt(ui.Point{X: mr.X + mr.W/2, Y: mr.Y + mr.H/2})
 			if outer == m || inner == m {
 				t.Errorf("%s/%s: clicking did not flip outer=%q inner=%q", lang, m, outer, inner)
 			}
@@ -641,7 +644,7 @@ func TestSettingsRulesActionDragReorder(t *testing.T) {
 		t.Fatalf("action select %q not found", second)
 	}
 	midY := float32(h.size[1]) / 2
-	h.tt.Scroll(r.X+1, midY, 0, r.Y-midY)
+	h.tt.Scroll(ui.Point{X: r.X + 1, Y: midY}, 0, r.Y-midY)
 	h.tt.Frame()
 
 	a1, ok1 := h.tt.Find(i18n.Tf("settings.rules.action.n", 1))
@@ -652,11 +655,11 @@ func TestSettingsRulesActionDragReorder(t *testing.T) {
 	// Grip sits directly left of the action select (gap 8 + grip center 10).
 	sx, sy := a1.X-18, a1.Y+a1.H/2
 	dx, dy := a2.X-18, a2.Y+a2.H/2
-	h.tt.Move(sx, sy)
-	h.tt.Press(sx, sy)
-	h.tt.Move(sx, (sy+dy)/2)
-	h.tt.Move(dx, dy)
-	h.tt.Release(dx, dy)
+	h.tt.MoveTo(ui.Point{X: sx, Y: sy})
+	h.tt.Press(ui.Point{X: sx, Y: sy}, 0)
+	h.tt.MoveTo(ui.Point{X: sx, Y: (sy + dy) / 2})
+	h.tt.MoveTo(ui.Point{X: dx, Y: dy})
+	h.tt.Release(ui.Point{X: dx, Y: dy})
 	h.tt.Frame()
 	if rv.edit.Doc.Actions[0].Kind != core.ActionArchive || rv.edit.Doc.Actions[1].Kind != core.ActionLabel {
 		t.Fatalf("after drag reorder: %+v", rv.edit.Doc.Actions)
@@ -674,16 +677,34 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 	}
 	h.openSettings("rules")
 	h.see("供应商账单")
-	if _, shown := h.tt.AccessByRole(ui.RoleButton, i18n.T("settings.rules.edit")); shown {
+	// The button is there for the keyboard throughout, and shows on hover.
+	edit, ok := h.tt.AccessByRole(ui.RoleButton, i18n.T("settings.rules.edit"))
+	if !ok {
+		t.Fatal("no 编辑 button")
+	}
+	inked := func() bool {
+		img, b := h.tt.Image(), edit.Bounds
+		first := img.RGBAAt(int(b.X)+1, int(b.Y)+1)
+		for y := int(b.Y); y < int(b.Y+b.H); y++ {
+			for x := int(b.X); x < int(b.X+b.W); x++ {
+				if img.RGBAAt(x, y) != first {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if inked() {
 		t.Fatal("hover edit shown before hovering")
 	}
 	r, ok := h.tt.Find("供应商账单") // not a template's name: Find would hover that card
 	if !ok {
 		t.Fatal("rule row not found")
 	}
-	h.tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	h.tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
 	h.tt.Frame()
-	if _, shown := h.tt.AccessByRole(ui.RoleButton, i18n.T("settings.rules.edit")); !shown {
+	h.tt.Advance(time.Second) // the fade in
+	if !inked() {
 		t.Fatal("hover edit not shown on hover")
 	}
 	h.click(i18n.T("settings.rules.edit"))
@@ -712,9 +733,9 @@ func TestSettingsRulesHitActions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := &rulesView{}
-			tt := ui.NewTester(func(c *ui.Context) {
-				theme.Apply(c, theme.Light())
-				v.hit(c, core.Rule{}, tc.hit, time.Now())
+			tt := newTester(t, func() {
+				theme.Apply(theme.Light())
+				v.hit(core.Rule{}, tc.hit, time.Now())
 			}, 600, 100)
 			tt.Frame()
 			if _, ok := tt.Find(i18n.T("common.retry")); ok != tc.retry {

@@ -144,15 +144,15 @@ func TestPaletteFilterLabelAndAccountIconSelected(t *testing.T) {
 	}
 
 	// Account renderIcon doesn't panic and renders for various icon types
-	tt := ui.NewTester(func(c *ui.Context) {
-		p.renderAccountIcon(c, core.Account{ID: 1, Icon: "image:1"}, false)
-		p.renderAccountIcon(c, core.Account{ID: 1, Icon: "image:1"}, true)
-		p.renderAccountIcon(c, core.Account{ID: 2, Icon: "brand:google"}, false)
-		p.renderAccountIcon(c, core.Account{ID: 2, Icon: "brand:google"}, true)
-		p.renderAccountIcon(c, core.Account{ID: 3, Icon: "label:star"}, false)
-		p.renderAccountIcon(c, core.Account{ID: 3, Icon: "label:star"}, true)
-		p.renderAccountIcon(c, core.Account{ID: 4, Icon: ""}, false)
-		p.renderAccountIcon(c, core.Account{ID: 4, Icon: ""}, true)
+	tt := newTester(t, func() {
+		p.renderAccountIcon(core.Account{ID: 1, Icon: "image:1"}, false)
+		p.renderAccountIcon(core.Account{ID: 1, Icon: "image:1"}, true)
+		p.renderAccountIcon(core.Account{ID: 2, Icon: "brand:google"}, false)
+		p.renderAccountIcon(core.Account{ID: 2, Icon: "brand:google"}, true)
+		p.renderAccountIcon(core.Account{ID: 3, Icon: "label:star"}, false)
+		p.renderAccountIcon(core.Account{ID: 3, Icon: "label:star"}, true)
+		p.renderAccountIcon(core.Account{ID: 4, Icon: ""}, false)
+		p.renderAccountIcon(core.Account{ID: 4, Icon: ""}, true)
 	}, 200, 200)
 	tt.Frame()
 }

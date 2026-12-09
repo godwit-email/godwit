@@ -19,6 +19,7 @@ import (
 	"github.com/godwit-email/godwit/internal/i18n"
 	"github.com/godwit-email/godwit/internal/icons"
 	"github.com/godwit-email/godwit/internal/kit"
+	"github.com/godwit-email/godwit/internal/live"
 	"github.com/godwit-email/godwit/internal/theme"
 )
 
@@ -26,6 +27,7 @@ func TestMain(m *testing.M) {
 	coretest.ServeMCPIfChild()
 	coretest.ServeNativeIfChild()
 	kit.BackdropBlur = false // slow on the Tester's CPU renderer; kit's own test covers it
+	kit.ShowWebView = standIn
 	os.Exit(m.Run())
 }
 
@@ -63,6 +65,7 @@ func TestSkillsChangedRefreshesSettings(t *testing.T) {
 	h.until("initial skills", func() bool { return len(e.skills) > 0 })
 	writeSkill(t, h.env, "meeting-notes")
 	h.app.onEvent(events.Event{Type: events.SkillsChanged})
+	live.Bump()
 	h.advance(refreshEvery)
 	h.see("Meeting Notes")
 	h.see("Brief the email")

@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/coretest"
+	"github.com/godwit-email/godwit/internal/live"
 	"github.com/godwit-email/godwit/internal/theme"
 )
 
@@ -39,7 +40,7 @@ func TestSidebarArrowKeys(t *testing.T) {
 	h.click("Lunch") // the list takes the keys
 	h.drain()
 
-	stops := h.app.mail.side.stops
+	stops := h.app.mail.sideStops()
 	if len(stops) < 3 {
 		t.Fatalf("sidebar stops: %v", stops)
 	}
@@ -88,6 +89,7 @@ func TestSidebarArrowKeysHidden(t *testing.T) {
 	h.syncNow(accs[0])
 	h.waitMail("two threads", func() bool { return len(h.items()) == 2 })
 	h.app.sidebarHidden = true
+	live.Bump()
 	h.tt.Frame()
 	h.tt.Advance(2 * theme.MotionBase) // past the slide-out, when the sidebar is no longer built
 	h.tt.Frame()
@@ -101,6 +103,7 @@ func TestSidebarArrowKeysHidden(t *testing.T) {
 	}
 	start := h.app.route.View
 	h.app.sidebarHidden = false
+	live.Bump()
 	h.tt.Frame()
 	h.tt.Advance(2 * theme.MotionBase)
 	h.tt.Frame()

@@ -6,11 +6,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/plugins"
 	"github.com/godwit-email/godwit/internal/i18n"
 	"github.com/godwit-email/godwit/internal/kit"
+	"github.com/godwit-email/godwit/internal/live"
 	"github.com/godwit-email/godwit/internal/theme"
 )
 
@@ -181,17 +183,19 @@ func (f *pluginForm) fieldError(err error, fields []plugins.ConfigField) {
 
 // configView is the plugin's settings form; save adds its 保存 button (a
 // pending plugin's form is saved by 允许并启用).
-func (e *extView) configView(c *ui.Context, f *pluginForm, fields []plugins.ConfigField, save bool) {
-	th := c.Theme()
-	ui.Column(c).FillWidth().Gap(th.Space(4)).Children(func() { e.configFields(c, f, fields, save) })
+func (e *extView) configView(f *pluginForm, fields []plugins.ConfigField, save bool) {
+	c := ui.Current()
+	th := ui.Untrack(c.Theme)
+	ui.Column().Style(style.Width(style.Fill), style.Gap(th.Space(4))).Children(func() { e.configFields(f, fields, save) })
 }
 
-func (e *extView) configFields(c *ui.Context, f *pluginForm, fields []plugins.ConfigField, save bool) {
-	t, th := theme.Of(c), c.Theme()
+func (e *extView) configFields(f *pluginForm, fields []plugins.ConfigField, save bool) {
+	c := ui.Current()
+	t, th := theme.Of(), ui.Untrack(c.Theme)
 	lang := i18n.Language()
-	ui.Column(c).Gap(th.Space(0.5)).Children(func() {
-		kit.Text(c, i18n.T("settings.ext.config"), t.Text.Sm)
-		kit.Text(c, i18n.T("settings.ext.config.sub"), t.Text.Xs).TextColor(t.Muted)
+	ui.Column().Style(style.Gap(th.Space(0.5))).Children(func() {
+		kit.Text(i18n.T("settings.ext.config"), t.Text.Sm)
+		kit.Text(i18n.T("settings.ext.config.sub"), t.Text.Xs).Style(style.TextColor(t.Muted))
 	})
 	shown := f.shown(fields)
 	first := true
@@ -201,44 +205,43 @@ func (e *extView) configFields(c *ui.Context, f *pluginForm, fields []plugins.Co
 			continue
 		}
 		if !first {
-			kit.Separator(c, false)
+			kit.Separator(false)
 		}
 		first = false
 		label := fd.Label.For(lang)
-		cc := c.Key(fd.Key)
 		if fd.Type == "boolean" {
-			kit.FieldWith(cc, kit.FieldOpts{Horizontal: true, Switch: &v.on}, label, "", v.err, nil).Padding(th.Space(2), 0)
+			kit.FieldWith(kit.FieldOpts{Horizontal: true, Switch: live.Sig(&v.on)}, label, "", v.err, nil).Style(style.Padding(th.Space(2), 0))
 			continue
 		}
-		kit.LabelledRow(cc, label, "", v.err, func() ui.Element { // a settings row: the label, and the field at its end
+		kit.LabelledRow(label, "", v.err, func() ui.Element { // a settings row: the label, and the field at its end
 			switch {
 			case fd.Type == "secret":
 				ph := ""
 				if v.set {
 					ph = i18n.T("settings.secret_kept")
 				}
-				return kit.Input(c, &v.s, kit.InputOpts{Password: true, Placeholder: ph, Invalid: v.err != ""}).Width(theme.SettingsControlWidth).Label(label)
+				return kit.Input(live.Sig(&v.s), kit.InputOpts{Password: true, Placeholder: ph, InvalidIf: live.F(func() bool { return v.err != "" })}).Style(style.Width(theme.SettingsControlWidth)).Label(label)
 			case fd.Type == "select" && fd.AllowCustom:
 				var sugg []string
 				for _, o := range fd.Options {
 					sugg = append(sugg, o.Value)
 				}
-				return kit.Input(c, &v.s, kit.InputOpts{Invalid: v.err != "", Flat: true, Autocomplete: true, Suggest: sugg}).Width(theme.SettingsControlWidth).Label(label)
+				return kit.Input(live.Sig(&v.s), kit.InputOpts{InvalidIf: live.F(func() bool { return v.err != "" }), Flat: true, Autocomplete: true, Suggest: func() []string { return sugg }}).Style(style.Width(theme.SettingsControlWidth)).Label(label)
 			case fd.Type == "select":
 				opts := make([]kit.Option[string], len(fd.Options))
 				for i, o := range fd.Options {
 					opts[i] = kit.Option[string]{Value: o.Value, Label: o.Label.For(lang)}
 				}
-				return kit.Select(c, &v.s, opts).Width(theme.SettingsControlWidth).Label(label)
+				return kit.Select(live.SigChoice(&v.s), opts).Style(style.Width(theme.SettingsControlWidth)).Label(label)
 			default:
-				return kit.Input(c, &v.s, kit.InputOpts{Invalid: v.err != ""}).Width(theme.SettingsControlWidth).Label(label)
+				return kit.Input(live.Sig(&v.s), kit.InputOpts{InvalidIf: live.F(func() bool { return v.err != "" })}).Style(style.Width(theme.SettingsControlWidth)).Label(label)
 			}
-		}).Padding(th.Space(2), 0)
+		}).Style(style.Padding(th.Space(2), 0))
 	}
 	if f.err != "" {
-		kit.Alert(c, kit.ToneDanger, f.err, nil)
+		kit.Alert(kit.ToneDanger, f.err, nil)
 	}
 	if save {
-		kit.Button(c, i18n.T("common.save"), kit.ButtonOpts{Disabled: f.busy}).AlignSelf(ui.Start).OnClick(func() { e.saveConfig(f, fields) })
+		kit.Button(i18n.T("common.save"), kit.ButtonOpts{Disabled: f.busy}).Style(style.AlignSelf(style.Start)).OnClick(func() { defer live.Bump(); e.saveConfig(f, fields) })
 	}
 }
