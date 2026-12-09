@@ -921,6 +921,17 @@ func (o *onboarding) pickView() {
 				in.SetTextSelection(0, 0)
 				o.focusEmail = false
 			}
+			if len(o.prov.Domains) > 0 && o.email == "@"+o.prov.Domains[0] {
+				// Made anew with the focus (its page is), the field gets it back
+				// after it is mounted, with the caret at the end: before the
+				// domain still, as long as nothing was typed.
+				pre := o.email
+				ui.Current().Post(func() {
+					if o.email == pre && in.Focused() {
+						in.SetTextSelection(0, 0)
+					}
+				})
+			}
 			in.OnChange(func() {
 				live.Sync()
 				defer live.Typed() // typing: the page stays, and the field its focus

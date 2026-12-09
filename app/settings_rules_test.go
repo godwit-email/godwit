@@ -678,11 +678,12 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 	h.openSettings("rules")
 	h.see("供应商账单")
 	// The button is there for the keyboard throughout, and shows on hover.
-	edit, ok := h.tt.AccessByRole(ui.RoleButton, i18n.T("settings.rules.edit"))
-	if !ok {
+	if _, ok := h.tt.AccessByRole(ui.RoleButton, i18n.T("settings.rules.edit")); !ok {
 		t.Fatal("no 编辑 button")
 	}
+	h.still()
 	inked := func() bool {
+		edit, _ := h.tt.AccessByRole(ui.RoleButton, i18n.T("settings.rules.edit")) // where it is now: the page may have moved since
 		img, b := h.tt.Image(), edit.Bounds
 		first := img.RGBAAt(int(b.X)+1, int(b.Y)+1)
 		for y := int(b.Y); y < int(b.Y+b.H); y++ {

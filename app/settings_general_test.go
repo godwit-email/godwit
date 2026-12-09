@@ -335,13 +335,12 @@ func TestSettingsProxyMode(t *testing.T) {
 	}
 	pick("不使用代理")
 	h.until("proxy mode off", func() bool { return h.app.settings.ProxyMode == "off" })
-	st, err := h.env.Svc.GetSettings(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.ProxyMode != "off" {
-		t.Errorf("stored ProxyMode %q, want off", st.ProxyMode)
-	}
+	var st core.Settings
+	var err error
+	h.until("off stored", func() bool { // the page saves off the UI thread
+		st, err = h.env.Svc.GetSettings(context.Background())
+		return err == nil && st.ProxyMode == "off"
+	})
 	if h.tt.HasText("中的代理") {
 		t.Error("the system proxy's source shows with 不使用代理")
 	}
