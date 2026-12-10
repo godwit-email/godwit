@@ -41,6 +41,11 @@ func StandIn(v ui.NativeWebView) ui.Element {
 // StandInLabel is the label of v's StandIn, for Tester.Find.
 func StandInLabel(v ui.NativeWebView) string { return fmt.Sprintf("web view %p", v) }
 
+// decodeStill decodes a page's screenshot for the still that stands in for
+// it, within MaxBitmapSide: a mail's page is as tall as the mail. A var
+// for tests, which look at the bitmap.
+var decodeStill = func(png []byte) (ui.ImageSource, error) { return DecodeBitmap(png, 0) }
+
 // pageCapturer is a web view that screenshots its page (mygo.WebView).
 type pageCapturer interface {
 	CapturePage() ([]byte, error)
@@ -70,7 +75,7 @@ func WebView(v ui.NativeWebView) ui.Element {
 			if err != nil {
 				return // the page shows as it is
 			}
-			src, err := ui.DecodeBitmap(b)
+			src, err := decodeStill(b)
 			if err != nil {
 				return
 			}

@@ -13,7 +13,7 @@ import (
 	"github.com/godwit-email/godwit/core"
 )
 
-// An avatar decodes to at most avatarMaxSide pixels a side: a 1,024-pixel
+// An avatar decodes to at most kit.AvatarMaxSide pixels a side: a 1,024-pixel
 // photo shown at 72 DIP holds 256 KB, not 4 MB, as the mail list keeps one
 // per sender. A small one keeps its size.
 func TestAvatarImageBounded(t *testing.T) {
@@ -55,4 +55,20 @@ func TestAvatarImageBounded(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	runtime.KeepAlive(keep)
 	t.Logf("20 avatars of 1024 px hold %d KB", (int64(after.HeapAlloc)-int64(before.HeapAlloc))>>10)
+}
+
+// An icon of a file type or an account's upload decodes within the same
+// bound: such a bitmap may be of any size.
+func TestDecodeIconBounded(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewNRGBA(image.Rect(0, 0, 1024, 512))); err != nil {
+		t.Fatal(err)
+	}
+	icon := decodeIcon("image/png", b.Bytes())
+	if icon == nil {
+		t.Fatal("a 1,024 × 512 PNG icon did not decode")
+	}
+	if w, h := ui.ImageSize(icon); int(w) != 256 || int(h) != 128 {
+		t.Errorf("a 1,024 × 512 icon shows at %.0f × %.0f, want 256 × 128", w, h)
+	}
 }
