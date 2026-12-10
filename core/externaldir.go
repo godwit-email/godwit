@@ -44,9 +44,40 @@ const (
 	externalByKey        = "external.by" // settings row: the gateway models.json last named
 )
 
-// externalSyncEvery is how often the folder is checked: the gateway writes
-// rarely, and a stat is cheap. A var for tests that sync by hand.
-var externalSyncEvery = 3 * time.Second
+// externalSyncEvery is how often the folder is checked while a window is in
+// front: the gateway writes rarely, and a stat is cheap. With none in
+// front, the wait doubles with each check that finds nothing new, up to
+// externalSyncIdle; a window coming to the front checks at once, and a
+// change found checks again soon. Vars for tests that sync by hand.
+var (
+	externalSyncEvery = 3 * time.Second
+	externalSyncIdle  = time.Minute
+)
+
+// nextExternalWait is the wait after a check: externalSyncEvery after one
+// that found a change or with a window in front, else twice the last.
+func nextExternalWait(last time.Duration, changed, front bool) time.Duration {
+	if changed || front {
+		return externalSyncEvery
+	}
+	return max(externalSyncEvery, min(2*last, externalSyncIdle))
+}
+
+// externalDirty applies the external files again, now: the user changed a
+// service or server, and a name an entry was skipped for may be free.
+func (s *Service) externalDirty() {
+	s.extDirty.Store(true)
+	s.wakeExternal()
+}
+
+// wakeExternal checks the external folder now: a window came to the front,
+// or the user changed what an entry may have been skipped for.
+func (s *Service) wakeExternal() {
+	select {
+	case s.extWake <- struct{}{}:
+	default:
+	}
+}
 
 var externalKinds = []string{ai.KindOpenAI, ai.KindResponses, ai.KindAnthropic}
 
@@ -144,14 +175,17 @@ func (s *Service) startExternalSync() {
 	}
 	go func() {
 		defer end()
-		t := time.NewTicker(externalSyncEvery)
+		wait := externalSyncEvery
+		t := time.NewTimer(wait)
 		defer t.Stop()
 		for {
-			s.syncExternal(ctx)
+			wait = nextExternalWait(wait, s.syncExternal(ctx), s.UIForeground())
+			t.Reset(wait)
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+			case <-s.extWake:
 			}
 		}
 	}()
@@ -159,8 +193,8 @@ func (s *Service) startExternalSync() {
 
 // syncExternal applies models.json and mcp.json if either changed since the
 // last call. A file it cannot read or parse changes nothing: the gateway may
-// be halfway through writing it.
-func (s *Service) syncExternal(ctx context.Context) {
+// be halfway through writing it. changed reports a file changed or not read.
+func (s *Service) syncExternal(ctx context.Context) (changed bool) {
 	s.extMu.Lock()
 	defer s.extMu.Unlock()
 	if s.extSeen == nil {
@@ -175,9 +209,14 @@ func (s *Service) syncExternal(ctx context.Context) {
 	if mErr == nil && models != nil {
 		services, mErr = parseExternalServices(models)
 	}
-	if s.extBy.Load() == nil { // what an earlier run saw: a disconnected entry names no gateway
-		if l, err := s.readList(ctx, externalByKey); err == nil && len(l) == 1 && validManager(l[0]) {
-			s.extBy.Store(&l[0])
+	// What an earlier run saw (a disconnected entry names no gateway), read
+	// once: only this function writes the row, and it keeps extBy as it does.
+	if !s.extByRead {
+		if l, err := s.readList(ctx, externalByKey); err == nil {
+			s.extByRead = true
+			if len(l) == 1 && validManager(l[0]) {
+				s.extBy.Store(&l[0])
+			}
 		}
 	}
 	if mChanged && mErr == nil {
@@ -209,10 +248,12 @@ func (s *Service) syncExternal(ctx context.Context) {
 			s.bus.Publish(events.Event{Type: events.SkillsChanged})
 		}
 		s.extSeen[externalSkills] = st
+		changed = true
 	}
 	mcp, cStamp, cChanged, cErr := s.readExternal(externalMCP)
+	changed = changed || mChanged || cChanged
 	if !cChanged {
-		return
+		return changed
 	}
 	var servers struct {
 		MCPServers map[string]externalMCPServer `json:"mcpServers"`
@@ -229,6 +270,7 @@ func (s *Service) syncExternal(ctx context.Context) {
 		return
 	}
 	s.extSeen[externalMCP] = cStamp
+	return changed
 }
 
 // stamp is a file's size and modification time, "" when it is missing. Any
