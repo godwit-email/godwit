@@ -162,10 +162,13 @@ func (a *App) syncBusy(id int64) bool {
 	return a.syncing[id] || a.syncAsked[id] || a.batchPending(id)
 }
 
-// SyncAll syncs every account now. The status shows syncing until the last one
-// returns; a click while that batch is in flight starts nothing more.
+// SyncAll syncs every account and calendar source now. The status shows
+// syncing until the last account returns; a click while that batch is in
+// flight starts nothing more.
 func (a *App) SyncAll() {
 	defer live.Bump() // called from the platform, outside the view's handlers
+	// The calendars too, those of no mail account as well.
+	a.syncCalendarsAll()
 	if a.syncBatch != nil || len(a.accounts) == 0 {
 		return
 	}

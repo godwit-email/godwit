@@ -235,16 +235,20 @@ type App struct {
 	sl            simpleLoginUI          // the SimpleLogin integration (ADR 0053), as the last load read it
 	appleRelay    core.AppleRelayState   // how Apple's relayed mail shows (ADR 0058), as the last load read it
 	addressBooks  []core.AddressBook     // in priority order, as the last load read them
-	trusted       []string               // the senders whose remote images load at once, as the last load read them
-	blocked       []string               // the blocked senders, as the last load read them or a block changed them
-	blockedVer    int                    // counts the blocks and unblocks made here: a load that began before one read the list without it
-	settings      core.Settings          // what the interface shows: the newest edit while one saves
-	mcpScope      core.MCPScope          // the mcp role's access scope (ADR 0045), as the last load read it or the newest edit set it
-	mcpHTTP       mcpHTTPState           // MCP over HTTP (ADR 0057), as the Local API page last read it
-	scopeVer      uint64                 // bumped per local scope change
-	scopeSavedVer uint64                 // the scopeVer whose save finished
-	taskModels    map[string]bool        // the reader's tasks ("summarize", "translate", "" quick replies) core has a model for, and "labels"
-	tasks         latest                 // refreshTasks' reads; only the newest answer counts
+	// calendarSources are the CalDAV calendar sources with their calendars,
+	// in the accounts list's order, as the last load read them (ADR 0059).
+	calendarSources []core.CalendarSource
+	calSyncing      bool            // Sync All's calendar sync is running
+	trusted         []string        // the senders whose remote images load at once, as the last load read them
+	blocked         []string        // the blocked senders, as the last load read them or a block changed them
+	blockedVer      int             // counts the blocks and unblocks made here: a load that began before one read the list without it
+	settings        core.Settings   // what the interface shows: the newest edit while one saves
+	mcpScope        core.MCPScope   // the mcp role's access scope (ADR 0045), as the last load read it or the newest edit set it
+	mcpHTTP         mcpHTTPState    // MCP over HTTP (ADR 0057), as the Local API page last read it
+	scopeVer        uint64          // bumped per local scope change
+	scopeSavedVer   uint64          // the scopeVer whose save finished
+	taskModels      map[string]bool // the reader's tasks ("summarize", "translate", "" quick replies) core has a model for, and "labels"
+	tasks           latest          // refreshTasks' reads; only the newest answer counts
 
 	settingsOK           core.Settings                                                      // the last settings the Service confirmed; a failed save reverts to them
 	settingsGen          uint64                                                             // bumped per settings save; only the newest one's result counts
@@ -475,6 +479,8 @@ func (a *App) load() {
 	slRead := false
 	var addressBooks []core.AddressBook
 	booksRead := false
+	var calSources []core.CalendarSource
+	calsRead := false
 	var trusted, blocked []string
 	listsRead := false
 	inbox := 0
@@ -503,6 +509,9 @@ func (a *App) load() {
 		}
 		if ab, abErr := a.svc.ListAddressBooks(ctx); abErr == nil {
 			addressBooks, booksRead = ab, true
+		}
+		if cs, csErr := a.svc.ListCalendarSources(ctx); csErr == nil {
+			calSources, calsRead = cs, true
 		}
 		// The sender lists too: listsRead says whether to take them.
 		trusted, err = a.svc.TrustedImageSenders(ctx)
@@ -596,6 +605,9 @@ func (a *App) load() {
 		}
 		if booksRead {
 			a.addressBooks = addressBooks
+		}
+		if calsRead {
+			a.calendarSources = calSources
 		}
 		if labels != nil {
 			a.labels = labels
