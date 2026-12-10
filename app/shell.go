@@ -403,13 +403,13 @@ func (a *App) View() {
 	c := ui.Current()
 	kit.ToastClock(a.clock.Now)
 	type look struct {
-		theme, density string
-		font, body     int
-		bar            ui.TitleBar
+		theme, darkTheme, density string
+		font, body                int
+		bar                       ui.TitleBar
 	}
 	live.On(func() look {
 		st := a.settings
-		return look{st.Theme, st.Density, st.FontSize, st.BodyFontSize, c.TitleBar().Get()}
+		return look{st.Theme, st.DarkTheme, st.Density, st.FontSize, st.BodyFontSize, c.TitleBar().Get()}
 	}, func(look) {
 		theme.ApplySettings(a.settings)
 		a.view()

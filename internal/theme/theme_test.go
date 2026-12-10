@@ -73,6 +73,7 @@ func TestThemeTokens(t *testing.T) {
 }
 
 func TestThemeApplyOf(t *testing.T) {
+	useDark(t, ActiveDark()) // Apply makes its palette the one Dark gives; put it back
 	want := FromSettings(core.Settings{Theme: "dark", Density: "comfortable", FontSize: 15, BodyFontSize: 16}, false)
 	var got Tokens
 	var th *ui.Theme
@@ -101,6 +102,7 @@ func TestThemeApplyOf(t *testing.T) {
 // TestApplySettingsAdaptive: under the system appearance the window keeps
 // both themes, and Of's colors are pairs that follow it as they paint.
 func TestApplySettingsAdaptive(t *testing.T) {
+	useDark(t, ActiveDark()) // ApplySettings makes the settings' palette the one Dark gives; put it back
 	st := core.Settings{Theme: "system"}
 	var got Tokens
 	tt := ui.NewTester(func() { ApplySettings(st); got = Of() }, 200, 100)
