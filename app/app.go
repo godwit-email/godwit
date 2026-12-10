@@ -793,10 +793,11 @@ func (a *App) ComposeWindowsChanged() {
 	}
 }
 
-// onUI posts f to the UI thread unless the App has closed by then.
+// onUI posts f to the UI thread unless the App has closed by then. The
+// post Bumps after f (live.Post): a Bump here too would make every Page
+// anew twice.
 func (a *App) onUI(f func()) {
 	a.post(func() {
-		defer live.Bump()
 		if a.ctx.Err() == nil {
 			f()
 		}
