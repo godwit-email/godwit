@@ -823,8 +823,18 @@ func (s *Service) SyncNow(ctx context.Context, accountID int64) error {
 	return s.syncNow(ctx, accountID, true, nil)
 }
 
+// quietRound is how long a background round runs before it says so
+// (SyncStarted): a routine round, as an IDLE wake's or a local change's,
+// ends sooner and the sync status goes on showing when the account last
+// synced. One that runs longer is fetching something the user may wait for,
+// or the server is slow, and shows as syncing until it ends. Tests lower it.
+var quietRound = 3 * time.Second
+
 // syncNow is SyncNow for the worker (explicit false), fetching only the
-// folders in only (nil: all). A cancelled sync is a shutdown, not a failure.
+// folders in only (nil: all). An explicit sync says SyncStarted once it has
+// the account; a worker's round only past quietRound. Either ends with
+// SyncFinished or SyncFailed, which come after any SyncStarted. A cancelled
+// sync is a shutdown, not a failure.
 func (s *Service) syncNow(ctx context.Context, accountID int64, explicit bool, only []backend.FolderRef) error {
 	unlock, err := s.lockAccount(ctx, accountID)
 	if err != nil {
@@ -835,15 +845,39 @@ func (s *Service) syncNow(ctx context.Context, accountID int64, explicit bool, o
 	s.securitySyncs++
 	s.securityMu.Unlock()
 	defer func() { s.securityMu.Lock(); s.securitySyncs--; s.securityMu.Unlock() }()
-	s.bus.Publish(events.Event{Type: events.SyncStarted, AccountID: accountID})
+	var mu sync.Mutex // the end waits for a SyncStarted being published
+	ended := false
+	started := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if !ended {
+			s.bus.Publish(events.Event{Type: events.SyncStarted, AccountID: accountID})
+		}
+	}
+	end := func(ev events.Event) {
+		mu.Lock()
+		ended = true
+		mu.Unlock()
+		if ev.Type != "" {
+			s.bus.Publish(ev)
+		}
+	}
+	if explicit {
+		started()
+	} else {
+		t := time.AfterFunc(quietRound, started)
+		defer t.Stop()
+	}
 	if err := s.syncAccount(ctx, accountID, explicit, only); err != nil {
+		var ev events.Event
 		if ctx.Err() == nil {
 			// Safe to show: conn never includes server text or the password in login errors.
-			s.bus.Publish(events.Event{Type: events.SyncFailed, AccountID: accountID, Error: err.Error(), Kind: string(conn.Classify(err))})
+			ev = events.Event{Type: events.SyncFailed, AccountID: accountID, Error: err.Error(), Kind: string(conn.Classify(err))}
 		}
+		end(ev)
 		return err
 	}
-	s.bus.Publish(events.Event{Type: events.SyncFinished, AccountID: accountID})
+	end(events.Event{Type: events.SyncFinished, AccountID: accountID})
 	return nil
 }
 
