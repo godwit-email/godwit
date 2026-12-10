@@ -77,6 +77,41 @@ func TestPageRemakesButNotWhenTyping(t *testing.T) {
 	}
 }
 
+// PageOn reads its key as a Page would be made, never as text is typed
+// beside it, and is made anew only as the key changes.
+func TestPageOnReadsItsKeyOnlyAsAPageIsMade(t *testing.T) {
+	reads, made, draft, key := 0, 0, "", 0
+	var field *ui.Signal[string]
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			field = Sig(&draft)
+			ui.TextInput(field)
+			PageOn(func() int { reads++; return key }, func(int) { made++ })
+			ui.Button("same").OnClick(func() { Bump() })
+			ui.Button("next").OnClick(func() { key++; Bump() })
+		})
+	}, 200, 200)
+	tt.Frame()
+	r := reads
+	field.Set("x")
+	tt.Frame()
+	if draft != "x" {
+		t.Fatalf("the text was lost: %q", draft)
+	}
+	if err := tt.Click("same"); err != nil {
+		t.Fatal(err)
+	}
+	if reads != r+1 || made != 1 {
+		t.Errorf("typing, then a Bump, read the key %d times and made it %d times, want 1 (the Bump's) and 1", reads-r, made)
+	}
+	if err := tt.Click("next"); err != nil {
+		t.Fatal(err)
+	}
+	if made != 2 {
+		t.Errorf("a new key made it %d times, want 2", made)
+	}
+}
+
 // A posted function that Typed is not Bumped after: its text reaches the
 // bindings, and the Page stays.
 func TestPostThatTypedKeepsThePage(t *testing.T) {

@@ -14,6 +14,7 @@
    - `live.Page(fn)`：粗粒度的桥，给 0.x 写法的整块页面（设置、引导、联系人侧栏、Wit 侧栏、邮件侧栏、阅读区的头部和附件等）用：任何状态变化后整块重建，**纯打字除外**（`live.Sig` 绑定字符串时只调 `live.Typed()`，输入框的 `OnChange` 处理器也要用 `live.Typed()`），否则输入框会丢焦点。代价：点开关后整块重建，开关会丢键盘焦点，打开的弹出层会重开。邮件列表、阅读区正文、回复栏输入框等重的或有输入的地方不放进 Page。
    - 依赖状态的结构用 `live.On(key, fn)`：key 是决定"长什么样"的状态摘要（页面、是否在搜索、某行数据的 `fmt.Sprint`），变了才重建那一块。输入框不要放进会频繁重建的块里，否则会丢焦点。
    - 代价：任何改动都会唤醒所有绑定（和 0.x 每帧重建相当）；热点路径以后再换成独立信号。
+   - 重建一次花钱的块（邮件侧栏）用 `live.PageOn(key, fn)`：key 在每次 Bump（打字除外）后才读，和 `Page` 一样不为打字付钱，key 变了才重建。key 要带上这块建出来时读的所有状态，块多读了什么就往 key 里加（`sidebarKey`，`TestSidebarKeyFollowsWhatItShows`）。
    - 投递进窗口的函数（读的结果、事件）跑完后不立刻 Bump：`live.Post` 把同一帧之前跑的所有函数合成一次 Bump，在下一帧布局前做；窗口隐藏时没有帧，照旧立刻 Bump。投递的函数没改任何绑定读的东西（预读、只换缓存）就调 `live.Unchanged()`，不 Bump。变化频繁、只有少数绑定读的状态用 `live.Topic`：绑定里 `Get()`，改了 `Bump()`，不重建 Page（同步状态 `a.syncTopic`）。
 3. **主题**：`theme.ApplySettings(st)` 给窗口装浅色和深色两套 `ui.Theme`（`SetThemes` 跟随系统，或 `SetTheme` 固定一套）；`theme.Of()` 返回 `Adaptive` 令牌，每个颜色是 `style.LightDark` 对，绘制时按当前外观取色，所以只创建一次的样式也会跟着深浅色变。`Tokens.Dark` 在自适应令牌里恒为 false，要按外观分支的地方改用 `LightDark` 颜色或在绑定里读 `c.Theme().Dark`。
    - 字号、密度这些尺寸只在视图创建时读一次：它们变化时由根视图按 key 重建。

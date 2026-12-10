@@ -117,8 +117,9 @@ func sidebarFolders(acc int64, fs []core.Folder) []sideFolder {
 
 // Sidebar: the page switch; Compose; the unified views; the label and account
 // groups, each foldable; every account's drafts, the outbox and Scheduled
-// while they hold mail.
-func (p *mailPage) Sidebar() { live.Page(p.sidebar) }
+// while they hold mail. It is made anew as what it shows changes
+// (sidebarKey): what sidebar reads as it is made goes in sidebarKey.
+func (p *mailPage) Sidebar() { live.PageOn(p.sidebarKey, func(uint64) { p.sidebar() }) }
 
 func (p *mailPage) sidebar() {
 	c := ui.Current()
