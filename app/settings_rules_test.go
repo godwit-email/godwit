@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"image/color"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -806,10 +807,12 @@ func TestSettingsRulesActionMoveButtons(t *testing.T) {
 func TestSettingsRulesFileOptionsFollowTypedFolder(t *testing.T) {
 	h, _ := withAccount(t)
 	preset := core.NamingPresets[0]
+	root := t.TempDir() // absolute on every system, as a rule's folder must be
+	dirA, dirB, dirC := filepath.Join(root, "a"), filepath.Join(root, "b"), filepath.Join(root, "c")
 	doc := core.RuleDoc{Version: core.RuleVersion, Name: "存档", Trigger: core.TriggerReceive, Match: core.MatchAll,
 		Actions: []core.RuleAction{
-			{Kind: core.ActionPDF, Dir: "/tmp/mail-a", Subfolder: true, Naming: preset},
-			{Kind: core.ActionEML, Dir: "/tmp/mail-b", Subfolder: true, Naming: preset},
+			{Kind: core.ActionPDF, Dir: dirA, Subfolder: true, Naming: preset},
+			{Kind: core.ActionEML, Dir: dirB, Subfolder: true, Naming: preset},
 		}}
 	if _, err := h.env.Svc.SaveRule(context.Background(), core.Rule{Doc: doc, Enabled: true}); err != nil {
 		t.Fatal(err)
@@ -830,10 +833,10 @@ func TestSettingsRulesFileOptionsFollowTypedFolder(t *testing.T) {
 	}
 	h.until("a switch for each folder", func() bool { return switches() == 2 })
 	d := &rv.edit.Doc
-	d.Actions[1].Dir = "/tmp/mail-a"
+	d.Actions[1].Dir = dirA
 	live.Typed() // as typing it does: the editor is not made anew
 	h.until("the second follows the first", func() bool { return switches() == 1 })
-	d.Actions[0].Dir = "/tmp/mail-c"
+	d.Actions[0].Dir = dirC
 	live.Typed()
 	h.until("the path as typed", func() bool { return h.tt.HasText(filePreview(d.Actions[0])) })
 }

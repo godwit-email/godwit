@@ -125,7 +125,7 @@ func Input(value *ui.Signal[string], o InputOpts) *ui.TextInputElement {
 		} else {
 			in = ui.TextInputBase(value)
 		}
-		keepFocus(in.Element, value)
+		keepText(in.Element, value, caret{in.TextSelection, func(start, end int) { in.SetTextSelection(start, end) }})
 		return in
 	}
 	if o.Bare {
@@ -169,7 +169,7 @@ func TextArea(value *ui.Signal[string], o InputOpts) *ui.TextAreaElement {
 	c := ui.Current()
 	t := theme.Of()
 	e := ui.TextAreaBase(value).Placeholder(o.Placeholder)
-	keepFocus(e.Element, value)
+	keepText(e.Element, value, caret{e.TextSelection, func(start, end int) { e.SetTextSelection(start, end) }})
 	e.FocusRing(false)
 	e.Style(style.PaddingY(ui.Untrack(c.Theme).Space(2)))
 	_, padX := inputSize(o.Size)
@@ -282,19 +282,35 @@ var FieldOf = func(value any) any { return nil }
 
 // focused is the field whose text control has the focus; gen counts the
 // controls that took it, so a blur followed by its successor keeps it.
+// sel reads that control's selection, for a text control made anew in its
+// place to take over (nil for a control with none).
 var focused struct {
 	field any
 	gen   int
+	sel   func() (int, int)
+}
+
+// caret is a text control's selection, to read and to set: the same for
+// a TextInputElement and a TextAreaElement.
+type caret struct {
+	get func() (int, int)
+	set func(start, end int)
 }
 
 // keepFocus is KeepFocus for the field value's signal edits (FieldOf).
-func keepFocus(el ui.Element, value any) { KeepFocus(el, FieldOf(value)) }
+func keepFocus(el ui.Element, value any) { keepFocusAt(el, FieldOf(value), caret{}) }
+
+// keepText is keepFocus for a text control, which takes the selection over
+// with the focus: typing goes on where it was, not at the end.
+func keepText(el ui.Element, value any, c caret) { keepFocusAt(el, FieldOf(value), c) }
 
 // KeepFocus gives el the focus if the control that had it as el was made
 // stood for the same field, and follows the focus from then on: a control
 // made anew, as its page is, takes the focus over. field is any comparable
 // name of what el edits; nil does nothing. UI thread only.
-func KeepFocus(el ui.Element, field any) {
+func KeepFocus(el ui.Element, field any) { keepFocusAt(el, field, caret{}) }
+
+func keepFocusAt(el ui.Element, field any, cr caret) {
 	if field == nil {
 		return
 	}
@@ -302,9 +318,16 @@ func KeepFocus(el ui.Element, field any) {
 	if focused.field == field {
 		focused.gen++
 		gen := focused.gen
+		start, end, had := 0, 0, focused.sel != nil && cr.set != nil
+		if had { // the one it replaces, read as this one is made
+			start, end = focused.sel()
+		}
 		c.Post(func() { // once mounted: focusing while made moves the focus mid-build
 			if focused.gen == gen { // no control took the focus meanwhile
 				el.Focus()
+				if had {
+					cr.set(start, end)
+				}
 			}
 		})
 	}
@@ -312,13 +335,14 @@ func KeepFocus(el ui.Element, field any) {
 		if in {
 			focused.field = field
 			focused.gen++
+			focused.sel = cr.get
 			return
 		}
 		// Gone with its page, or left: a successor made meanwhile keeps it.
 		gen := focused.gen
 		c.Post(func() {
 			if focused.gen == gen && focused.field == field {
-				focused.field = nil
+				focused.field, focused.sel = nil, nil
 			}
 		})
 	})

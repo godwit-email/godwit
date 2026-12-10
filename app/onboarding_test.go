@@ -155,6 +155,9 @@ func TestOnboardingProviderEmail(t *testing.T) {
 				if o.email != "alice"+want {
 					t.Fatalf("typing before @: got %q", o.email)
 				}
+				live.Bump() // made anew again while typing: the caret is taken over, not put at the end
+				h.drain()
+				h.tt.Frame()
 				h.typeText("2")
 				if o.email != "alice2"+want {
 					t.Fatalf("caret moved after typing: got %q", o.email)

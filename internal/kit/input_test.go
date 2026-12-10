@@ -361,3 +361,32 @@ func TestInputKeepsFocusWhenMadeAnew(t *testing.T) {
 		t.Fatal("a field the focus had left took it back")
 	}
 }
+
+// A text field made anew takes the caret over too, not only the focus:
+// typing goes on where it was, not at the end.
+func TestInputKeepsCaretWhenMadeAnew(t *testing.T) {
+	was := FieldOf
+	FieldOf = func(any) any { return "the field" }
+	t.Cleanup(func() { FieldOf = was })
+	rev := ui.NewSignal(0)
+	value := ui.NewSignal("hello world")
+	var in *ui.TextInputElement
+	tt := ui.NewTester(themed(func() {
+		ui.DynamicOn(rev.Get, func(int) {
+			in = Input(value, InputOpts{})
+			in.Label("name")
+		})
+	}), 300, 200)
+	if err := tt.Click("name"); err != nil {
+		t.Fatal(err)
+	}
+	in.SetTextSelection(5, 5)
+	rev.Set(1)
+	tt.Frame()
+	tt.Frame()
+	tt.Type("X")
+	tt.Frame()
+	if got := value.Peek(); got != "helloX world" {
+		t.Fatalf("typed after the field was made anew: %q", got)
+	}
+}
