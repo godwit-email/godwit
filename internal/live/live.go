@@ -126,6 +126,18 @@ func Page(fn func()) {
 	ui.DynamicOn(shape.Get, func(uint64) { fn() })
 }
 
+// PageOn is Page made anew only as key's value changes: key is read after
+// every Bump but Typed's, as a Page is made, and fn makes the elements for
+// its value. For a part whose remake costs, keyed by a cheap sum of all it
+// reads as it is made; text typed elsewhere reads no key.
+func PageOn[K comparable](key func() K, fn func(K)) {
+	madeIn(ui.Current())
+	ui.DynamicOn(func() K {
+		shape.Get()
+		return key()
+	}, fn)
+}
+
 // madeIn notes c as the window bindings are made in, until what is made
 // goes: a window gone holds nothing past it.
 func madeIn(c *ui.Context) {

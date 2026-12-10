@@ -107,7 +107,8 @@ func TestSidebarArrowKeyAsMadeAnew(t *testing.T) {
 	h.drain()
 	h.tt.Frame()
 	for step := 1; step <= 3; step++ {
-		live.Bump() // the sidebar is made anew at once, its rows not laid out
+		h.app.mail.draftCount++ // what the sidebar shows, as a load changes it:
+		live.Bump()             // it is made anew at once, its rows not laid out
 		h.tt.Key(0, ui.KeyDown)
 		if h.app.route.View != stops[i+step] {
 			t.Fatalf("↓ %d as the sidebar was made anew went to %v, want %v", step, h.app.route.View, stops[i+step])
