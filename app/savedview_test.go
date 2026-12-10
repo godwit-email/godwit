@@ -463,8 +463,10 @@ func TestViewEditorAsksBeforeLosingEdits(t *testing.T) {
 	drawn := func(button string) { // a dialog is modal even while it draws nothing
 		t.Helper()
 		h.see(button)
-		h.tt.Advance(2 * theme.MotionBase)
-		h.tt.Frame()
+		for range 6 { // the scrim's fade, in steps with frames: one jump of the clock does not finish it
+			h.tt.Advance(theme.MotionBase / 2)
+			h.tt.Frame()
+		}
 		if px := h.tt.Image().RGBAAt(640, 800); px.R > 235 { // the scrim over the white panel
 			t.Fatalf("%s is not drawn: %v", button, px)
 		}

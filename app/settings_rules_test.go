@@ -2,9 +2,13 @@ package app
 
 import (
 	"context"
+	"encoding/base64"
+	"image"
 	"image/color"
+	"image/png"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -712,6 +716,11 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 			}
 		}
 		t.Logf("编辑 found %v at %+v; image %v; %d colors in it: %v", ok, b, img.Bounds(), len(colors), colors)
+		var png64 strings.Builder // the row as drawn, to look at
+		enc := base64.NewEncoder(base64.StdEncoding, &png64)
+		_ = png.Encode(enc, img.SubImage(image.Rect(0, int(b.Y)-40, img.Bounds().Dx(), int(b.Y+b.H)+40)))
+		enc.Close()
+		t.Logf("the row, PNG: %s", png64.String())
 	})
 	// The pointer onto the row, again should the page be made anew under it
 	// (a background update), which leaves the new row unhovered until it moves.

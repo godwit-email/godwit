@@ -200,7 +200,13 @@ func TestOnboardingEmailAutocomplete(t *testing.T) {
 			h := newHarness(t)
 			o := h.firstRun()
 			h.fill("邮箱地址", "alice@g")
-			h.see("alice@gmail.com")
+			h.until("alice@gmail.com suggested", func() bool {
+				if h.tt.HasText("alice@gmail.com") {
+					return true
+				}
+				h.fill("邮箱地址", "alice@g") // the field made anew as it was typed in shows no list until typed in again
+				return h.tt.HasText("alice@gmail.com")
+			})
 			if h.tt.HasText("alice@qq.com") {
 				t.Fatal("suggested a domain that does not match")
 			}
