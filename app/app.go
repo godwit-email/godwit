@@ -304,6 +304,8 @@ type App struct {
 	syncing    map[int64]bool      // accounts syncing now
 	syncAsked  map[int64]bool      // accounts whose SyncNow, asked for here, has not returned
 	syncErr    map[int64]syncFail  // each account's failing sync, until it syncs
+	syncTopic  *live.Topic         // what the sync status reads of syncing, syncErr, syncedAt (syncChanged)
+	minute     *ui.Signal[int]     // the window's minute, for the ages the sync status shows (minuteTick)
 	syncOpen   bool                // the sync status's account list shows
 	syncedAt   time.Time           // the last successful sync; zero before one
 	syncedAtBy map[int64]time.Time // each account's last successful sync since launch
@@ -388,6 +390,7 @@ func New(d Deps) *App {
 	a.dev = d.Dev
 	a.syncing, a.syncAsked, a.syncErr, a.syncedAtBy = map[int64]bool{}, map[int64]bool{}, map[int64]syncFail{}, map[int64]time.Time{}
 	a.undoToasts = map[int64]bool{}
+	a.syncTopic = live.NewTopic()
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	a.quit = d.Quit
 	a.pumpDone = make(chan struct{})
