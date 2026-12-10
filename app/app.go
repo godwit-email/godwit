@@ -302,6 +302,7 @@ type App struct {
 	countsTimerAt time.Time // when countsTimer fires
 	countsNow     bool      // mail written here landed: the next refresh reads them, at once
 
+	sideScroll kit.ScrollKeeper    // where the page's sidebar list is scrolled to (sidebarScroll), made anew as the sidebar is
 	syncBatch  *syncBatch          // the Sync All in flight; nil when none
 	syncing    map[int64]bool      // accounts syncing now
 	syncAsked  map[int64]bool      // accounts whose SyncNow, asked for here, has not returned
