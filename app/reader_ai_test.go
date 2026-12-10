@@ -151,7 +151,6 @@ func TestSummaryStreams(t *testing.T) {
 func TestSummaryChunkKeepsTheHead(t *testing.T) {
 	h, acc, llm := aiHarness(t, true, noQuick)
 	llm.Script(coretest.Turn{Text: []string{"- 第一点要点\n", "- 第二点要点\n", "- 第三点要点\n"}})
-	m := h.deliverOne(acc, coretest.Msg("bob@example.com", acc.Email, "Plan", "the plan body"))
 	r := h.app.mail.reader
 	step := make(chan struct{})
 	real := r.runSkill
@@ -173,14 +172,23 @@ func TestSummaryChunkKeepsTheHead(t *testing.T) {
 		return out, nil
 	}
 	t.Cleanup(func() { close(step) })
+	next := func() { // a stream not through the gate (begun before it) would hang the test
+		select {
+		case step <- struct{}{}:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the summary is not streaming through the gate")
+		}
+	}
+	// Delivered with the gate in place: the summary may begin as it arrives.
+	m := h.deliverOne(acc, coretest.Msg("bob@example.com", acc.Email, "Plan", "the plan body"))
 	h.openThread(m.ThreadID)
-	step <- struct{}{}
+	next()
 	h.see("第一点要点")
 	for range 5 {
 		h.tt.Frame()
 	}
 	made := h.tt.Stats().Made
-	step <- struct{}{}
+	next()
 	// The chunk's own post only: drain's Bump after a queue is a test's.
 	for deadline := time.Now().Add(10 * time.Second); !h.tt.HasText("第二点要点"); {
 		if time.Now().After(deadline) {
