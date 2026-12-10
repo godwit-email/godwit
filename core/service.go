@@ -155,6 +155,7 @@ type Service struct {
 	cacheMu sync.Mutex              // a cached file and its row change together: evict holds no account lock
 
 	settingsMu sync.Mutex                  // settings read then written (SetSettings, the trusted senders)
+	settingsAt settingsReads               // what loadSettings read, while the store has not written since
 	proxy      atomic.Pointer[proxyConfig] // the saved proxy (loadProxy, SetSettings), read by Proxy
 	editMu     sync.Mutex                  // local changes (SetFlags, Move, Delete, drafts, Send) read then write
 	ruleRunMu  sync.Mutex                  // one rule run at a time (runRule): the consumer, a retry, a run over existing mail

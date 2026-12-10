@@ -547,13 +547,30 @@ func (s *Service) dropManagedService(ctx context.Context, row managedRow) error 
 // once the file stops choosing, the user's own default is the default again.
 // Of several, the first by service name.
 func (s *Service) gatewayDefault(ctx context.Context) (ref, by string, err error) {
+	c := &s.settingsAt // kept as the settings row is
+	at := s.db.Writes()
+	c.mu.Lock()
+	if c.gw && c.gwAt == at {
+		ref, by = c.ref, c.by
+		c.mu.Unlock()
+		return ref, by, nil
+	}
+	c.mu.Unlock()
 	rows, err := s.db.Query(ctx, `SELECT slug, file_model, managed_by FROM model_services
 		WHERE managed_by != '' AND file_model != '' ORDER BY name LIMIT 1`)
-	if err != nil || len(rows.Values) == 0 {
+	if err != nil {
 		return "", "", err
 	}
-	r := rows.Values[0]
-	return store.Str(r[0]) + "/" + store.Str(r[1]), store.Str(r[2]), nil
+	if len(rows.Values) > 0 {
+		r := rows.Values[0]
+		ref, by = store.Str(r[0])+"/"+store.Str(r[1]), store.Str(r[2])
+	}
+	c.mu.Lock()
+	if !c.gw || at >= c.gwAt {
+		c.gw, c.gwAt, c.ref, c.by = true, at, ref, by
+	}
+	c.mu.Unlock()
+	return ref, by, nil
 }
 
 // syncExternalMCP makes the managed MCP servers match servers. New ones come

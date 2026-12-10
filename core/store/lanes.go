@@ -771,6 +771,12 @@ type LaneStats struct {
 	Busy      time.Duration // time statements held the connection
 }
 
+// Writes counts the statements that may have written, run so far: each
+// is counted once it has ended, so a read that begins after Writes returns
+// n sees every write counted in n. A value read with the count n is still
+// the database's while Writes is n.
+func (db *DB) Writes() uint64 { return db.lanes.commits.Load() }
+
 // Stats is the counters of the connections opened so far.
 func (db *DB) Stats() []LaneStats {
 	l := db.lanes
