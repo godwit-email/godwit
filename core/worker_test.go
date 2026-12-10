@@ -15,6 +15,7 @@ import (
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/godwit-email/godwit/backend"
+	"github.com/godwit-email/godwit/backend/conn"
 	"github.com/godwit-email/godwit/backend/imapbackend"
 	"github.com/godwit-email/godwit/core/auth"
 	"github.com/godwit-email/godwit/core/events"
@@ -946,4 +947,43 @@ func TestWorkerIdleMaxDoesNotDoubleSyncOnWatchExpiry(t *testing.T) {
 		t.Fatal("second periodic sync did not run")
 	}
 	assert.GreaterOrEqual(t, t2.Sub(t1), 120*time.Millisecond, "should wait a full idleMax interval rather than double-syncing immediately")
+}
+
+// A server that stops answering mid-round (a FETCH never answered, its
+// connection left open, as behind a proxy whose far end went) fails the round
+// as a timeout once imapbackend.StallTimeout passes, rather than holding it,
+// SyncStarted announced and the account's lock taken, until a restart: a Sync
+// now asked meanwhile goes on and gets the mail.
+func TestWorkerRecoversFromStalledServer(t *testing.T) {
+	setFor(t, &imapbackend.StallTimeout, 300*time.Millisecond)
+	e, ch := newWorkerEnv(t)
+	collect(ch)
+	entered, _ := e.im.StallFetchAfter(t, 0)
+	e.put(t, "INBOX", msg("stall@x"))
+	waitSignal(t, entered, "the stalled FETCH", 5*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- e.s.SyncNow(bg, e.acc.ID) }()
+	ev := waitEvent(t, ch, events.SyncFailed, 5*time.Second)
+	assert.Equal(t, string(conn.FailureTimeout), ev.Kind, ev.Error)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Sync now still waits behind the stalled round")
+	}
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'stall@x'"))
+}
+
+// The stall watchdog spares IDLE, where a quiet server owes nothing: a watch
+// left in it far longer than StallTimeout is not cut, and its next change
+// still wakes a round.
+func TestWorkerIdleOutlastsStallTimeout(t *testing.T) {
+	setFor(t, &imapbackend.StallTimeout, 100*time.Millisecond)
+	e, ch := newWorkerEnv(t)
+	collect(ch)
+	time.Sleep(800 * time.Millisecond)
+	assert.Empty(t, ofType(collect(ch), events.SyncFailed))
+	e.put(t, "INBOX", msg("quiet@x"))
+	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
+	assert.Empty(t, ofType(collect(ch), events.SyncFailed))
 }
