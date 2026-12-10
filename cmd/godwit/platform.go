@@ -57,6 +57,7 @@ type platform struct {
 	signInCodes    []core.SignInCode
 	codeIcons      map[int64]*mygo.MenuIcon // recent codes' menu icons by message; UI thread
 	codeBanner     *signInBanner
+	meetings       []trayMeeting // the next meetings in the tray menu, after Open Godwit (SetUpcoming); UI thread
 	updateTray     func()
 	setTrayVisible func(visible bool)
 	trayQuitStop   bool        // 退出并停止收信 shows; UI thread
@@ -203,11 +204,18 @@ type trayActions struct {
 	quitStop func()
 }
 
+// trayMenuItems is the tray's menu: Open Godwit first, then the next
+// meetings (set apart), then the rest.
 func (p *platform) trayMenuItems(act trayActions, now time.Time) []*mygo.MenuItem {
 	var items []*mygo.MenuItem
+	meetings := meetingMenu(p.meetings, p.OpenURL)
 	if act.open != nil {
 		items = append(items, &mygo.MenuItem{Label: i18n.T("tray.open"), Click: func(*mygo.MenuItem, *mygo.Window) { act.open() }})
+		if len(meetings) > 0 {
+			items = append(items, mygo.Separator())
+		}
 	}
+	items = append(items, meetings...)
 	if act.compose != nil {
 		items = append(items, &mygo.MenuItem{Label: i18n.T("mail.compose"), Click: func(*mygo.MenuItem, *mygo.Window) { act.compose() }})
 	}

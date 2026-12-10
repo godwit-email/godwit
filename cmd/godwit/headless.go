@@ -598,6 +598,8 @@ type backendTray struct {
 	lastFull      time.Time   // the start of the last read of every account, by loadClock
 	lastMail      time.Time   // when a read last owed new mail (trayDirty.received), by clock
 	loadWait      func() bool // stops the timer of a read held back by trayLoadEvery
+
+	meetings *trayMeetings // the next meetings in the menu, after Open Godwit (tray_calendar.go); nil without them
 }
 
 func newBackendTray(svc trayService, plat headlessPlatform, sysLang string, post func(func()), clock app.Clock, logf func(string, ...any), show func(string), onQuit func()) *backendTray {
@@ -605,7 +607,7 @@ func newBackendTray(svc trayService, plat headlessPlatform, sysLang string, post
 		clock = systemClock{}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &backendTray{
+	t := &backendTray{
 		svc:        svc,
 		plat:       plat,
 		sysLang:    sysLang,
@@ -619,6 +621,8 @@ func newBackendTray(svc trayService, plat headlessPlatform, sysLang string, post
 		cancel:     cancel,
 		trayUnread: -1,
 	}
+	t.meetings = newTrayMeetings(ctx, svc, plat, clock, post, show, logf)
+	return t
 }
 
 func (t *backendTray) Start() {
@@ -652,6 +656,7 @@ func (t *backendTray) Start() {
 		t.applyCodes(snap.codes)
 	}
 	t.scheduleCodesTimer()
+	t.meetings.refresh()
 }
 
 // quit is the tray's Quit: under 一直继续 (BackgroundReceiveAlways) with an
@@ -733,6 +738,9 @@ func (t *backendTray) hideTrayIcon() {
 
 func (t *backendTray) HandleEvent(ev events.Event) {
 	switch ev.Type {
+	case events.CalendarsChanged:
+		t.meetings.refresh()
+		return
 	case events.SignInCodePreview:
 		if mygo.IsDev() && len(ev.MessageIDs) == 1 {
 			go t.previewCode(ev.MessageIDs[0], ev.Kind == "link")
@@ -790,6 +798,7 @@ func (t *backendTray) owed() trayDirty {
 
 func (t *backendTray) Close() {
 	t.cancel()
+	t.meetings.close()
 	t.stopCodesTimer()
 	t.post(func() {
 		t.closed = true
@@ -975,6 +984,7 @@ func (t *backendTray) applySnapshot(snap traySnapshot, d trayDirty, err error) {
 			}
 			if snap.st.UILanguage != t.settings.UILanguage {
 				t.plat.SetLanguage(snap.st.UILanguage, t.sysLang)
+				t.meetings.refresh() // labels in the new language
 			}
 			if snap.st.ShowTrayIcon != t.settings.ShowTrayIcon {
 				t.plat.SetTrayVisible(snap.st.ShowTrayIcon)
