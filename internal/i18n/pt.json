@@ -1108,6 +1108,8 @@
   "settings_background_sync_inbox": "Só a caixa de entrada",
   "settings_background_sync_all": "Todas as pastas",
   "settings_launch_at_login_help": "Inicia o Godwit em segundo plano após o login",
+  "settings_start_hidden": "Iniciar na barra de menus",
+  "settings_start_hidden_help": "Ao abrir no login, a janela fica fechada até que você a abra pelo ícone da barra de menus",
   "settings_login_item_off": "A abertura ao iniciar sessão está desativada nas configurações do sistema; reative-a lá",
   "settings_local_api": "API local",
   "settings_local_api_always": "O processo em segundo plano do Godwit foi iniciado com godwit --headless, então sempre aceita apps de IA e scripts. Pare-o e abra o Godwit para controlar isso aqui.",

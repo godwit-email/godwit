@@ -17,6 +17,13 @@ import (
 func TestAtLoginStart(t *testing.T) {
 	always := core.Settings{BackgroundReceive: core.BackgroundReceiveAlways}
 	both := core.Settings{LaunchAtLogin: true, BackgroundReceive: core.BackgroundReceiveAlways}
+	login := core.Settings{LaunchAtLogin: true, BackgroundReceive: core.BackgroundReceiveUntilQuit, ShowTrayIcon: true}
+	hidden := login
+	hidden.StartHidden = true
+	noTray := hidden
+	noTray.ShowTrayIcon = false
+	stops := hidden
+	stops.BackgroundReceive = core.BackgroundReceiveStopOnClose
 	for _, tc := range []struct {
 		name    string
 		goos    string
@@ -28,7 +35,13 @@ func TestAtLoginStart(t *testing.T) {
 		{"一直继续 at login: the backend alone", "windows", true, always, nil, loginQuit},
 		{"一直继续 at login on macOS: closed, not quit (Running in Background)", "darwin", true, always, nil, loginHidden},
 		{"both at login: the window, one backend", "darwin", true, both, nil, loginShow},
+		{"开机时自动启动 at login", "darwin", true, login, nil, loginShow},
 		{"开机时自动启动 at login", "windows", true, core.Settings{LaunchAtLogin: true}, nil, loginShow},
+		{"启动时收起到菜单栏 at login", "darwin", true, hidden, nil, loginHidden},
+		{"启动时收起到菜单栏 without the tray icon: the window", "darwin", true, noTray, nil, loginShow},
+		{"启动时收起到菜单栏 under 关窗后停止: the window", "darwin", true, stops, nil, loginShow},
+		{"启动时收起到菜单栏 on Windows: the window", "windows", true, hidden, nil, loginShow},
+		{"启动时收起到菜单栏, opened by the user", "darwin", false, hidden, nil, loginShow},
 		{"a login item nothing wants", "windows", true, core.Settings{}, nil, loginQuit},
 		{"a login item nothing wants, on macOS", "darwin", true, core.Settings{}, nil, loginQuit},
 		{"unreadable settings keep the window", "darwin", true, always, errors.New("x"), loginShow},

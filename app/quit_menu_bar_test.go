@@ -181,3 +181,41 @@ func TestHidingTheTrayIconBringsBackTheHiddenWindow(t *testing.T) {
 		t.Errorf("hiding the icon: %d shows, want %d", shown(), n+1)
 	}
 }
+
+// Settings › General › Startup offers 启动时收起到菜单栏 under 开机时自动启动
+// on macOS, while the tray icon (the way to the window) shows and the backend
+// keeps on after the window closes; the switch is saved and in force.
+func TestSettingsStartHiddenRow(t *testing.T) {
+	old := goos
+	goos = "darwin"
+	t.Cleanup(func() { goos = old })
+	h, _ := withAccount(t)
+	row := i18n.T("settings.start_hidden")
+	h.openSettings("general")
+	h.see(i18n.T("settings.show_tray_icon"))
+	if h.tt.HasText(row) {
+		t.Fatal("the row shows without 开机时自动启动")
+	}
+	h.setLayout(func(st *core.Settings) { st.LaunchAtLogin = true })
+	h.see(row)
+	h.see(i18n.T("settings.start_hidden.help"))
+	if h.app.settings.StartHidden {
+		t.Fatal("on by default")
+	}
+
+	h.click(row)
+	h.until("saved on", func() bool {
+		st, err := h.env.Svc.GetSettings(context.Background())
+		return err == nil && st.StartHidden && StartsHidden("darwin", st)
+	})
+
+	h.click(i18n.T("settings.show_tray_icon"))
+	h.until("the row gone with the icon", func() bool { return !h.tt.HasText(row) })
+	if StartsHidden("darwin", h.app.settings) {
+		t.Error("starts hidden without the tray icon")
+	}
+	h.click(i18n.T("settings.show_tray_icon"))
+	h.see(row)
+	h.setLayout(func(st *core.Settings) { st.BackgroundReceive = core.BackgroundReceiveStopOnClose })
+	h.until("the row gone with background receiving", func() bool { return !h.tt.HasText(row) })
+}

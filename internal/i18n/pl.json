@@ -1113,6 +1113,8 @@
   "settings_background_sync_inbox": "Tylko skrzynka odbiorcza",
   "settings_background_sync_all": "Wszystkie foldery",
   "settings_launch_at_login_help": "Uruchamia Godwita w tle po zalogowaniu",
+  "settings_start_hidden": "Uruchamiaj na pasku menu",
+  "settings_start_hidden_help": "Po otwarciu przy logowaniu okno pozostaje zamknięte, dopóki nie otworzysz go z ikony na pasku menu",
   "settings_login_item_off": "Uruchamianie przy logowaniu jest wyłączone dla Godwita w ustawieniach systemu; włącz je tam ponownie",
   "settings_local_api": "Lokalne API",
   "settings_local_api_always": "Proces Godwita w tle został uruchomiony z godwit --headless, więc zawsze akceptuje aplikacje AI i skrypty. Zatrzymaj go i otwórz Godwita, aby zarządzać tym tutaj.",

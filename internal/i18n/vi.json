@@ -1108,6 +1108,8 @@
   "settings_background_sync_inbox": "Chỉ Hộp thư đến",
   "settings_background_sync_all": "Tất cả thư mục",
   "settings_launch_at_login_help": "Khởi động Godwit trong nền sau khi bạn đăng nhập",
+  "settings_start_hidden": "Khởi động trên thanh menu",
+  "settings_start_hidden_help": "Khi mở lúc đăng nhập, cửa sổ vẫn đóng cho đến khi bạn mở từ biểu tượng trên thanh menu",
   "settings_login_item_off": "Khởi động khi đăng nhập đã bị tắt trong cài đặt hệ thống; hãy bật lại ở đó",
   "settings_local_api": "Local API",
   "settings_local_api_always": "Tiến trình nền của Godwit được khởi động bằng godwit --headless nên luôn chấp nhận ứng dụng AI và tập lệnh. Hãy dừng nó rồi mở Godwit để điều khiển tại đây.",

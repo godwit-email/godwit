@@ -39,7 +39,7 @@ macOS 与 Windows 做全套（托盘、原生通知、登录启动），Linux �
 
 - **隐藏 Dock 与任务栏**：macOS 上后端在 `mygo.App.Run()` 前设 `mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)`（`NSApplicationActivationPolicyAccessory`），保留完整 AppKit 主循环（通知中心、托盘、系统翻译、隐藏窗口 `PrintPDF`），但不进 Dock 和应用切换器，界面保持默认的 `Regular` 照常出现；无图形会话（SSH、Linux 无显示服务、进程内测试）时跳过 `mygo.App.Run()` 直接提供本机 API。Windows 上后端不建可见窗口（`mygo` 只有 0×0 隐藏消息窗口，也不启动 WebView2），天然无任务栏按钮，只有通知区域的托盘图标。
 - **登录启动与系统设置联动**：
-  - macOS：不用单独的 LaunchAgent plist，直接经 `mygo.App.SetOpenAtLogin` 注册 `SMAppService.mainAppService`（无需额外描述文件；用户在「系统设置 › 通用 › 登录项」关掉后状态非 `smEnabled`，`OpenAtLogin()` 即返回 `false`）。系统在登录时拉起应用会带 `keyAELaunchedAsLogInItem`，`mygo.App.WasOpenedAtLogin()` 为 `true`：此时读设置，开了 `LaunchAtLogin` 就进界面（确保唯一后端运行），只选了后台收信「一直继续」就直接以无窗口后端运行（macOS 上界面照样起来，但窗口收起、不退出，见「关窗的取舍」）。
+  - macOS：不用单独的 LaunchAgent plist，直接经 `mygo.App.SetOpenAtLogin` 注册 `SMAppService.mainAppService`（无需额外描述文件；用户在「系统设置 › 通用 › 登录项」关掉后状态非 `smEnabled`，`OpenAtLogin()` 即返回 `false`）。系统在登录时拉起应用会带 `keyAELaunchedAsLogInItem`，`mygo.App.WasOpenedAtLogin()` 为 `true`：此时读设置，开了 `LaunchAtLogin` 就进界面（确保唯一后端运行；macOS 上再开了「启动时收起到菜单栏」，窗口不打开），只选了后台收信「一直继续」就直接以无窗口后端运行（macOS 上界面照样起来，但窗口收起、不退出，见「关窗的取舍」）。
   - Windows：非商店安装（`packaged() == false`）由 `mygo.App.SetOpenAtLogin` 写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`（带 `--mygo-opened-at-login`，并读取任务管理器写入的 `StartupApproved\Run` 禁用位）；Microsoft Store 的 MSIX 包（`packaged() == true`）在 `msix.yml` 生成的 `AppxManifest.xml` 里对同一个 `Godwit.exe` 声明 `uap5:StartupTask`（`Windows.FullTrustApplication`），由 WinRT `StartupTask` 启停并读取 `DisabledByUser` 状态。
 - **已核实与待签包真机验收的边界**：
   - 已在本机 macOS arm64 构建产物 `dist/darwin-arm64/Godwit.app`（ad-hoc 签名）、`mygo@v0.8.3` 源码与 `msix.yml` 上核实：`Info.plist`（`email.godwit.app`、`CFBundleExecutable=Godwit`、`NSUserActivityTypes=[INSendMessageIntent]`）；ad-hoc 下仅带 `disable-library-validation` 时 `SecTaskCopyValueForEntitlement` 返回 `false` 自动回退普通通知；`Godwit.app/Contents/MacOS/Godwit --headless` 正常监听 `godwit.sock` 响应 `call`、不出现在 `lsappinfo`/Dock、收 `SIGINT` 零退出码清理 socket 与 token。
@@ -51,7 +51,7 @@ macOS 与 Windows 做全套（托盘、原生通知、登录启动），Linux �
 
 结论：**关窗先隐藏，隐藏满 5 分钟后界面进程退出**。刚关就重开的常见情形保持瞬开；长时间放在后台才换回那约 300 MiB。隐藏期间界面照样报「不在前台」，后端照常发通知；后台收信为「关窗后停止」与 ⌘Q 不变。
 
-例外（macOS）：macOS 27 起，应用的进程退出而它拉起的进程（后端）还在时，Dock 把这个应用标成「在后台运行」，后端的菜单栏图标也免不了；苹果的《Managing ongoing background processes in your Mac》说明，把自己变成 accessory 的应用不会被标。所以 macOS 上界面不再退出（`cmd/godwit/platform.go` 的 `exitsHidden`）：隐藏后作为 accessory 应用留下、移出 Dock，阅读器备用的 WebView 在隐藏时释放（`dropIdleBody`）。代价是界面那部分内存不再换回：3 个账户的真机实测，界面进程物理占用约 270–290 MB（其中窗口的 IOSurface 约 87 MB），WebKit 辅助进程约 145 MB，后端约 74 MB；后续可以在隐藏时释放窗口的 surface 与 WebView。登录项只为后端（「一直继续」，没开「开机时自动启动」）时同理：界面不退出，窗口收起，由托盘打开。
+例外（macOS）：macOS 27 起，应用的进程退出而它拉起的进程（后端）还在时，Dock 把这个应用标成「在后台运行」，后端的菜单栏图标也免不了；苹果的《Managing ongoing background processes in your Mac》说明，把自己变成 accessory 的应用不会被标。所以 macOS 上界面不再退出（`cmd/godwit/platform.go` 的 `exitsHidden`）：隐藏后作为 accessory 应用留下、移出 Dock，阅读器备用的 WebView 在隐藏时释放（`dropIdleBody`）。代价是界面那部分内存不再换回：3 个账户的真机实测，界面进程物理占用约 270–290 MB（其中窗口的 IOSurface 约 87 MB），WebKit 辅助进程约 145 MB，后端约 74 MB；后续可以在隐藏时释放窗口的 surface 与 WebView。登录项只为后端（「一直继续」，没开「开机时自动启动」）时同理：界面不退出，窗口收起，由托盘打开。设置里的「启动时收起到菜单栏」（`StartHidden`，macOS，默认关，要求菜单栏图标开着、后台收信不是「关窗后停止」）让开机时自动启动也这样开始：窗口不打开，由托盘打开；用户自己打开 Godwit 时窗口照常出现。
 
 ## Considered Options
 
