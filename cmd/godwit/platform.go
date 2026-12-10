@@ -676,8 +676,18 @@ func hidesDock(goos string, hasTray bool, compose int) bool {
 // hiddenExitAfter is how long the main window stays hidden after its close
 // before the interface exits, the backend and its tray staying: reopening
 // sooner is instant, later a cold start, but the interface's memory is freed
-// (ADR 0038, #738).
+// (ADR 0038, #738). Not on macOS: exitsHidden.
 const hiddenExitAfter = 5 * time.Minute
+
+// exitsHidden reports whether the interface exits once its main window stayed
+// hidden for hiddenExitAfter. Not on macOS: macOS 27 marks the Dock tile of an
+// app whose process quit while a process it started (the backend) runs on,
+// "Running in Background", whatever that process shows in the menu bar; an
+// app that stays, off the Dock as an accessory, is not marked (Apple's
+// "Managing ongoing background processes in your Mac"). The interface stays
+// there with its reader body dropped (dropIdleBody). The timer still runs
+// there; its firing hides the hidden window again.
+func exitsHidden(goos string) bool { return goos != "darwin" }
 
 // closeAction is what closing the main window does (mainCloseAction).
 type closeAction int
@@ -692,12 +702,13 @@ const (
 // mainCloseAction is what closing the main window does: with keep
 // (App.KeepInBackground) off, the quit; on, the window hides or minimizes
 // (closeMinimizes) until it stayed so for hiddenExitAfter (expired), then the
-// interface exits once none of its compose windows is open.
+// interface exits once none of its compose windows is open, where it exits
+// at all (exitsHidden).
 func mainCloseAction(keep, expired bool, compose int, goos string, hasTray bool) closeAction {
 	switch {
 	case !keep:
 		return closeQuit
-	case expired && compose == 0:
+	case expired && compose == 0 && exitsHidden(goos):
 		return closeExit
 	case expired:
 		return closeHide // already hidden; decided again once the last compose window closes

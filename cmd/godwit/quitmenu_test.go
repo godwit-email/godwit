@@ -120,8 +120,8 @@ func TestOnlyTheMenuQuitIsHeldBack(t *testing.T) {
 }
 
 // ⌘Q to the menu bar is the main window's close: hidden, off the Dock, the
-// interface leaving after hiddenExitAfter with the backend staying; and the
-// window going out of sight, then coming back, is told once each.
+// interface and the backend staying; and the window going out of sight, then
+// coming back, is told once each.
 func TestMenuBarHideAndRestore(t *testing.T) {
 	h := newMainCloseHarness(true)
 	var away []bool
@@ -130,9 +130,6 @@ func TestMenuBarHideAndRestore(t *testing.T) {
 	quitToMenuBar(&fakeWindows{ok: true}, func(f func()) { f() }, h.m.close)
 	if h.last() != closeHide || !slices.Equal(h.docked, []bool{false}) || !slices.Equal(away, []bool{true}) {
 		t.Fatalf("⌘Q: did %v, Dock %v, away %v; want a hide, the Dock tile gone, one away", h.did, h.docked, away)
-	}
-	if h.timer.f == nil || h.timer.d != hiddenExitAfter {
-		t.Fatalf("timer %v, want the interface's exit in %v", h.timer.d, hiddenExitAfter)
 	}
 
 	h.m.close() // a second ⌘Q decides the same again
@@ -149,7 +146,7 @@ func TestMenuBarHideAndRestore(t *testing.T) {
 		t.Errorf("shown: Dock %v, away %v; want the tile back and the window back, once", h.docked, away)
 	}
 	if h.timer.f != nil {
-		t.Error("the interface still waits to leave")
+		t.Error("the hidden timer still runs")
 	}
 }
 
@@ -178,11 +175,13 @@ func TestMenuBarComposeComesAndGoes(t *testing.T) {
 	}
 }
 
-// The interface's own exit, after hiddenExitAfter hidden, still quits (with
-// the backend staying, which gui's closeExit says), as does the quit that
-// closing the window makes while 后台收信 stops with the window.
+// The interface's own exit, after hiddenExitAfter hidden, still quits where
+// it exits (exitsHidden: not macOS, TestMainCloseStaysOnMacOS), with the
+// backend staying, which gui's closeExit says; as does the quit that closing
+// the window makes while 后台收信 stops with the window.
 func TestMenuBarExitStillQuits(t *testing.T) {
 	h := newMainCloseHarness(true)
+	h.goos = "windows"
 	h.m.close()
 	h.timer.fire()
 	if h.last() != closeExit {

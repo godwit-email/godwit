@@ -14,8 +14,7 @@ import (
 // listener that kept Godwit running would answer it "canceled" and stop the
 // user's logout. What reaches OnBeforeQuit stays a quit whatever the setting
 // says: the tray's Quit (events.QuitRequested), the session ending, an
-// update's relaunch, SIGINT and SIGTERM, the interface leaving after
-// hiddenExitAfter, the Dock's Quit.
+// update's relaunch, SIGINT and SIGTERM, the Dock's Quit.
 
 // quitMenuItems are the app menu's quit entries on macOS: the system's Quit,
 // or, with toMenuBar, ⌘Q as Quit to Menu Bar (hide) and ⌥⌘Q as the way to
@@ -47,10 +46,9 @@ func menuQuit(toMenuBar func() bool, hide, quit func()) func() {
 // the way a quit closes them, its page flushing the draft first (a draft
 // that cannot be saved asks, and a window the user keeps keeps Godwit as it
 // was), then the main window closes as its own close button does
-// (mainClose): hidden, off the Dock, the interface leaving after
-// hiddenExitAfter. Hiding the compose windows instead would leave their
-// drafts in pages nothing shows and keep the interface from ever leaving.
-// onUI runs closeMain on the UI thread, which CloseAll's done may not be on.
+// (mainClose): hidden, off the Dock, the interface and the backend staying.
+// Hiding the compose windows instead would leave their drafts in pages
+// nothing shows. onUI runs closeMain on the UI thread, which CloseAll's done may not be on.
 func quitToMenuBar(windows interface{ CloseAll(done func(ok bool)) }, onUI func(func()), closeMain func()) {
 	windows.CloseAll(func(ok bool) {
 		if ok {
