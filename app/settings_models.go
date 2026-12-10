@@ -1266,8 +1266,14 @@ func avatarImage(av core.Avatar) (ui.ImageSource, error) {
 	if av.Format == "svg" {
 		return ui.ParseSVG(av.Data)
 	}
-	return ui.DecodeBitmap(av.Data)
+	return ui.DecodeBitmapScaled(av.Data, avatarMaxSide)
 }
+
+// avatarMaxSide bounds an avatar's decoded pixels on either side. The
+// largest shows at 72 DIP (a contact's detail), 216 pixels at 3×, while a
+// photo or favicon may be 1,024 pixels a side, 4 MB decoded, and the mail
+// list keeps one per sender.
+const avatarMaxSide = 256
 
 // listRow is a clickable row of a bordered list; i > 0 draws a divider above it.
 // Selected (on), it does not click.
