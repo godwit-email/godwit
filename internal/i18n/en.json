@@ -2509,6 +2509,8 @@
   "settings_show_tray_icon": "Show icon in menu bar",
   "settings_show_tray_icon_help": "Sign-in code banners and recent codes need this icon. Without it, open Godwit from the Dock or taskbar.",
   "settings_unread_in_menu_bar": "Show the unread count in the menu bar",
+  "settings_quit_to_menu_bar": "⌘Q keeps Godwit in the menu bar",
+  "settings_quit_to_menu_bar_help": "⌘Q hides every window and the Dock icon instead of quitting, and Godwit keeps receiving mail from the menu bar icon. To quit for real, choose Quit in the menu bar icon, or Quit Godwit Completely (⌥⌘Q) in the Godwit menu.",
   "settings_unread_on_app_icon": "Show the unread count on the app icon",
   "settings_unread_on_app_icon_help": "Not shown while the main window is closed: Godwit then stays in the menu bar only, without a Dock icon.",
   "shell_back": "Back",
@@ -2522,6 +2524,8 @@
     }
   },
   "shell_nav_mail": "Mail",
+  "shell_quit_to_menu_bar": "Quit to Menu Bar",
+  "shell_quit_completely": "Quit Godwit Completely",
   "shell_nav_settings": "Settings",
   "shell_update_available": "Update Available",
   "shell_update_relaunch": "Relaunch to Update",

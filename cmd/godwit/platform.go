@@ -63,6 +63,8 @@ type platform struct {
 	trayUp         atomic.Bool // tray is set: read off the UI thread (TrayShown)
 	appUnread      int         // the app icon's badge (SetAppUnread); UI thread
 
+	onSettings func(core.Settings) // told every settings change, after the pages; UI thread: the app menu follows QuitToMenuBar
+
 	dataDir      string
 	svc          backendService
 	saveMu       sync.Mutex
@@ -446,6 +448,13 @@ func (p *platform) closeBodyViews() {
 	for id := range p.bodies {
 		p.releaseBody(id, false)
 	}
+	p.dropIdleBody()
+}
+
+// dropIdleBody destroys the reader's spare web view, the one kept to show the
+// next message at once: while the window is hidden nothing needs it, and the
+// next message made a cold one. UI thread.
+func (p *platform) dropIdleBody() {
 	if v := p.idleBody; v != nil {
 		p.idleBody = nil
 		p.reader.Unbind(v.id, false)
@@ -629,6 +638,9 @@ func (p *platform) SettingsChanged(st core.Settings) {
 	if p.wit != nil {
 		p.wit.SettingsChanged(st)
 	}
+	if p.onSettings != nil {
+		p.onSettings(st)
+	}
 }
 
 func (*platform) TypeIcon(ext string, size int) ([]byte, error) {
@@ -707,8 +719,10 @@ type mainClose struct {
 	after   func(d time.Duration, f func()) (stop func() bool) // app.Clock.AfterFunc
 	offDock func() bool                                        // a hide takes Godwit off the Dock (hidesDock now); nil: never
 	dock    func(show bool)                                    // shows or removes the Dock tile
+	onAway  func(away bool)                                    // the window went out of sight (a hide or minimize), or is back; nil: none
 	closed  bool                                               // the window closed and has not shown since
 	expired bool
+	away    bool // onAway(true) was called, and not onAway(false) since
 	undock  bool // the Dock tile is gone (offDock)
 	stop    func() bool
 	gen     int // voids a timer that fired after shown stopped it
@@ -739,6 +753,12 @@ func (m *mainClose) close() {
 		})
 	}
 	m.do(act)
+	if (act == closeHide || act == closeMinimize) && !m.away {
+		m.away = true
+		if m.onAway != nil {
+			m.onAway(true)
+		}
+	}
 	if act == closeHide && !m.undock && m.offDock != nil && m.offDock() {
 		m.undock = true
 		m.dock(false)
@@ -754,6 +774,12 @@ func (m *mainClose) shown() {
 	m.closed, m.expired = false, false
 	m.gen++
 	m.redock()
+	if m.away {
+		m.away = false
+		if m.onAway != nil {
+			m.onAway(false)
+		}
+	}
 }
 
 // redock brings the Dock tile back if a hide took it: the window shows, or a
