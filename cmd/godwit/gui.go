@@ -484,6 +484,12 @@ func gui(ctx context.Context, dataDir, open string) int {
 							return hidesDock(runtime.GOOS, a.TrayIconShown(), windows.Count())
 						},
 						dock: plat.showInDock,
+						onAway: func(away bool) { // the main window hid (a close, ⌘Q to the menu bar) or is back
+							a.SetOffScreen(away)
+							if away {
+								plat.dropIdleBody()
+							}
+						},
 						after: func(d time.Duration, f func()) func() bool {
 							return time.AfterFunc(d, func() { a.OnUI(f) }).Stop
 						},
@@ -506,6 +512,9 @@ func gui(ctx context.Context, dataDir, open string) int {
 					})
 
 					compose := func(*mygo.MenuItem, *mygo.Window) { a.Compose() }
+					// 按 ⌘Q 保留在菜单栏: the app menu's Quit entry holds the quit back (quitmenu.go).
+					quitsToBar := app.QuitsToMenuBar(st)
+					menuQuitClick := menuQuit(a.QuitToMenuBar, func() { quitToMenuBar(windows, a.OnUI, mc.close) }, mygo.App.Quit)
 					mail := &mailMenus{focused: win.IsFocused()}
 					runMenu := func(cmd app.MenuCommand) { a.OnUI(func() { a.RunMenuCommand(cmd) }) }
 					if runtime.GOOS == "darwin" { // only the macOS menu bar follows the windows
@@ -547,8 +556,8 @@ func gui(ctx context.Context, dataDir, open string) int {
 								{Role: mygo.RoleHideOthers},
 								{Role: mygo.RoleUnhide},
 								mygo.Separator(),
-								{Role: mygo.RoleQuit},
 							}
+							appMenu = append(appMenu, quitMenuItems(quitsToBar, menuQuitClick, mygo.App.Quit)...)
 							if !packaged() { // the Store updates the MSIX
 								appMenu = slices.Insert(appMenu, 3, updater.MenuItem())
 							}
@@ -603,6 +612,13 @@ func gui(ctx context.Context, dataDir, open string) int {
 						}))
 					}
 					updateMenu() // the tray is the backend's
+
+					plat.onSettings = func(st core.Settings) { // the menu's Quit entry follows the setting
+						if on := app.QuitsToMenuBar(st); on != quitsToBar {
+							quitsToBar = on
+							updateMenu()
+						}
+					}
 					mygo.App.OnLocaleChanged(func(locale string) {
 						i18n.SetLanguage(locale)
 						updateMenu()

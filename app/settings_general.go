@@ -110,6 +110,11 @@ func (a *App) settingsEffects(old, st core.Settings) {
 		a.setLanguage(st.UILanguage)
 	}
 	a.plat.SettingsChanged(st)
+	if old.ShowTrayIcon && !st.ShowTrayIcon && a.offScreen {
+		// The way back from the menu bar went (the tray's own Hide menu bar
+		// icon): the window comes back, and with it the Dock tile.
+		a.plat.ShowWindow()
+	}
 	if st.UnreadOnAppIcon != old.UnreadOnAppIcon {
 		a.showUnread(a.inboxUnread)
 	}
@@ -323,6 +328,9 @@ func (p *settingsPage) generalView() {
 	}
 	if st.ShowTrayIcon {
 		startup = append(startup, sw(&st.UnreadInMenuBar, i18n.T("settings.unread_in_menu_bar"), ""))
+	}
+	if menuBarHolds(*st) { // the tray icon is the way back, and the backend must go on
+		startup = append(startup, sw(&st.QuitToMenuBar, i18n.T("settings.quit_to_menu_bar"), i18n.T("settings.quit_to_menu_bar.help")))
 	}
 	settingsSection(i18n.T("settings.startup"), "", startup...)
 	settingsSection(i18n.T("settings.notifications"), "",
