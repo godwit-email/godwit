@@ -328,7 +328,7 @@ func TestSettingsAddressBooksGoogleOAuthAndSearch(t *testing.T) {
 	h.click("自己创建的")
 	h.fill("客户端 ID", "777-carddav.apps.googleusercontent.com")
 	v.client.secret = "GOCSPX-carddav"
-	live.Bump()
+	live.Typed() // as typing it does: the dialog is not made anew, its button follows
 	h.click("在浏览器中登录")
 	h.until("browser opened for f2", func() bool {
 		return slices.Contains(h.plat.Calls(), "OpenURL https://login.example/authorize?n=2")
@@ -337,7 +337,7 @@ func TestSettingsAddressBooksGoogleOAuthAndSearch(t *testing.T) {
 	h.until("Google CardDAV input submitted", func() bool {
 		return added.OAuthFlowID == "f2" && v.dialog == ""
 	})
-	if added.Preset != core.PresetGoogle || added.Username != "alice@gmail.com" || added.Client.ID != "777-carddav.apps.googleusercontent.com" {
+	if added.Preset != core.PresetGoogle || added.Username != "alice@gmail.com" || added.Client.ID != "777-carddav.apps.googleusercontent.com" || added.Client.Secret != "GOCSPX-carddav" {
 		t.Fatalf("unexpected Google CardDAV input: %+v", added)
 	}
 

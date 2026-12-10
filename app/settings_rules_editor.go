@@ -744,7 +744,14 @@ func (v *rulesView) actionRow(i int, labels []kit.Option[string]) {
 					kit.BadgeWith(i18n.T("settings.rules.kind.local_write"), kit.BadgeOpts{Tone: kit.BadgeNeutral, Muted: true}).Style(style.NoShrink(true))
 					kit.Text(i18n.T("settings.rules.files.note"), t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.Grow(1)).Style(style.Shrink(1))
 				})
-				v.fileOptions(d, i)
+				// Made anew as a folder typed in makes another action its leader,
+				// or this one; the folder's input is not in it.
+				live.On(func() int {
+					if i >= len(d.Actions) {
+						return -1
+					}
+					return leader(d, i)
+				}, func(int) { v.fileOptions(d, i) })
 			case slices.Contains(core.RuleAIActions, ac.Kind):
 				violet := t.Label("violet")
 				noteKey := "settings.rules.ai.note"

@@ -357,7 +357,7 @@ func (m *modelsView) formView(f *modelForm) {
 				return ui.Row().Children(func() { // a row, so the tabs hug their labels instead of stretching
 					kit.Tabs(live.SigChoice(&m.group), kit.TabsOpts{}, kit.TabLabels(i18n.T("settings.models.group.sub"), i18n.T("settings.models.group.api"))).OnChange(func() {
 						live.Sync()
-						defer live.Bump() // the dialog made again: its form and footer for the new one
+						defer live.Bump()                                               // the dialog made again: its form and footer for the new one
 						if m.form != nil && providerGroup(m.form.provider) != m.group { // another group starts the form over on its first tile
 							m.cancelForm()
 							m.form = newForm(providerGroups[m.group][0])

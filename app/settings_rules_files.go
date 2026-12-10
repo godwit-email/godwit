@@ -143,13 +143,18 @@ func (v *rulesView) fileOptions(d *core.RuleDoc, i int) {
 	t, th := theme.Of(), ui.Untrack(c.Theme)
 	ac := &d.Actions[i]
 	pathRow := func() {
-		shown := *ac
-		if l := leader(d, i); l != i { // shown as it will save (syncFollowers), its own kept meanwhile
-			shown.Subfolder, shown.Naming = d.Actions[l].Subfolder, d.Actions[l].Naming
-		}
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(th.Space(1.5)), s.TextColor(t.Muted)).Children(func() {
 			ui.Icon(icons.Get("folder")).Style(s.Width(theme.IconSm), s.Height(theme.IconSm)).Style(s.NoShrink(true))
-			kit.Text(filePreview(shown), t.Text.Xs).Style(s.Font(theme.Mono)).Style(s.SingleLine(true)).Style(s.Shrink(1))
+			live.Dynamic(func() { // the path as the folder and naming are typed
+				if i >= len(d.Actions) {
+					return
+				}
+				shown := d.Actions[i]
+				if l := leader(d, i); l != i { // shown as it will save (syncFollowers), its own kept meanwhile
+					shown.Subfolder, shown.Naming = d.Actions[l].Subfolder, d.Actions[l].Naming
+				}
+				kit.Text(filePreview(shown), t.Text.Xs).Style(s.Font(theme.Mono)).Style(s.SingleLine(true)).Style(s.Shrink(1))
+			})
 		})
 	}
 	if l := leader(d, i); l != i {

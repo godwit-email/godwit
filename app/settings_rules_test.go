@@ -799,3 +799,41 @@ func TestSettingsRulesActionMoveButtons(t *testing.T) {
 		t.Fatalf("after 下移: %+v", a)
 	}
 }
+
+// A folder typed in makes the file options follow: an action typed to the
+// folder of the one before it loses its own subfolder switch (it follows
+// that one's), and the path shown is the folder as typed.
+func TestSettingsRulesFileOptionsFollowTypedFolder(t *testing.T) {
+	h, _ := withAccount(t)
+	preset := core.NamingPresets[0]
+	doc := core.RuleDoc{Version: core.RuleVersion, Name: "存档", Trigger: core.TriggerReceive, Match: core.MatchAll,
+		Actions: []core.RuleAction{
+			{Kind: core.ActionPDF, Dir: "/tmp/mail-a", Subfolder: true, Naming: preset},
+			{Kind: core.ActionEML, Dir: "/tmp/mail-b", Subfolder: true, Naming: preset},
+		}}
+	if _, err := h.env.Svc.SaveRule(context.Background(), core.Rule{Doc: doc, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.openSettings("rules")
+	h.see("存档")
+	rv := h.app.pages[PageSettings].(*settingsPage).rules
+	rv.openEditor(rv.rules[0])
+	live.Bump()
+	switches := func() int {
+		n := 0
+		for _, a := range h.tt.AccessAll() {
+			if a.Role == ui.RoleCheckBox && a.Name == i18n.T("settings.rules.files.subfolder") {
+				n++
+			}
+		}
+		return n
+	}
+	h.until("a switch for each folder", func() bool { return switches() == 2 })
+	d := &rv.edit.Doc
+	d.Actions[1].Dir = "/tmp/mail-a"
+	live.Typed() // as typing it does: the editor is not made anew
+	h.until("the second follows the first", func() bool { return switches() == 1 })
+	d.Actions[0].Dir = "/tmp/mail-c"
+	live.Typed()
+	h.until("the path as typed", func() bool { return h.tt.HasText(filePreview(d.Actions[0])) })
+}

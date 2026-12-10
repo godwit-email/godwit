@@ -673,11 +673,15 @@ func (v *addressBooksView) addDialogParts() (body, footer func()) {
 	footer = func() {
 		kit.Button(i18n.T("common.cancel"), kit.ButtonOpts{Variant: kit.Outline}).OnClick(live.H(v.close))
 		if v.preset == core.PresetGoogle {
-			client := v.client.client(pub)
-			incomplete := client.ID == "" || client.Secret == ""
-			kit.Button(i18n.T("onboarding.own_client.signin"), kit.ButtonOpts{
-				Disabled: v.busy || v.signIn.waiting() || incomplete,
-			}).OnClick(func() { defer live.Bump(); v.submitGoogleAdd(client) })
+			blocked := live.F(func() bool { // typing the client in does not make the dialog anew
+				client := v.client.client(pub)
+				return v.busy || v.signIn.waiting() || client.ID == "" || client.Secret == ""
+			})
+			kit.Button(i18n.T("onboarding.own_client.signin"), kit.ButtonOpts{}).Disabled(blocked).OnClick(func() {
+				live.Sync()
+				defer live.Bump()
+				v.submitGoogleAdd(v.client.client(pub)) // as typed now
+			})
 			return
 		}
 		incomplete := live.F(func() bool { // typing does not make the dialog anew
