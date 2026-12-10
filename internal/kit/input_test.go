@@ -329,6 +329,94 @@ func TestKitSelectWritesAnyComparable(t *testing.T) {
 	}
 }
 
+// A key pressed as the page holding the focus is made anew, before the next
+// frame, reaches the control made in place of the one that had the focus: a
+// handler's change, or a function posted to the window, makes the page anew
+// at once, and the key that follows comes before any frame.
+func TestKeyReachesControlMadeAnew(t *testing.T) {
+	rev := ui.NewSignal(0)
+	keys := map[int]int{} // by the revision of the row that got them
+	tt := ui.NewTester(themed(func() {
+		ui.DynamicOn(rev.Get, func(r int) {
+			row := ui.Box().Focusable().Label("row").Style(s.Width(100), s.Height(20)).OnKey(func(k ui.KeyEvent) bool {
+				if k.Key != ui.KeyDown {
+					return false
+				}
+				keys[r]++
+				return true
+			})
+			KeepFocus(row, "the row")
+		})
+	}), 300, 200)
+	if err := tt.Focus("row"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	for r := 1; r <= 3; r++ {
+		rev.Set(r)
+		tt.Key(0, ui.KeyDown)
+		if keys[r] != 1 {
+			t.Fatalf("made anew %d times: the keys went to %v", r, keys)
+		}
+	}
+}
+
+// Text typed as the page holding a text field is made anew, before the next
+// frame, lands in the field made in place of the one that had the focus.
+func TestTypingReachesFieldMadeAnew(t *testing.T) {
+	was := FieldOf
+	FieldOf = func(any) any { return "the field" }
+	t.Cleanup(func() { FieldOf = was })
+	rev, value := ui.NewSignal(0), ui.NewSignal("")
+	tt := ui.NewTester(themed(func() {
+		ui.DynamicOn(rev.Get, func(int) {
+			Input(value, InputOpts{}).Label("name")
+		})
+	}), 300, 200)
+	if err := tt.Click("name"); err != nil {
+		t.Fatal(err)
+	}
+	for r, want := range []string{"a", "ab", "abc"} {
+		rev.Set(r + 1)
+		tt.Type(want[len(want)-1:])
+		if got := value.Peek(); got != want {
+			t.Fatalf("made anew %d times: the field holds %q, want %q", r+1, got, want)
+		}
+	}
+}
+
+// Text typed as the page holding a text field is made anew, before the next
+// frame, lands where the caret was in the field it replaces, and the frame that
+// follows leaves the caret after it.
+func TestTypingAtCaretReachesFieldMadeAnew(t *testing.T) {
+	was := FieldOf
+	FieldOf = func(any) any { return "the field" }
+	t.Cleanup(func() { FieldOf = was })
+	rev, value := ui.NewSignal(0), ui.NewSignal("hello world")
+	var in *ui.TextInputElement
+	tt := ui.NewTester(themed(func() {
+		ui.DynamicOn(rev.Get, func(int) {
+			in = Input(value, InputOpts{})
+			in.Label("name")
+		})
+	}), 300, 200)
+	if err := tt.Click("name"); err != nil {
+		t.Fatal(err)
+	}
+	in.SetTextSelection(5, 5)
+	rev.Set(1)
+	tt.Type("X") // before any frame
+	if got := value.Peek(); got != "helloX world" {
+		t.Fatalf("typed as the field was made anew: %q", got)
+	}
+	tt.Frame()
+	tt.Frame()
+	tt.Type("Y")
+	if got := value.Peek(); got != "helloXY world" {
+		t.Fatalf("typed a frame after the field was made anew: %q", got)
+	}
+}
+
 // A text field made anew, as its page is, takes the focus over from the one
 // it replaces when both edit the same field.
 func TestInputKeepsFocusWhenMadeAnew(t *testing.T) {
@@ -384,6 +472,90 @@ func TestInputKeepsCaretWhenMadeAnew(t *testing.T) {
 	rev.Set(1)
 	tt.Frame()
 	tt.Frame()
+	tt.Type("X")
+	tt.Frame()
+	if got := value.Peek(); got != "helloX world" {
+		t.Fatalf("typed after the field was made anew: %q", got)
+	}
+}
+
+// The control made in place of the one with the focus takes it over as its
+// page is made anew without scrolling to it: the user scrolled away from the
+// control, and a page made anew in the background must not bring them back.
+func TestKeepFocusDoesNotScroll(t *testing.T) {
+	rev := ui.NewSignal(0)
+	tt := ui.NewTester(themed(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.DynamicOn(rev.Get, func(int) {
+				ui.ScrollView().Style(s.Height(200)).Children(func() {
+					ui.Text("first").Style(s.NoShrink(true))
+					ui.Box().Style(s.Height(400), s.NoShrink(true))
+					row := ui.Box().Focusable().Label("row").Style(s.Width(100), s.Height(20), s.NoShrink(true))
+					KeepFocus(row, "the row")
+					ui.Box().Style(s.Height(100), s.NoShrink(true))
+				})
+			})
+		})
+	}), 300, 220)
+	if err := tt.Focus("row"); err != nil { // scrolls it into view
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Scroll(ui.Point{X: 100, Y: 100}, 0, -100000) // back to the top: the row is out of view
+	tt.Frame()
+	first, _ := tt.Find("first")
+	for r := 1; r <= 3; r++ {
+		rev.Set(r)
+		tt.Frame()
+		if got, _ := tt.Find("first"); got.Y != first.Y {
+			t.Fatalf("made anew %d times: the page scrolled to its focused control, the top text moved from %v to %v", r, first.Y, got.Y)
+		}
+		if !tt.Focused("row") {
+			t.Fatalf("made anew %d times: the row lost the focus", r)
+		}
+	}
+}
+
+// A text field made anew takes the caret over with the focus, and the page
+// stays where the user scrolled it, away from the field: setting the caret
+// scrolls no container around the field either.
+func TestInputKeepsCaretWithoutScrolling(t *testing.T) {
+	was := FieldOf
+	FieldOf = func(any) any { return "the field" }
+	t.Cleanup(func() { FieldOf = was })
+	rev := ui.NewSignal(0)
+	value := ui.NewSignal("hello world")
+	var in *ui.TextInputElement
+	tt := ui.NewTester(themed(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.DynamicOn(rev.Get, func(int) {
+				ui.ScrollView().Style(s.Height(200)).Children(func() {
+					ui.Text("first").Style(s.NoShrink(true))
+					ui.Box().Style(s.Height(400), s.NoShrink(true))
+					in = Input(value, InputOpts{})
+					in.Label("name")
+					ui.Box().Style(s.Height(100), s.NoShrink(true))
+				})
+			})
+		})
+	}), 300, 220)
+	if err := tt.Focus("name"); err != nil { // scrolls it into view
+		t.Fatal(err)
+	}
+	tt.Frame()
+	in.SetTextSelection(5, 5)
+	tt.Frame()
+	tt.Scroll(ui.Point{X: 100, Y: 100}, 0, -100000) // back to the top: the field is out of view
+	tt.Frame()
+	first, _ := tt.Find("first")
+	for r := 1; r <= 3; r++ {
+		rev.Set(r)
+		tt.Frame()
+		tt.Frame()
+		if got, _ := tt.Find("first"); got.Y != first.Y {
+			t.Fatalf("made anew %d times: the page scrolled to its focused field, the top text moved from %v to %v", r, first.Y, got.Y)
+		}
+	}
 	tt.Type("X")
 	tt.Frame()
 	if got := value.Peek(); got != "helloX world" {

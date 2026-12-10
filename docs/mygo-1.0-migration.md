@@ -116,6 +116,7 @@
 - **在窗口外调用 `Bump`**（测试自己的代码、平台回调）：绑定里会调 `ui.Current()`（`theme.Of()` 等），窗口外跑会 panic。`Bump` 发现不在窗口里时改为 `Post` 到最近建过绑定的窗口（`live.win`，窗口里的组件全部销毁时清空）。
 - **`Element.Size()` 每次调用都新建一个信号**：只能在建元素时调一次、存起来，绑定里反复调会一直读到 0（阅读区分段加载、正文高度、滚动位置都踩过）。
 - **`Sig` 的三种写回方式**：字符串用 `Typed`（不重建 Page，打字不丢焦点），其余 Bump；`SigChoice` 一律 Bump（下拉框、单选、标签页选的是字符串也要重建依赖它的块）；`SigTyped` 一律 `Typed`（滑块，方向键连续改值时不重建 Page、不丢焦点）。
+- **重建时焦点立刻交给新控件**：有焦点的旧控件在重建中被清理时，`kit.KeepFocus` 当场把焦点交给同一字段最新建的控件，所以下一帧之前按下的键不会随旧控件丢掉（`TestKeyReachesControlMadeAnew`、`TestTypingReachesFieldMadeAnew`）；文本框的光标（选区）一并交过去，键落在原来的光标处（`TestTypingAtCaretReachesFieldMadeAnew`）。交接不滚动（`FocusOptions{PreventScroll}`，`TestKeepFocusDoesNotScroll`）。刚重建、还没排版的行站在同一视图的行上次排版的位置，侧栏方向键按这个位置排序（`TestSidebarArrowKeyAsMadeAnew`）。
 - **Page 重建后的焦点**：`kit.KeepFocus(el, field)` 让同一字段新建的控件接过焦点（`c.Post` 里聚焦，用代数防止旧的投递抢焦点）；`kit` 的 `Input`、`TextArea`、`Switch`、`Checkbox`、`Select` 通过 `kit.FieldOf`（app 里设为 `live.FieldOf`）自动这样做。失焦时要做的事（规范化地址、拉模型列表）用 `kit.OnBlur(el, field, fn)`：重建时焦点交给新控件不算失焦，否则会"失焦 → 保存 → 重建 → 又失焦"循环。
 - **测试里直接调用改状态的方法**（`p.openDialog`、`r.toggle`、`p.BreadcrumbUp`、`h.app.back`）或直接改字段后，都要 `live.Bump()`。平台入口（`BeforeClose`、`SignatureHTML`、`SignatureLink`）和富文本/Markdown 的 `OnLink`（`openLink`）现在自己 Bump。
 - **测试结束要关闭 Tester**：没关闭的 Tester 上的视图一直订阅 `live` 的全局版本号，之后每个测试的每次 Bump 都会在这些不再出帧的窗口里重建 Page。MyGo 只在出帧时回收样式，单进程跑几百个测试后会 panic（"more than 4M distinct styles in a window"），也让 app 测试慢了 4 倍。harness 的 `unmount`（收尾、`dropUI` 时）和 `newTester(t, …)` 会在测试结束时关闭 Tester；app 测试不要直接用 `ui.NewTester`。
