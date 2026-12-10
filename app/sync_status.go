@@ -407,7 +407,7 @@ func decodeIcon(ct string, data []byte) ui.ImageSource {
 		}
 		return nil
 	}
-	if bmp, err := ui.DecodeBitmap(data); err == nil {
+	if bmp, err := kit.DecodeBitmap(data, kit.AvatarMaxSide); err == nil { // an upload may be any size
 		return bmp
 	}
 	return nil
