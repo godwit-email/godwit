@@ -452,6 +452,12 @@ func (a *App) view() {
 		defer live.Bump()
 		a.forward()
 	})
+	ui.Shortcut(SyncAllKey.Mods, SyncAllKey.Key, func() { // a menu has it first where one does (SyncAllByKey)
+		if !c.ShortcutRepeated() {
+			defer live.Bump()
+			a.syncAllKey()
+		}
+	})
 	barH, _ := chromeMetrics(c.TitleBar().Peek().Height, t)
 	live.On(func() int {
 		switch {
@@ -670,7 +676,7 @@ func (a *App) brandMenu() {
 				defer live.Bump()
 				a.Compose()
 			})
-			m.Item(i18n.T("shell.sync.all")).Icon(menuIcon("refresh-cw")).OnClick(func() {
+			m.Item(i18n.T("shell.sync.all")).Icon(menuIcon("refresh-cw")).Shortcut(SyncAllKey.Mods, SyncAllKey.Key).OnClick(func() {
 				defer live.Bump()
 				a.SyncAll()
 			})

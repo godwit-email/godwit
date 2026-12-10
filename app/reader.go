@@ -1808,7 +1808,8 @@ func (p *mailPage) openReader() (*reader, bool) {
 // reply group and the archive group as icon buttons, and a menu of the rarer
 // save and print. Neither group shows while no message is open.
 func (p *mailPage) titleActions() {
-	// ⌘R and ⇧⌘R are the reply group's first two buttons; a held key drafts once.
+	// ⌥⌘R and ⇧⌘R are the reply group's first two buttons; a held key drafts
+	// once. ⌘R is Sync All's (SyncAllKey).
 	reply := func(mode string) func() {
 		return func() {
 			r, ok := p.openReader()
@@ -1819,7 +1820,7 @@ func (p *mailPage) titleActions() {
 			r.draft(mode)
 		}
 	}
-	ui.Shortcut(ui.Cmd, ui.KeyR, reply("reply"))
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyR, reply("reply"))
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, reply("reply_all"))
 	live.Page(p.titleButtons)
 }

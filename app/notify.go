@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/internal/live"
 )
@@ -160,6 +161,38 @@ func (a *App) syncNow(id int64) {
 // to retry is not one: a click then syncs at once.
 func (a *App) syncBusy(id int64) bool {
 	return a.syncing[id] || a.syncAsked[id] || a.batchPending(id)
+}
+
+// SyncAllKey is Sync All's shortcut: ⌘R on macOS, Ctrl+R elsewhere. The
+// app's menus give it to their Sync All item (SyncAllByKey), and the window
+// takes it as well (view), where no menu does. A key held down syncs once.
+var SyncAllKey = ui.KeyShortcut{Mods: ui.Cmd, Key: ui.KeyR}
+
+// syncKeyRepeat: a menu's SyncAllKey within this long of the one before is
+// that key held down. A menu does not say a key is a repeat; the system
+// repeats a held key after a delay of up to 1.8 s, then as often.
+const syncKeyRepeat = 2 * time.Second
+
+// SyncAllByKey is SyncAllKey chosen from a menu: syncKeyRepeat tells a key
+// held down, whose repeats sync nothing.
+func (a *App) SyncAllByKey() {
+	defer live.Bump() // called from the platform, outside the view's handlers
+	now := a.clock.Now()
+	last := a.syncKeyAt
+	a.syncKeyAt = now
+	if !last.IsZero() && now.Sub(last) < syncKeyRepeat {
+		return
+	}
+	a.syncAllKey()
+}
+
+// syncAllKey is SyncAll for its key. On the contacts page it syncs the
+// address books as well, which the key did there before it synced all.
+func (a *App) syncAllKey() {
+	a.SyncAll()
+	if p := a.contacts(); a.route.Page == PageContacts && !a.palette.open && !p.unsubDlg {
+		p.syncAddressBooks()
+	}
 }
 
 // SyncAll syncs every account now. The status shows syncing until the last one

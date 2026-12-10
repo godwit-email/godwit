@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -244,6 +245,76 @@ func TestSyncAllFailureWhileOthersPending(t *testing.T) {
 		t.Fatalf("still syncing; texts %q", h.tt.Texts())
 	}
 	h.until("bob's sync time recorded", func() bool { return !h.app.syncedAtBy[b.ID].IsZero() }) // its event may come after the batch's end
+}
+
+// ⌘R (SyncAllKey) syncs every account at once, as Sync All does: each one's
+// SyncNow, which no background rule holds back (core's
+// TestSyncNowIgnoresFocusCatchUp), and again for the next press, right
+// after. A key held down syncs once: the window's repeats say so
+// (ShortcutRepeated), and from a menu, which does not, a press within
+// syncKeyRepeat of the one before is its repeat.
+func TestSyncAllKey(t *testing.T) {
+	var a, b core.Account
+	h := newHarnessWith(t, []coretest.Option{coretest.WithoutAutoSync()}, func(e *coretest.Env) {
+		a, b = e.AddAccount(t, "alice@example.com"), e.AddAccount(t, "bob@example.com")
+	})
+	h.until("initial load", func() bool { return h.app.loaded })
+	logins := func() [2]int64 { return [2]int64{h.env.IMAP(a.ID).Logins(), h.env.IMAP(b.ID).Logins()} }
+	synced := func(what string, before [2]int64, n int64) {
+		t.Helper()
+		h.until(what+": the batch's end", func() bool { return h.app.syncBatch == nil })
+		if got := logins(); got[0]-before[0] != n || got[1]-before[1] != n {
+			t.Fatalf("%s: logins went %v → %v, want %d more each", what, before, got, n)
+		}
+	}
+
+	for i := range 2 {
+		before := logins()
+		h.tt.KeyPress(SyncAllKey.Mods, SyncAllKey.Key)
+		if !h.app.batchPending(a.ID) || !h.app.batchPending(b.ID) {
+			t.Fatalf("press %d started no Sync All of every account", i)
+		}
+		synced(fmt.Sprintf("press %d", i), before, 1)
+		h.tt.KeyRepeat(SyncAllKey.Mods, SyncAllKey.Key) // held past the batch's end
+		h.tt.KeyRepeat(SyncAllKey.Mods, SyncAllKey.Key)
+		h.tt.KeyRelease(SyncAllKey.Mods, SyncAllKey.Key)
+		if h.app.syncBatch != nil {
+			t.Fatalf("press %d: a repeat synced again", i)
+		}
+		synced(fmt.Sprintf("press %d held", i), before, 1)
+	}
+
+	before := logins()
+	h.app.SyncAllByKey() // from the Mail menu
+	synced("menu", before, 1)
+	for range 3 { // its key held: the menu's repeats
+		h.advance(syncKeyRepeat / 2)
+		h.app.SyncAllByKey()
+		if h.app.syncBatch != nil {
+			t.Fatal("a menu's repeat synced again")
+		}
+	}
+	h.advance(syncKeyRepeat)
+	h.app.SyncAllByKey()
+	if !h.app.batchPending(a.ID) || !h.app.batchPending(b.ID) {
+		t.Fatal("the menu's next press started no Sync All")
+	}
+	synced("menu again", before, 2)
+}
+
+// SyncAllKey is ⌘R on macOS and Ctrl+R elsewhere ("CmdOrCtrl+R"), and its
+// accelerator, which cmd/godwit gives the menus' Sync All, reads back as it.
+func TestSyncAllKeyAccelerator(t *testing.T) {
+	want, err := ui.ParseKeyShortcut("CmdOrCtrl+R")
+	if err != nil || SyncAllKey != want {
+		t.Fatalf("SyncAllKey is %+v, want CmdOrCtrl+R (%+v, %v)", SyncAllKey, want, err)
+	}
+	if runtime.GOOS == "darwin" && want.Mods != ui.Super {
+		t.Fatalf("CmdOrCtrl+R on macOS is %+v, want ⌘R", want)
+	}
+	if k, err := ui.ParseKeyShortcut(SyncAllKey.Accelerator()); err != nil || k != SyncAllKey {
+		t.Fatalf("its accelerator %q reads back as %+v, %v", SyncAllKey.Accelerator(), k, err)
+	}
 }
 
 // TestSyncAllWhileInFlight: clicking Sync All again before the batch ends starts

@@ -305,12 +305,6 @@ func (p *contactsPage) sidebar() {
 func (p *contactsPage) Content() {
 	c := ui.Current()
 	a, th, r := p.a, ui.Untrack(c.Theme), panelRadius()
-	ui.Shortcut(ui.Cmd, ui.KeyR, func() {
-		if !a.palette.open && !p.unsubDlg {
-			defer live.Bump()
-			p.syncAddressBooks()
-		}
-	})
 	a.listW = a.listWidth()
 	kit.Resizer(live.F(func() float32 { return a.listW }), kit.ResizerOpts{Gap: th.Space(2), Label: i18n.T("mail.resize_list"),
 		OnMove: func(d float32) {

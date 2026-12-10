@@ -301,6 +301,7 @@ type App struct {
 	countsNow     bool      // mail written here landed: the next refresh reads them, at once
 
 	syncBatch  *syncBatch          // the Sync All in flight; nil when none
+	syncKeyAt  time.Time           // the last SyncAllKey from a menu, repeats included (SyncAllByKey)
 	syncing    map[int64]bool      // accounts syncing now
 	syncAsked  map[int64]bool      // accounts whose SyncNow, asked for here, has not returned
 	syncErr    map[int64]syncFail  // each account's failing sync, until it syncs

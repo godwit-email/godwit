@@ -32,7 +32,7 @@
 - **`List.SelectionColor` 在非活动窗口里保持原色**，不会像 0.x 那样褪成"脏灰"，所以 0.x 里专门设的 `InactiveAccent` 不需要了。
 - **`InputOpts.Suggest` 改成 `func() []string`**：1.0 的 `ui.Autocomplete` 跟随函数的值；静态切片不会随输入变化。
 - **假 web view**：1.0 的 Tester 只放置有原生端的 web view，godwit 拿不到 MyGo 的内部类型，测试里的假 web view 放不上去。kit 加了 `kit.ShowWebView`（默认 `ui.WebView`），测试里换成 `kit.StandIn`（一个以 `kit.StandInLabel(v)` 为标签的盒子）；app 测试用 `webViewAt(tt, p)` 代替 `tt.WebViewAt`。
-- **Tester 不能发自动重复的按键**（没有 `KeyRepeat`），`⌘R` 按住只起草一次的保护（`ShortcutRepeated`）测不到了。
+- **Tester 的 `KeyRepeat`** 发自动重复的按键（`KeyPress`、`KeyRepeat`、`KeyRelease`），`⌥⌘R` 按住只起草一次、`⌘R` 按住只同步一次的保护（`ShortcutRepeated`）用它测。
 - **Tester 用完要关闭**：beta.4 的 Tester 没有关闭方法，带 i18n 目录的应用每个窗口又被 `ui` 包的全局 `views` 强引用，每个 app 测试的整个 App、Env 都留在内存里，当时用 `go:linkname` 把引擎从 `ui.views` 里去掉。beta.6 加了 `Tester.Close()`，`views` 也改成了弱引用，这个 hack 已删除：harness 收尾和 `dropUI` 时调 `tt.Close()`，其余测试用 `newTester(t, …)`（结束时自动 Close）。最后一个测试的 App 仍会被 MyGo 内部某处留到下一个测试，不随测试数增长，`TestHarnessReleasesApp` 只检查之前的。
 - **Tester 的 `Texts()`** 不再单独列出和元素文字或占位符相同的无障碍标签，按"标签 + 文字"数个数的断言减半。`PressButton(p, btn, clicks)` 的 clicks 为 2 时是双击。
 - **richtext 的 `Autospace`/`runs`** 改返回自己的 `richtext.Span`（文字 + 字距 + 颜色），画的时候再转成 `ui.Span`：1.0 的 `ui.Span` 只有不透明的 `Style`，测试读不出来。搜索高亮 `highlight` 同理，返回 `[]hit`。

@@ -252,7 +252,7 @@ func TestContactsSidebarRefreshAndZeroMail(t *testing.T) {
 		return slices.Contains(h.tt.Texts(), "Z")
 	})
 
-	// ⌘R shortcut also triggers manual refresh.
+	// ⌘R, Sync All's key, syncs the address books too on this page.
 	srv.PutCard("contacts", "dan", "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Dan Shortcut\r\nEMAIL:dan@example.com\r\nEND:VCARD\r\n")
 	h.tt.Key(ui.Cmd, ui.KeyR)
 	h.see("Dan Shortcut")

@@ -1669,9 +1669,9 @@ func TestReaderAvatarMoveDropsOldBodyRead(t *testing.T) {
 	}
 }
 
-// ⌘R and ⇧⌘R start a reply and a reply-all of the open mail, as the title
-// bar's buttons do. (⌘R held drafts once, not once per auto-repeat: the 1.0
-// Tester sends no repeated keys, so that guard, ShortcutRepeated, goes untested.)
+// ⌥⌘R and ⇧⌘R start a reply and a reply-all of the open mail, as the title
+// bar's buttons do, and a key held down drafts once. ⌘R is Sync All's
+// (SyncAllKey), with a thread open too.
 func TestReaderReplyShortcuts(t *testing.T) {
 	h, accs := mailHarness(t, nil, "alice@example.com")
 	acc := accs[0]
@@ -1683,11 +1683,22 @@ func TestReaderReplyShortcuts(t *testing.T) {
 		return len(slices.DeleteFunc(h.plat.Calls(), func(c string) bool { return !strings.HasPrefix(c, "OpenCompose ") }))
 	}
 	h.tt.Key(ui.Cmd, ui.KeyR)
+	if !h.app.batchPending(acc.ID) {
+		t.Error("⌘R in the reader started no Sync All")
+	}
+	h.until("the Sync All's end", func() bool { return h.app.syncBatch == nil })
+	if n := opened(); n != 0 {
+		t.Fatalf("⌘R opened %d compose windows, want none", n)
+	}
+	h.tt.KeyPress(ui.Cmd|ui.Alt, ui.KeyR)
+	h.tt.KeyRepeat(ui.Cmd|ui.Alt, ui.KeyR)
+	h.tt.KeyRepeat(ui.Cmd|ui.Alt, ui.KeyR)
+	h.tt.KeyRelease(ui.Cmd|ui.Alt, ui.KeyR)
 	reply := h.composeOpened(0)
 	h.tt.Key(ui.Cmd|ui.Shift, ui.KeyR)
 	all := h.composeOpened(reply)
 	if d := h.draft(reply); slices.Contains(d.Cc, "carol@example.com") {
-		t.Errorf("⌘R drafted a reply-all: cc %q", d.Cc)
+		t.Errorf("⌥⌘R drafted a reply-all: cc %q", d.Cc)
 	}
 	if d := h.draft(all); !slices.Contains(d.Cc, "carol@example.com") {
 		t.Errorf("⇧⌘R drafted a reply: cc %q", d.Cc)

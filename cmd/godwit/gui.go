@@ -506,10 +506,13 @@ func gui(ctx context.Context, dataDir, open string) int {
 					compose := func(*mygo.MenuItem, *mygo.Window) { a.Compose() }
 					updateMenu := func() {
 						openSettings := func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.OpenSettings() }
+						// ⌘R (Ctrl+R), as in the window: a key held down syncs once (SyncAllByKey).
+						syncAll := &mygo.MenuItem{Label: i18n.T("shell.sync.all"), Accelerator: app.SyncAllKey.Accelerator(),
+							Click: func(*mygo.MenuItem, *mygo.Window) { a.SyncAllByKey() }}
 						if runtime.GOOS == "darwin" {
 							// The Mail menu stands in for File, which on macOS holds Close (⌘W).
 							mailMenu := []*mygo.MenuItem{{Label: i18n.T("mail.compose"), Accelerator: "CmdOrCtrl+N", Click: compose},
-								mygo.Separator(), {Role: mygo.RoleClose}}
+								syncAll, mygo.Separator(), {Role: mygo.RoleClose}}
 							appMenu := []*mygo.MenuItem{
 								{Role: mygo.RoleAbout},
 								mygo.Separator(),
@@ -536,7 +539,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 							// Windows and Linux (invoked via Alt / F10): standard File / Edit / View / Godwit menu.
 							fileMenu := []*mygo.MenuItem{
 								{Label: i18n.T("mail.compose"), Accelerator: "CmdOrCtrl+N", Click: compose},
-								{Label: i18n.T("shell.sync.all"), Click: func(*mygo.MenuItem, *mygo.Window) { a.SyncAll() }},
+								syncAll,
 								mygo.Separator(),
 								{Label: i18n.T("shell.nav.settings") + "…", Accelerator: "CmdOrCtrl+,", Click: openSettings},
 								mygo.Separator(),
