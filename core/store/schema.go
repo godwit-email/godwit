@@ -1167,6 +1167,15 @@ var Migrations = [][]string{{
 	// RECURRENCE-ID) in Unix seconds, which keeps its id across syncs; start
 	// and end are Unix seconds, an all-day one's 00:00 UTC of its dates. gen
 	// marks the rows a sync wrote, to drop the ones it did not.
+	//
+	// An earlier, unreleased Google Calendar build created tables of the same
+	// names (a cache of Google's REST API) without a migration of its own:
+	// they go first, the calendars syncing again from the sources. No Godwit
+	// release had them before this migration, so nothing else is dropped.
+	`DROP TABLE IF EXISTS calendar_reminder_fires`,
+	`DROP TABLE IF EXISTS calendar_events`,
+	`DROP TABLE IF EXISTS calendars`,
+	`DROP TABLE IF EXISTS calendar_signins`,
 	`CREATE TABLE calendar_sources (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
