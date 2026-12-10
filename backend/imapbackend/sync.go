@@ -57,6 +57,32 @@ type syncer struct {
 	more    bool
 }
 
+// heldLocal is a sync's backend.Local, each call local work for its watchdog.
+type heldLocal struct {
+	backend.Local
+	wd *watchdog
+}
+
+func (l heldLocal) KnownIDs(ctx context.Context, ids []string) (map[string]bool, error) {
+	defer l.wd.hold()()
+	return l.Local.KnownIDs(ctx, ids)
+}
+
+func (l heldLocal) HeldRefs(ctx context.Context, folder backend.FolderRef, refs []backend.MessageRef) (map[backend.MessageRef]bool, error) {
+	defer l.wd.hold()()
+	return l.Local.HeldRefs(ctx, folder, refs)
+}
+
+func (l heldLocal) Held(ctx context.Context, folder backend.FolderRef) (map[backend.MessageRef]string, error) {
+	defer l.wd.hold()()
+	return l.Local.Held(ctx, folder)
+}
+
+func (l heldLocal) Lost(ctx context.Context) ([]string, error) {
+	defer l.wd.hold()()
+	return l.Local.Lost(ctx)
+}
+
 // Sync runs one sync round: the folder list, then each folder's new mail,
 // backfill and flags snapshot (RoleInbox first on non-Gmail accounts, then the
 // rest in LIST order). A folder the server refuses is
@@ -65,11 +91,16 @@ type syncer struct {
 // stops the round.
 func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit func(backend.Page) error) (_ bool, err error) {
 	defer r.trace(&err)
-	c, err := r.client(ctx)
+	c, wd, err := r.guarded(ctx)
 	if err != nil {
 		return false, err
 	}
-	s := &syncer{c: c, req: req, commit: commit, gmail: c.Caps().Has(GmailFeature), page: cmp.Or(req.PageSize, pageSize), budget: math.MaxInt,
+	defer wd.stop(&err)
+	// Local storage's work owes the server nothing: the watchdog waits it out.
+	if req.Local != nil {
+		req.Local = heldLocal{req.Local, wd}
+	}
+	s := &syncer{c: c, req: req, commit: func(p backend.Page) error { defer wd.hold()(); return commit(p) }, gmail: c.Caps().Has(GmailFeature), page: cmp.Or(req.PageSize, pageSize), budget: math.MaxInt,
 		section: &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader, HeaderFields: req.HeaderFields, Peek: true}}
 	if req.Pages > 0 {
 		s.budget = req.Pages

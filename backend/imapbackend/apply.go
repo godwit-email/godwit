@@ -24,10 +24,11 @@ const copyTokenPrefix = "$godwit-copy-"
 // substrings and ignores case, so each hit is checked.
 func (r *Receiver) Find(ctx context.Context, folder backend.FolderRef, messageID string, size int64) (_ []backend.MessageRef, err error) {
 	defer r.trace(&err)
-	c, err := r.client(ctx)
+	c, wd, err := r.guarded(ctx)
 	if err != nil {
 		return nil, err
 	}
+	defer wd.stop(&err)
 	return find(c, folder, messageID, size)
 }
 
@@ -93,10 +94,11 @@ func opFeature(op backend.Op) backend.Feature {
 // it adds it.
 func (r *Receiver) Apply(ctx context.Context, op backend.Op) (_ backend.Result, err error) {
 	defer r.trace(&err)
-	c, err := r.client(ctx)
+	c, wd, err := r.guarded(ctx)
 	if err != nil {
 		return backend.Result{}, err
 	}
+	defer wd.stop(&err)
 	if s := describe(c.Caps()).Features[opFeature(op)]; s.Level == backend.LevelUnsupported {
 		return backend.Result{Outcome: backend.Unsupported, Reason: s.Reason}, nil
 	}
