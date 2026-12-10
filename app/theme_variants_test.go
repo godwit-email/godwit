@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/godwit-email/godwit/core"
@@ -101,6 +102,27 @@ func TestDarkThemePickerAppliesLive(t *testing.T) {
 		})
 		if got := theme.ActiveDark(); got != c.name {
 			t.Errorf("after choosing %s the palette in effect is %s", c.name, got)
+		}
+	}
+}
+
+// TestNoUntrackedThemeReads: the mail and settings pages, made as in a window, read no signal of the theme
+// outside a binding (MyGo reports one as a warning at startup: it is read once and never again). Of is
+// called in every view's body, so one read there is thousands.
+func TestNoUntrackedThemeReads(t *testing.T) {
+	prev := theme.ActiveDark()
+	t.Cleanup(func() { theme.SetDark(prev) })
+	var acc core.Account
+	h := newHarness(t, func(e *coretest.Env) { acc = e.AddAccount(t, "alice@example.com") })
+	h.until("initial load", func() bool { return h.app.loaded })
+	m := h.deliverOne(acc, coretest.Msg("Bob <bob@example.com>", acc.Email, "Lunch on Friday?", "Are you free for lunch?"))
+	h.openThread(m.ThreadID)
+	h.seeBody(m.ID)
+	h.openSettings("general")
+	h.tt.Frame()
+	for _, at := range h.tt.Untracked() {
+		if strings.Contains(at, "/internal/theme/") {
+			t.Errorf("a signal is read outside a binding in the theme package: %s", at)
 		}
 	}
 }

@@ -410,6 +410,10 @@ var (
 	mu     sync.Mutex
 	themes = map[[2]Tokens]*ui.Theme{} // one per Tokens and what Of gives for it, so a window's theme leads back to them
 	tokens = map[*ui.Theme]Tokens{}
+	// own are the themes whose tokens are one appearance's own (ApplyEach's),
+	// where Of follows the appearance: with the adaptive tokens of
+	// ApplySettings, or Apply's one theme, both appearances give Of the same.
+	own = map[*ui.Theme]bool{}
 )
 
 // Mono is the font for code-like text: the system's monospace font.
@@ -453,8 +457,17 @@ func ApplyEach(l, d Tokens) {
 	if d.Dark {
 		SetDark(d.Variant)
 	}
-	c.SetThemes(themeOf(l, l), themeOf(d, d))
+	c.SetThemes(ownTheme(l), ownTheme(d))
 	c.Root().Style(style.LineHeight(LineUI))
+}
+
+// ownTheme is mygo's theme of t, which Of follows the appearance to.
+func ownTheme(t Tokens) *ui.Theme {
+	th := themeOf(t, t)
+	mu.Lock()
+	own[th] = true
+	mu.Unlock()
+	return th
 }
 
 // themeOf is mygo's theme of t, which Of turns back into of.
@@ -519,11 +532,26 @@ func mygoTheme(t Tokens) *ui.Theme {
 // without them, the default ones for the window's appearance. Its sizes are
 // read once: a view that ApplySettings' font size or density changes is
 // made again (the App keys its root on them).
+//
+// A view's body calls Of, outside any binding, where MyGo reports a signal
+// read: it is read once and never again. So Of reads the window's theme
+// without following it, as ApplySettings' and Apply's tokens are the same in
+// both appearances (the adaptive colors follow it as they paint); only where
+// they are one appearance's own (ApplyEach's, or the default ones without
+// Apply) does it follow it, so a binding that calls Of is made again with it.
 func Of() Tokens {
-	th := ui.Current().Theme() // followed in a binding: without Apply, the appearance picks the tokens
+	c := ui.Current()
+	th := ui.Untrack(c.Theme)
 	mu.Lock()
 	t, ok := tokens[th]
+	follow := !ok || own[th]
 	mu.Unlock()
+	if follow {
+		th = c.Theme()
+		mu.Lock()
+		t, ok = tokens[th]
+		mu.Unlock()
+	}
 	if ok {
 		return t
 	}

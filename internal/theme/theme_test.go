@@ -300,3 +300,45 @@ func TestLabelColors(t *testing.T) {
 		}
 	}
 }
+
+// TestOfReadsNoSignalOutsideABinding: a view's body calls Of as it is made, outside any binding, and MyGo
+// reports a signal read there (it is read once, and never again). Of reads the window's theme only where
+// its tokens depend on the appearance: with ApplySettings' or Apply's it does not, with ApplyEach's or
+// none it does, and follows the appearance in a binding.
+func TestOfReadsNoSignalOutsideABinding(t *testing.T) {
+	useDark(t, ActiveDark())
+	for name, apply := range map[string]func(){
+		"ApplySettings, system": func() { ApplySettings(core.Settings{Theme: "system"}) },
+		"ApplySettings, dark":   func() { ApplySettings(core.Settings{Theme: "dark", DarkTheme: core.DarkSlate}) },
+		"ApplySettings, light":  func() { ApplySettings(core.Settings{Theme: "light"}) },
+		"Apply":                 func() { Apply(DarkOf(core.DarkGraphite)) },
+	} {
+		var got Tokens
+		tt := ui.NewTester(func() { apply(); got = Of(); Of() }, 200, 100)
+		tt.Frame()
+		if u := tt.Untracked(); len(u) > 0 {
+			t.Errorf("%s: Of read a signal outside a binding at %q", name, u)
+		}
+		if got.Background == (style.Color{}) {
+			t.Errorf("%s: Of gave no tokens", name)
+		}
+	}
+
+	// Where the tokens are one appearance's own, Of follows the appearance in a binding.
+	for name, apply := range map[string]func(){
+		"no Apply":  func() {},
+		"ApplyEach": func() { ApplyEach(Light(), DarkOf(core.DarkDim)) },
+	} {
+		var seen Tokens
+		tt := ui.NewTester(func() { apply(); ui.Effect(func() { seen = Of() }) }, 200, 100)
+		tt.Frame()
+		if seen.Dark {
+			t.Fatalf("%s: dark before the window is", name)
+		}
+		tt.SetDark(true)
+		tt.Frame()
+		if !seen.Dark {
+			t.Errorf("%s: Of did not follow the dark window in a binding", name)
+		}
+	}
+}
