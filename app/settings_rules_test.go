@@ -2,13 +2,9 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
-	"image"
 	"image/color"
-	"image/png"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -675,13 +671,18 @@ func TestSettingsRulesActionDragReorder(t *testing.T) {
 // without expanding its 7-day hit history first.
 func TestSettingsRulesHoverEdit(t *testing.T) {
 	h, _ := withAccount(t)
-	doc := core.RuleDoc{Version: core.RuleVersion, Name: "供应商账单", Trigger: core.TriggerReceive, Match: core.MatchAll,
+	// In English: the button's ink is its label's, and a runner without a
+	// CJK font (GitHub's Ubuntu) draws no 编辑.
+	t.Cleanup(func() { i18n.SetLanguage("zh-CN") })
+	i18n.SetLanguage("en")
+	live.Bump()
+	doc := core.RuleDoc{Version: core.RuleVersion, Name: "Vendor bills", Trigger: core.TriggerReceive, Match: core.MatchAll,
 		Actions: []core.RuleAction{{Kind: core.ActionStar}}}
 	if _, err := h.env.Svc.SaveRule(context.Background(), core.Rule{Doc: doc, Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	h.openSettings("rules")
-	h.see("供应商账单")
+	h.see("Vendor bills")
 	// The button is there for the keyboard throughout, and shows on hover.
 	if _, ok := h.tt.AccessByRole(ui.RoleButton, i18n.T("settings.rules.edit")); !ok {
 		t.Fatal("no 编辑 button")
@@ -716,11 +717,6 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 			}
 		}
 		t.Logf("编辑 found %v at %+v; image %v; %d colors in it: %v", ok, b, img.Bounds(), len(colors), colors)
-		var png64 strings.Builder // the row as drawn, to look at
-		enc := base64.NewEncoder(base64.StdEncoding, &png64)
-		_ = png.Encode(enc, img.SubImage(image.Rect(0, int(b.Y)-40, img.Bounds().Dx(), int(b.Y+b.H)+40)))
-		enc.Close()
-		t.Logf("the row, PNG: %s", png64.String())
 	})
 	// The pointer onto the row, again should the page be made anew under it
 	// (a background update), which leaves the new row unhovered until it moves.
@@ -743,7 +739,7 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 		return inked()
 	})
 	h.click(i18n.T("settings.rules.edit"))
-	h.see("保存")
+	h.see(i18n.T("common.save"))
 	if !h.app.pages[PageSettings].(*settingsPage).rules.editing {
 		t.Fatal("clicking hover 编辑 did not open editor")
 	}
