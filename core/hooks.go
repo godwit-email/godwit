@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -183,13 +184,18 @@ func (s *Service) consume(ctx context.Context, c eventCursor, wake <-chan struct
 		failures++
 		return s.hookWait(ctx, hookBackoff(failures), nil)
 	}
+	var quiet quietSince
 	for {
+		at := s.db.Writes()
 		evs, err := s.hookEvents(ctx, c)
 		if err != nil {
 			if ctx.Err() != nil || !fail() {
 				return
 			}
 			continue
+		}
+		if len(evs) == 0 {
+			quiet.none(at)
 		}
 		if len(evs) > 0 && before != nil {
 			if err := before(ctx); err != nil {
@@ -222,7 +228,7 @@ func (s *Service) consume(ctx context.Context, c eventCursor, wake <-chan struct
 		if len(evs) == hookBatch {
 			continue
 		}
-		if !s.hookWait(ctx, hookPoll, wake) {
+		if !s.pollWait(ctx, wake, &quiet) {
 			return
 		}
 	}
@@ -231,8 +237,14 @@ func (s *Service) consume(ctx context.Context, c eventCursor, wake <-chan struct
 // hookWait waits d on the hook clock, or less if wake (may be nil) fires;
 // false if ctx ended first.
 func (s *Service) hookWait(ctx context.Context, d time.Duration, wake <-chan struct{}) bool {
+	ok, _ := s.hookWaitWoke(ctx, d, wake)
+	return ok
+}
+
+// hookWaitWoke is hookWait, and whether wake ended it.
+func (s *Service) hookWaitWoke(ctx context.Context, d time.Duration, wake <-chan struct{}) (ok, woke bool) {
 	if ctx.Err() != nil {
-		return false
+		return false, false
 	}
 	clock := s.hookClock
 	if clock == nil {
@@ -242,13 +254,41 @@ func (s *Service) hookWait(ctx context.Context, d time.Duration, wake <-chan str
 	stop := clock.AfterFunc(d, func() { close(done) })
 	select {
 	case <-done:
-		return true
+		return true, false
 	case <-wake:
 		stop()
-		return true
+		return true, true
 	case <-ctx.Done():
 		stop()
-		return false
+		return false, false
+	}
+}
+
+// quietSince is, for a loop that looks for work in the database each
+// hookPoll, the store's write count when its last look found none (plus
+// one; 0 for none). Until the store writes again (store.DB.Writes), a look
+// reads the same rows and finds none again, for one process owns the
+// database. Only for a look whose work all comes from rows, not the clock.
+type quietSince struct{ n atomic.Uint64 }
+
+// none notes that a look begun at write count at found no work.
+func (q *quietSince) none(at uint64) { q.n.Store(at + 1) }
+
+// still reports whether db has not written since the look none noted.
+func (q *quietSince) still(db *store.DB) bool {
+	n := q.n.Load()
+	return n != 0 && n-1 == db.Writes()
+}
+
+// pollWait is hookWait(hookPoll, wake), waiting on through each poll that
+// finds nothing written since q's look found no work: that look would
+// find none again. A wake ends it at once, as before.
+func (s *Service) pollWait(ctx context.Context, wake <-chan struct{}, q *quietSince) bool {
+	for {
+		ok, woke := s.hookWaitWoke(ctx, hookPoll, wake)
+		if !ok || woke || !q.still(s.db) {
+			return ok
+		}
 	}
 }
 

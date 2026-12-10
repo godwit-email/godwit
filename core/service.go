@@ -241,6 +241,7 @@ type Service struct {
 	sigMu             sync.Mutex                 // signature writes (read, images stored, HTML saved, unused images cleaned), and a draft taking a signature; before editMu
 	identityMu        sync.Mutex                 // identity writes: the uniqueness check and the write
 	labelWake         chan struct{}              // wakes the label classifier
+	labelQuiet        quietSince                 // its last look found no work (pollWait)
 	summaryWake       chan struct{}              // wakes 收到就总结's summarizer
 	securityMu        sync.Mutex                 // scan admission and progress scope
 	securityRunning   bool
@@ -249,6 +250,7 @@ type Service struct {
 	securityThrough   int64
 	securityTotal     int
 	securityWake      chan struct{} // wakes the security scanner
+	securityQuiet     quietSince    // its last look found no work (pollWait)
 	reclaimWake       chan struct{} // wakes the free-space reclaimer (reclaimSoon)
 	labelJudge        func(context.Context) (ai.Judge, error)
 	summaryBare       bool // summarize without replyByFormat: the reply-date eval's baseline
