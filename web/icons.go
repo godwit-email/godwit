@@ -21,6 +21,13 @@ var RemixIcons = map[string]string{
 	"brain-4-fill":                   "node_modules/remixicon/icons/Health & Medical/brain-4-fill.svg",
 	"calendar":                       "node_modules/remixicon/icons/Business/calendar-line.svg",
 	"calendar-close":                 "node_modules/remixicon/icons/Business/calendar-close-line.svg",
+	"calendar-fill":                  "node_modules/remixicon/icons/Business/calendar-fill.svg",
+	"map-pin":                        "node_modules/remixicon/icons/Map/map-pin-line.svg",
+	"video":                          "node_modules/remixicon/icons/Media/video-on-line.svg",
+	"phone":                          "node_modules/remixicon/icons/Device/phone-line.svg",
+	"repeat":                         "node_modules/remixicon/icons/Media/repeat-line.svg",
+	"align-left":                     "node_modules/remixicon/icons/Editor/align-left.svg",
+	"team":                           "node_modules/remixicon/icons/User & Faces/team-line.svg",
 	"check":                          "node_modules/remixicon/icons/System/check-line.svg",
 	"chevron-down":                   "node_modules/remixicon/icons/Arrows/arrow-down-s-line.svg",
 	"chevron-left":                   "node_modules/remixicon/icons/Arrows/arrow-left-s-line.svg",
@@ -265,6 +272,12 @@ var BrandIcons = map[string]string{
 //go:embed node_modules/remixicon/icons/Business/archive-line.svg
 //go:embed node_modules/remixicon/icons/Business/calendar-line.svg
 //go:embed node_modules/remixicon/icons/Business/calendar-close-line.svg
+//go:embed node_modules/remixicon/icons/Business/calendar-fill.svg
+//go:embed node_modules/remixicon/icons/Map/map-pin-line.svg
+//go:embed node_modules/remixicon/icons/Media/video-on-line.svg
+//go:embed node_modules/remixicon/icons/Device/phone-line.svg
+//go:embed node_modules/remixicon/icons/Media/repeat-line.svg
+//go:embed node_modules/remixicon/icons/Editor/align-left.svg
 //go:embed node_modules/remixicon/icons/Business/bar-chart-box-line.svg
 //go:embed node_modules/remixicon/icons/Business/briefcase-4-line.svg
 //go:embed node_modules/remixicon/icons/Business/calendar-event-line.svg

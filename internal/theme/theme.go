@@ -203,6 +203,56 @@ const (
 	DraftAttachmentWidth  = 286  // an attachment in the drafts pane
 )
 
+// The calendar's sizes, which do not follow the density.
+const (
+	// CalendarPanelWidth is the calendar beside the mail page, until the
+	// user drags it; CalendarPanelMin and CalendarPanelMax bound a drag.
+	CalendarPanelWidth = 300
+	CalendarPanelMin   = 260
+	CalendarPanelMax   = 480
+	// CalendarHour is an hour's height in the day and week grids;
+	// CalendarGutter the hours' column beside them; CalendarLine a line of
+	// the month grid (an event, a bar); CalendarDay a month cell's day
+	// number row; EventRadius the corner of an event's block or bar.
+	CalendarHour   = 48
+	CalendarGutter = 64
+	CalendarLine   = 22
+	CalendarDay    = 30
+	EventRadius    = 4
+	// EventPopoverWidth is an event's card, as Google Calendar's, and
+	// EventPopoverMax the tallest it grows before it scrolls;
+	// EventDescLines the lines of its description until unfolded.
+	EventPopoverWidth = 420
+	EventPopoverMax   = 640
+	EventDescLines    = 4
+	// CalendarMoreWidth is a day's "+N more" list; CalendarScheduleDate
+	// and CalendarScheduleTime the schedule's date and time columns.
+	CalendarMoreWidth    = 240
+	CalendarScheduleDate = 112
+	CalendarScheduleTime = 132
+	// CalendarPanelTime is the time column of the calendar beside mail.
+	CalendarPanelTime = 44
+	// CalendarGap is the room under a line or bar of a month's row.
+	CalendarGap = 2
+	// CalendarNowLine is the now line's thickness, CalendarNowDot its
+	// dot in the day and week grids, CalendarNowDotSm in the panel.
+	CalendarNowLine  = 2
+	CalendarNowDot   = 12
+	CalendarNowDotSm = 8
+	// EventDot is an event's color dot before its line, EventDotLg in
+	// the schedule's and the panel's rows; a hollow one's ring is
+	// EventRing of its size across.
+	EventDot   = 8
+	EventDotLg = 10
+	EventRing  = 0.25
+	// GuestMarkGlyph is the check, cross or question mark on a guest's
+	// avatar, GuestMarkRing the ring around it in the background's color.
+	GuestMarkGlyph = 10
+	GuestMarkRing  = 1.5
+	// CheckRing is the border of a checkbox in a calendar's color.
+	CheckRing = 2
+)
+
 // MinText is the smallest text the interface draws, at any font-size setting.
 const MinText = 12
 

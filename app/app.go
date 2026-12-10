@@ -180,6 +180,7 @@ const (
 	PageOnboarding
 	PageKit // dev builds only
 	PageContacts
+	PageCalendar
 )
 
 // Route is where the App is.
@@ -286,12 +287,14 @@ type App struct {
 	// sidebarPull is how far a drag has gone past the sidebar's least width,
 	// and sidebarDragFrom the width the drag started from (0: no drag).
 	sidebarPull, sidebarDragFrom float32
-	sidebarW                     float32        // the sidebars' width as dragged, shared by every page; 0 until the first panel
-	slide                        func() float32 // how much of the sidebar shows as it folds and opens (slideWidth)
-	listW                        float32        // the mail list's width as dragged; 0 until the mail page shows
-	sidebarSave                  func()         // stops the pending save of a dragged width
-	latest                       string         // a newer version the update feed offers (watchLatest); "" none
-	latestInstalls               bool           // it installs itself and waits for a relaunch
+	sidebarW                     float32             // the sidebars' width as dragged, shared by every page; 0 until the first panel
+	slide                        func() float32      // how much of the sidebar shows as it folds and opens (slideWidth)
+	listW                        float32             // the mail list's width as dragged; 0 until the mail page shows
+	cal                          *calStore           // the calendar's data, apart from the state live.Bump follows
+	calPanelW                    *ui.Signal[float32] // the calendar beside mail's width as dragged; 0 until dragged
+	sidebarSave                  func()              // stops the pending save of a dragged width
+	latest                       string              // a newer version the update feed offers (watchLatest); "" none
+	latestInstalls               bool                // it installs itself and waits for a relaunch
 
 	dirty             []events.Event // events since the last refresh
 	refreshStop       func()         // the pending throttled refresh; nil when none
@@ -390,7 +393,9 @@ func New(d Deps) *App {
 	a.saveSettings = a.svc.SetSettings
 	a.writes = newWriteQueue(a)
 	a.mail = newMailPage(a)
-	a.pages = map[Page]pageView{PageMail: a.mail, PageWit: newAskPage(a), PageSettings: newSettingsPage(a), PageContacts: newContactsPage(a)}
+	a.cal = newCalStore(a)
+	a.calPanelW = ui.NewSignal(float32(0))
+	a.pages = map[Page]pageView{PageMail: a.mail, PageWit: newAskPage(a), PageSettings: newSettingsPage(a), PageContacts: newContactsPage(a), PageCalendar: newCalendarPage(a)}
 	a.pages[PageOnboarding] = newOnboarding(a, false)
 	a.pages[PageKit] = &kitPage{}
 	a.dev = d.Dev
