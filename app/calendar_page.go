@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -237,7 +238,7 @@ func (p *calendarPage) Sidebar() {
 		ui.Row().Style(s.Justify(s.Center), s.Padding(0, 0, th.Space(3), 0)).Children(func() {
 			ui.Calendar(p.mini).Browse().OnChoose(func(d time.Time) { p.goTo(d) }).Label(i18n.T("calendar.mini"))
 		})
-		ui.DynamicOn(func() string { st.ver.Get(); return calendarsKey(st.cals) }, func(string) {
+		ui.DynamicOn(func() string { st.ver.Get(); return calendarsKey(st.cals) + strconv.FormatBool(st.hasGoogle()) }, func(string) {
 			var mine, other []core.Calendar
 			for _, cal := range st.cals {
 				if cal.Mine {
@@ -246,8 +247,8 @@ func (p *calendarPage) Sidebar() {
 					other = append(other, cal)
 				}
 			}
-			group := func(title string, open *ui.Signal[bool], cals []core.Calendar) {
-				if len(cals) == 0 {
+			group := func(title string, open *ui.Signal[bool], cals []core.Calendar, foot func()) {
+				if len(cals) == 0 && foot == nil {
 					return
 				}
 				kit.SidebarItem(kit.SidebarItemOpts{Muted: true, Open: open, Title: func() {
@@ -256,12 +257,32 @@ func (p *calendarPage) Sidebar() {
 					for _, cal := range cals {
 						p.calendarRow(cal)
 					}
+					if foot != nil {
+						foot()
+					}
 				}}).Label(title)
 			}
-			group(i18n.T("calendar.mine"), p.mineOpen, mine)
-			group(i18n.T("calendar.other"), p.otherOpen, other)
+			group(i18n.T("calendar.mine"), p.mineOpen, mine, nil)
+			var syncSelect func()
+			if st.hasGoogle() { // Google serves a shared calendar only once it is ticked there
+				syncSelect = p.googleSyncSelect
+			}
+			group(i18n.T("calendar.other"), p.otherOpen, other, syncSelect)
 		})
 	})
+}
+
+// googleSyncSelect is the way to Google's sync settings under the other
+// calendars: a calendar shared with the user shows only once ticked there.
+func (p *calendarPage) googleSyncSelect() {
+	c := ui.Current()
+	a, th := p.a, ui.Untrack(c.Theme)
+	b := kit.Button(i18n.T("settings.calendars.google.shared.open"), kit.ButtonOpts{Variant: kit.Link, Size: kit.SizeSm}).
+		Style(s.Margin(th.Space(1), 0, 0, th.Space(2)), s.Justify(s.Start)).OnClick(func() {
+		defer live.Bump()
+		a.do(func(context.Context) error { return a.plat.OpenURL(googleSyncSelect) }, a.toastErr)
+	})
+	kit.Tooltip(b, i18n.T("settings.calendars.google.shared")+" "+i18n.T("settings.calendars.google.shared.desc"))
 }
 
 // calendarsKey tells the calendars' rows apart: they are made anew as one
@@ -375,6 +396,15 @@ func (a *App) accountSettings(id int64) Route {
 	return Route{Page: PageSettings, Settings: "account:" + strconv.FormatInt(id, 10)}
 }
 
+// sourceSettings is the route of a calendar source's settings: its mail
+// account's page, or its own for a calendar account with no mail account.
+func (a *App) sourceSettings(src core.CalendarSource) Route {
+	if src.Account == 0 {
+		return Route{Page: PageSettings, Settings: calendarSourceRoute(src.ID)}
+	}
+	return a.accountSettings(src.Account)
+}
+
 // calendarBanner tells of the sources whose last sync failed, over the
 // days, with the way to their settings.
 func (a *App) calendarBanner() {
@@ -397,7 +427,7 @@ func (a *App) calendarBanner() {
 			kit.Alert(kit.ToneWarning, i18n.Tf("calendar.sync_failed", strings.Join(names, i18n.T("calendar.list_sep"))), func() {
 				kit.Button(i18n.T("calendar.sync_failed.settings"), kit.ButtonOpts{Variant: kit.Outline, Size: kit.SizeSm, Tone: kit.ToneWarning}).OnClick(func() {
 					defer live.Bump()
-					a.navigate(a.accountSettings(failing[0].Account))
+					a.navigate(a.sourceSettings(failing[0]))
 				})
 			}).Style(s.Padding(th.Space(2), th.Space(3)))
 		})

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/coretest"
 	"github.com/godwit-email/godwit/core/events"
+	"github.com/godwit-email/godwit/internal/calfmt"
 	"github.com/godwit-email/godwit/internal/i18n"
 	"github.com/godwit-email/godwit/internal/theme"
 )
@@ -262,19 +264,33 @@ func (f *fakeCalendars) shownCalls() []string {
 // with an account so that it starts on its pages, not onboarding.
 func calHarness(t *testing.T, edit ...func(*fakeCalendars)) (*harness, *fakeCalendars) {
 	t.Helper()
-	region := mygoi18n.Region{Locale: "en-GB", FirstWeekday: time.Monday, HourCycle: 24}
-	i18n.SetRegion(region)
-	t.Cleanup(func() { i18n.SetRegion(mygoi18n.Region{}); i18n.SetLanguage("zh-CN") })
 	var fake *fakeCalendars
-	var h *harness
+	var started atomic.Pointer[harness]
 	wrap := func(svc Service) Service {
-		fake = newFakeCalendars(svc, func() time.Time { return h.clock.Now() })
+		fake = newFakeCalendars(svc, func() time.Time {
+			if h := started.Load(); h != nil {
+				return h.clock.Now()
+			}
+			return calNow
+		})
 		for _, e := range edit {
 			e(fake)
 		}
 		return fake
 	}
-	h = newHarnessFull(t, false, []coretest.Option{coretest.WithoutAutoSync()}, wrap, calNow, func(e *coretest.Env) {
+	h := calHarnessOf(t, wrap, calNow)
+	started.Store(h)
+	return h, fake
+}
+
+// calHarnessOf is calHarness with the Service wrap makes (nil: core's own),
+// its clock at now.
+func calHarnessOf(t *testing.T, wrap func(Service) Service, now time.Time) *harness {
+	t.Helper()
+	region := mygoi18n.Region{Locale: "en-GB", FirstWeekday: time.Monday, HourCycle: 24}
+	i18n.SetRegion(region)
+	t.Cleanup(func() { i18n.SetRegion(mygoi18n.Region{}); i18n.SetLanguage("zh-CN") })
+	h := newHarnessFull(t, false, []coretest.Option{coretest.WithoutAutoSync()}, wrap, now, func(e *coretest.Env) {
 		e.AddAccount(t, "sam@corp.example.com")
 		ctx := context.Background()
 		st, err := e.Svc.GetSettings(ctx)
@@ -288,7 +304,7 @@ func calHarness(t *testing.T, edit ...func(*fakeCalendars)) (*harness, *fakeCale
 	})
 	h.tt.SetRegion(region)
 	h.until("the mail page", func() bool { return h.app.loaded && h.app.route.Page == PageMail })
-	return h, fake
+	return h
 }
 
 // rects are the bounds of every element labeled label.
@@ -615,6 +631,107 @@ func TestCalendarsChangedCoalesced(t *testing.T) {
 	if n := fake.listCount(); n != before+1 {
 		t.Fatalf("%d reads for a burst of three", n-before)
 	}
+}
+
+func TestCalendarGoogleSyncSelect(t *testing.T) {
+	h, _ := calHarness(t) // the fixture's source is a Google account's
+	h.calendarPage()
+	h.click("Open Google’s sync settings ↗")
+	h.until("Google's sync settings opened", func() bool {
+		return slices.Contains(h.plat.Calls(), "OpenURL "+googleSyncSelect)
+	})
+}
+
+func TestCalendarNoSyncSelectElsewhere(t *testing.T) {
+	h, _ := calHarness(t, func(f *fakeCalendars) { f.sources[0].Preset = core.PresetCustom })
+	h.calendarPage()
+	if h.tt.HasText("Open Google’s sync settings ↗") {
+		t.Fatal("Google's sync settings offered for another server")
+	}
+}
+
+func TestCalendarSourceSettings(t *testing.T) {
+	h, _ := calHarness(t)
+	acc := h.app.accounts[0].ID
+	if got := h.app.sourceSettings(core.CalendarSource{ID: 4, Account: acc}); got != h.app.accountSettings(acc) {
+		t.Fatalf("a mail account's calendars: %+v", got)
+	}
+	if got := h.app.sourceSettings(core.CalendarSource{ID: 4}); got != (Route{Page: PageSettings, Settings: "calendar:4"}) {
+		t.Fatalf("a calendar account's: %+v", got)
+	}
+}
+
+// The calendar on the engine: a Google-shaped CalDAV server's calendars,
+// synced by core, show on the page, the card with the call, the place and
+// the recurrence in words, and the panel beside mail picks the next
+// meeting as the tray does.
+func TestCalendarOnCalDAV(t *testing.T) {
+	now := time.Now().Truncate(time.Minute)
+	h := calHarnessOf(t, nil, now)
+	h.resize(1568, 900)
+	monday := weekStart(day0(now), time.Monday)
+	srv := h.env.StartCalDAV(t, "alice@example.com")
+	srv.SeedGoogle(monday)
+	ctx := context.Background()
+	if _, err := h.env.Svc.AddCalendarSource(ctx, core.CalendarSourceInput{Preset: core.PresetCustom, Name: "Google", URL: srv.URL(), Username: "alice@example.com", Password: "secret"}); err != nil {
+		t.Fatal(err)
+	}
+	var week []core.CalendarEvent
+	h.until("synced", func() bool {
+		evs, err := h.env.Svc.CalendarEvents(ctx, monday, addDays(monday, 7))
+		week = evs
+		return err == nil && slices.ContainsFunc(evs, func(ev core.CalendarEvent) bool { return ev.Summary == "Roadmap review" })
+	})
+	find := func(summary string) core.CalendarEvent {
+		t.Helper()
+		i := slices.IndexFunc(week, func(ev core.CalendarEvent) bool { return ev.Summary == summary })
+		if i < 0 {
+			t.Fatalf("no %q in %+v", summary, week)
+		}
+		return week[i]
+	}
+	h.navigate(Route{Page: PageCalendar})
+	h.see("Holidays in Turkey")
+	h.see("Colleague")
+	h.tt.Key(0, ui.KeyW)
+	h.until("the week", func() bool { return h.app.calendar().view.Peek() == calWeek })
+
+	h.click(eventLabel(find("Roadmap review")))
+	h.see("Join with Google Meet")
+	h.see("Room 1")
+	h.see("Organizer")
+	h.tt.Key(0, ui.KeyEscape)
+	h.gone("Join with Google Meet")
+
+	standup := find("Standup")
+	h.click(eventLabel(standup))
+	d, err := h.env.Svc.GetCalendarEvent(ctx, standup.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := calfmt.Recurrence(d.RRule, d.Start.In(time.Local))
+	if words == "" || words == d.RRule {
+		t.Fatalf("the rule %q is not in words: %q", d.RRule, words)
+	}
+	h.see(words)
+	h.tt.Key(0, ui.KeyEscape)
+
+	// The panel's next meeting is core's (UpcomingCalendarEvents).
+	next, err := h.env.Svc.UpcomingCalendarEvents(ctx, addDays(day0(now), 2), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.navigate(Route{Page: PageMail, View: core.View{Unified: "inbox"}})
+	h.click("Show calendar")
+	if len(next) == 0 {
+		h.see("Today")
+		return
+	}
+	h.until("the next meeting's card", func() bool {
+		ev, ok := h.app.cal.nextSoon(h.clock.Now())
+		return ok && ev.ID == next[0].ID
+	})
+	h.see(untilText(next[0], h.clock.Now()))
 }
 
 // TestCalendarShots writes the calendar's screens to $GODWIT_CALENDAR_SHOTS

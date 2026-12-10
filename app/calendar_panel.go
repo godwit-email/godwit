@@ -3,7 +3,6 @@ package app
 import (
 	"cmp"
 	"math"
-	"slices"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -151,14 +150,14 @@ func (a *App) panelAgenda(now *ui.Signal[time.Time]) {
 		n := now.Get()
 		evs := st.soonEvents()
 		k := key{today: day0(n), ver: st.ver.Get()}
-		if ev, ok := nextEvent(evs, n); ok {
+		if ev, ok := st.nextSoon(n); ok {
 			k.next = ev.ID
 		}
 		k.split = endedCount(dayEvents(evs, k.today), n)
 		return k
 	}, func(k key) {
 		evs := st.soonEvents()
-		if ev, ok := nextEvent(evs, now.Peek()); ok {
+		if ev, ok := st.nextSoon(now.Peek()); ok {
 			a.nextCard(ev, now)
 		}
 		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
@@ -200,18 +199,6 @@ func endedCount(day []core.CalendarEvent, now time.Time) int {
 		n++
 	}
 	return n
-}
-
-// nextEvent is the event under way or next of evs: timed, not declined,
-// ending after now, the earliest start.
-func nextEvent(evs []core.CalendarEvent, now time.Time) (core.CalendarEvent, bool) {
-	i := slices.IndexFunc(evs, func(ev core.CalendarEvent) bool {
-		return !ev.AllDay && ev.SelfStatus != core.AttendeeDeclined && ev.End.After(now)
-	})
-	if i < 0 {
-		return core.CalendarEvent{}, false
-	}
-	return evs[i], true
 }
 
 // untilText is how long until ev, from now: "Now · until 15:45", "in 25
