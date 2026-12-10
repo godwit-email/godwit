@@ -1090,7 +1090,7 @@
   "settings_language": "Язык",
   "settings_launch_at_login": "Открывать при входе в систему",
   "settings_background_sync": "Синхронизация в фоне",
-  "settings_background_sync_help": "Что синхронизируется, пока окно за другим приложением; при «Только «Входящие»» остальные папки — при возвращении",
+  "settings_background_sync_help": "Что синхронизируется, пока окно за другим приложением; при «Только «Входящие»» остальные папки — при возвращении спустя некоторое время",
   "settings_background_sync_inbox": "Только «Входящие»",
   "settings_background_sync_all": "Все папки",
   "settings_launch_at_login_help": "Запускает Godwit в фоновом режиме после входа в систему",

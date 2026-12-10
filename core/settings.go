@@ -36,7 +36,8 @@ type Settings struct {
 	BackgroundReceive string
 	// BackgroundSync is what syncs while the window is behind another app:
 	// BackgroundSyncInbox (the default; "" too), whose other folders catch up
-	// when the window comes back, or BackgroundSyncAll.
+	// when the window comes back, once they have gone focusCatchUp without a
+	// sync, or BackgroundSyncAll.
 	BackgroundSync               string
 	NotifyNewMail, NotifyPreview bool
 	// NotifyNewMailDisabledAccounts contains accounts muted independently of the master switch.

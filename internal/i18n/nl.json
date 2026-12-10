@@ -1090,7 +1090,7 @@
   "settings_language": "Taal",
   "settings_launch_at_login": "Openen bij inloggen",
   "settings_background_sync": "Synchronisatie op de achtergrond",
-  "settings_background_sync_help": "Wat wordt gesynchroniseerd terwijl het venster achter een andere app staat; bij Alleen inbox volgen de andere mappen zodra je terugkomt",
+  "settings_background_sync_help": "Wat wordt gesynchroniseerd terwijl het venster achter een andere app staat; bij Alleen inbox volgen de andere mappen zodra je na een tijdje terugkomt",
   "settings_background_sync_inbox": "Alleen inbox",
   "settings_background_sync_all": "Alle mappen",
   "settings_launch_at_login_help": "Start Godwit op de achtergrond na het inloggen",

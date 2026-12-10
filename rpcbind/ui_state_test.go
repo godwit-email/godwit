@@ -118,6 +118,9 @@ func TestUIForegroundNarrowsBackgroundSync(t *testing.T) {
 			5*time.Second, 10*time.Millisecond, "sync events quiet")
 	}
 
+	// Every focus below catches up, however recent the last full sync; core's
+	// TestFocusCatchUpOncePerWindow tests the window between them.
+	core.SetFocusCatchUpForTest(t, 0)
 	dir := listen(t, e.Svc)
 	ui1 := dial(t, dir, rpc.RoleUI)
 

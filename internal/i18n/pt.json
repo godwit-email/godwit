@@ -1090,7 +1090,7 @@
   "settings_language": "Idioma",
   "settings_launch_at_login": "Abrir ao iniciar sessão",
   "settings_background_sync": "Sincronização em segundo plano",
-  "settings_background_sync_help": "O que é sincronizado enquanto a janela está atrás de outra app; com Só a caixa de entrada, as outras pastas são atualizadas ao voltar",
+  "settings_background_sync_help": "O que é sincronizado enquanto a janela está atrás de outra app; com Só a caixa de entrada, as outras pastas são atualizadas ao voltar depois de um tempo",
   "settings_background_sync_inbox": "Só a caixa de entrada",
   "settings_background_sync_all": "Todas as pastas",
   "settings_launch_at_login_help": "Inicia o Godwit em segundo plano após o login",

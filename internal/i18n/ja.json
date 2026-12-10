@@ -1090,7 +1090,7 @@
   "settings_language": "言語",
   "settings_launch_at_login": "ログイン時に自動で開く",
   "settings_background_sync": "バックグラウンド同期",
-  "settings_background_sync_help": "ウィンドウが他のアプリの後ろにあるときに同期する範囲。受信トレイのみの場合、戻ったときに他のフォルダーを同期します",
+  "settings_background_sync_help": "ウィンドウが他のアプリの後ろにあるときに同期する範囲。受信トレイのみの場合、しばらくして戻ったときに他のフォルダーを同期します",
   "settings_background_sync_inbox": "受信トレイのみ",
   "settings_background_sync_all": "すべてのフォルダー",
   "settings_launch_at_login_help": "ログイン後にバックグラウンドで Godwit を起動します",

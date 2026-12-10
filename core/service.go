@@ -790,13 +790,23 @@ func (s *Service) keepConn(id int64, k *downloadConn) {
 // notification, and every other folder would cost a round each. Turning it
 // off wakes every worker so the folders catch up at once. SyncNow is never
 // narrowed: a sync the user asks for is whole.
-func (s *Service) SetInboxOnly(on bool) {
+func (s *Service) SetInboxOnly(on bool) { s.setInboxOnly(on, 0) }
+
+// setInboxOnly is SetInboxOnly whose catch-up leaves out an account whose
+// last sync of every folder ended less than fresh ago: the window coming to
+// the front (focusCatchUp), which happens far more often than its folders
+// change. Their full rounds come when due, and SyncNow is never held back.
+func (s *Service) setInboxOnly(on bool, fresh time.Duration) {
 	if s.inboxRounds.Swap(on) == on || on {
 		return // unchanged, or narrowed: the next rounds follow on their own
 	}
+	now := time.Now()
 	s.workersMu.Lock()
 	defer s.workersMu.Unlock()
 	for _, w := range s.workers {
+		if at := w.fullAt.Load(); fresh > 0 && at != 0 && now.Sub(time.Unix(0, at)) < fresh {
+			continue
+		}
 		w.full.Store(true)
 		select {
 		case w.wake <- struct{}{}:
@@ -876,6 +886,9 @@ func (s *Service) syncNow(ctx context.Context, accountID int64, explicit bool, o
 		}
 		end(ev)
 		return err
+	}
+	if only == nil {
+		s.fullSynced(accountID)
 	}
 	end(events.Event{Type: events.SyncFinished, AccountID: accountID})
 	return nil

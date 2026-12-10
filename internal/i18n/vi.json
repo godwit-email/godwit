@@ -1090,7 +1090,7 @@
   "settings_language": "Ngôn ngữ",
   "settings_launch_at_login": "Mở khi đăng nhập máy",
   "settings_background_sync": "Đồng bộ khi ở nền",
-  "settings_background_sync_help": "Những gì được đồng bộ khi cửa sổ nằm sau ứng dụng khác; với Chỉ Hộp thư đến, các thư mục khác đồng bộ khi bạn quay lại",
+  "settings_background_sync_help": "Những gì được đồng bộ khi cửa sổ nằm sau ứng dụng khác; với Chỉ Hộp thư đến, các thư mục khác đồng bộ khi bạn quay lại sau một lúc",
   "settings_background_sync_inbox": "Chỉ Hộp thư đến",
   "settings_background_sync_all": "Tất cả thư mục",
   "settings_launch_at_login_help": "Khởi động Godwit trong nền sau khi bạn đăng nhập",

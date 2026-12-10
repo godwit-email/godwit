@@ -1095,7 +1095,7 @@
   "settings_language": "Sprache",
   "settings_launch_at_login": "Bei Anmeldung starten",
   "settings_background_sync": "Abgleich im Hintergrund",
-  "settings_background_sync_help": "Was abgeglichen wird, während das Fenster hinter einer anderen App liegt; bei „Nur Posteingang“ folgen die anderen Ordner, sobald Sie zurückkehren",
+  "settings_background_sync_help": "Was abgeglichen wird, während das Fenster hinter einer anderen App liegt; bei „Nur Posteingang“ folgen die anderen Ordner, sobald Sie nach einer Weile zurückkehren",
   "settings_background_sync_inbox": "Nur Posteingang",
   "settings_background_sync_all": "Alle Ordner",
   "settings_launch_at_login_help": "Startet Godwit nach der Anmeldung im Hintergrund",

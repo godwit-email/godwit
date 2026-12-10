@@ -28,7 +28,19 @@ var (
 	chatterWithin = 10 * time.Second
 	// oauthRefusedRetry: how long a worker parked on a refused OAuth token waits before signing in again.
 	oauthRefusedRetry = 15 * time.Minute
+	// focusCatchUp: the window coming to the front syncs every folder of an
+	// account whose last full sync is at least this old; one that synced them
+	// since goes on with its rounds as they come.
+	focusCatchUp = 10 * time.Minute
 )
+
+// SetFocusCatchUpForTest replaces focusCatchUp until t ends. Tests only:
+// zero has every focus catch up.
+func SetFocusCatchUpForTest(t interface{ Cleanup(func()) }, d time.Duration) {
+	old := focusCatchUp
+	focusCatchUp = d
+	t.Cleanup(func() { focusCatchUp = old })
+}
 
 // SetChatterWithinForTest replaces chatterWithin until t ends. Tests only.
 func SetChatterWithinForTest(t interface{ Cleanup(func()) }, d time.Duration) {
@@ -63,6 +75,7 @@ type worker struct {
 	done   chan struct{}
 	wake   chan struct{} // buffered 1: a local change asks for a sync
 	full   atomic.Bool   // 全量请求不随普通唤醒被节流消费而丢失。
+	fullAt atomic.Int64  // when a sync of every folder last ended, Unix nanoseconds; 0 for none yet
 	// due is when each source wants a sync, zero for none; stopTimer stops the
 	// timer set for the earliest, nil if none. Under workersMu.
 	due       [wakeSources]time.Time
@@ -128,6 +141,16 @@ func (s *Service) wakeWorker(id int64) {
 		case w.wake <- struct{}{}:
 		default: // one is already pending
 		}
+	}
+}
+
+// fullSynced notes that a sync of every folder of the account just ended.
+func (s *Service) fullSynced(id int64) {
+	s.workersMu.Lock()
+	w := s.workers[id]
+	s.workersMu.Unlock()
+	if w != nil {
+		w.fullAt.Store(time.Now().UnixNano())
 	}
 }
 
