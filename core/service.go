@@ -288,6 +288,8 @@ type Service struct {
 	abWake           chan struct{}           // wakes the background address-book sync loop
 	addressBooksHook func(context.Context)   // optional instance callback invoked on AddressBooksChanged
 
+	cal calendarState // read-only CalDAV calendars (calendars_sync.go)
+
 	sl simpleLoginState // the SimpleLogin integration (simplelogin.go)
 
 	closeOnce sync.Once
@@ -331,7 +333,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		return nil, err
 	}
 	s := &Service{db: db, bus: events.New(), dataDir: opts.DataDir, opts: opts, installID: install, streamsEnd: make(chan struct{}),
-		clock: testClock, hookClock: testHookClock, pluginClock: testPluginClock, labelWake: make(chan struct{}, 1), summaryWake: make(chan struct{}, 1), securityWake: make(chan struct{}, 1), reclaimWake: make(chan struct{}, 1), abWake: make(chan struct{}, 1)}
+		clock: testClock, hookClock: testHookClock, pluginClock: testPluginClock, labelWake: make(chan struct{}, 1), summaryWake: make(chan struct{}, 1), securityWake: make(chan struct{}, 1), reclaimWake: make(chan struct{}, 1), abWake: make(chan struct{}, 1), cal: calendarState{wake: make(chan struct{}, 1)}}
 	perftrace.Mark("core.install_id")
 	s.journal = newServiceJournal()
 	s.bus.Tap(s.journal.record)
@@ -502,6 +504,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	perftrace.Mark("core.start_workers")
 	s.startAddressBookSync()
 	perftrace.Mark("core.address_books")
+	s.startCalendarSync()
 	s.startSimpleLogin()
 	s.startAppleRelay()
 	if err := s.ledger.recover(ctx); err != nil {

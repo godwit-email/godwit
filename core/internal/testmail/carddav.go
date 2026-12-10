@@ -92,7 +92,7 @@ var carddavCert = sync.OnceValues(func() (tls.Certificate, error) {
 		DNSNames: []string{
 			"localhost",
 			"contacts.icloud.com", "*.icloud.com",
-			"carddav.fastmail.com",
+			"carddav.fastmail.com", "caldav.fastmail.com",
 			"www.googleapis.com", "apidata.googleusercontent.com",
 			"example.com", "*.example.com",
 			"example.net", "*.example.net",

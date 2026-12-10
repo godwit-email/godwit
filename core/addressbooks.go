@@ -751,12 +751,14 @@ func (s *Service) forgetAddressBook(id int64) error {
 	return s.deleteAddressBookCredentials(id)
 }
 
-// AccountEntry is one row of the accounts list: a mail account (Account) or a
-// standalone address book (AddressBook).
-type AccountEntry struct{ Account, AddressBook int64 }
+// AccountEntry is one row of the accounts list: a mail account (Account), a
+// standalone address book (AddressBook) or a standalone CalDAV calendar
+// account (CalendarSource, ADR 0059).
+type AccountEntry struct{ Account, AddressBook, CalendarSource int64 }
 
 // ReorderAccountEntries puts the accounts list in the order of entries, which
-// names every mail account and standalone address book once. The order is
+// names every mail account, standalone address book and standalone calendar
+// source once. The order is
 // also the address books' priority: a linked one goes with its account.
 func (s *Service) ReorderAccountEntries(ctx context.Context, entries []AccountEntry) error {
 	ctx, end, err := s.begin(ctx, 0)
@@ -769,19 +771,23 @@ func (s *Service) ReorderAccountEntries(ctx context.Context, entries []AccountEn
 		return err
 	}
 	s.notifyAddressBooksChanged(ctx)
+	s.notifyCalendarsChanged()
 	return nil
 }
 
 func (s *Service) reorderAccountEntries(ctx context.Context, entries []AccountEntry) error {
 	s.abWriteMu.Lock()
 	defer s.abWriteMu.Unlock()
-	rows, err := s.db.Query(ctx, "SELECT id, 0 FROM accounts UNION ALL SELECT 0, id FROM address_books WHERE account_id IS NULL")
+	s.cal.writeMu.Lock()
+	defer s.cal.writeMu.Unlock()
+	rows, err := s.db.Query(ctx, `SELECT id, 0, 0 FROM accounts UNION ALL SELECT 0, id, 0 FROM address_books WHERE account_id IS NULL
+		UNION ALL SELECT 0, 0, id FROM calendar_sources WHERE account_id IS NULL`)
 	if err != nil {
 		return err
 	}
 	have := map[AccountEntry]bool{}
 	for _, r := range rows.Values {
-		have[AccountEntry{store.Int(r[0]), store.Int(r[1])}] = true
+		have[AccountEntry{store.Int(r[0]), store.Int(r[1]), store.Int(r[2])}] = true
 	}
 	stmts := make([]sqlite.Statement, len(entries))
 	for i, e := range entries {
@@ -789,9 +795,13 @@ func (s *Service) reorderAccountEntries(ctx context.Context, entries []AccountEn
 			return errBadAccountOrder
 		}
 		delete(have, e)
-		stmts[i] = sqlite.Statement{SQL: "UPDATE accounts SET position = ? WHERE id = ?", Args: []any{i, e.Account}}
-		if e.Account == 0 {
+		switch {
+		case e.Account != 0:
+			stmts[i] = sqlite.Statement{SQL: "UPDATE accounts SET position = ? WHERE id = ?", Args: []any{i, e.Account}}
+		case e.AddressBook != 0:
 			stmts[i] = sqlite.Statement{SQL: "UPDATE address_books SET sort_order = ? WHERE id = ?", Args: []any{i, e.AddressBook}}
+		default:
+			stmts[i] = sqlite.Statement{SQL: "UPDATE calendar_sources SET sort_order = ? WHERE id = ?", Args: []any{i, e.CalendarSource}}
 		}
 	}
 	if len(have) > 0 {
@@ -801,7 +811,7 @@ func (s *Service) reorderAccountEntries(ctx context.Context, entries []AccountEn
 	return err
 }
 
-var errBadAccountOrder = errors.New("the new order must name every account and standalone address book once")
+var errBadAccountOrder = errors.New("the new order must name every account, standalone address book and standalone calendar account once")
 
 // SetAddressBookCollectionEnabled toggles a sub-collection; disabling immediately
 // deletes its cached cards, emails, and avatars and resets sync_token in the same transaction.

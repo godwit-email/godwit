@@ -31,6 +31,12 @@ var (
 	// ErrForbidden: the server refused one calendar (403) while the sign-in
 	// itself is fine, e.g. a calendar shared with fewer rights.
 	ErrForbidden = errors.New("CalDAV calendar access refused")
+	// ErrSyncToken: the server no longer knows the sync token; sync the
+	// calendar's time range in full.
+	ErrSyncToken = errors.New("CalDAV sync token no longer valid")
+	// ErrTruncated: the server cut the calendar list short (507); what it
+	// listed is not all there is.
+	ErrTruncated = errors.New("CalDAV listing truncated")
 )
 
 const (
@@ -58,6 +64,10 @@ type Calendar struct {
 	ReadOnly bool
 	// Delegated: found in another user's home the user is a proxy for, not in their own.
 	Delegated bool
+	// Shared: shared with the user by its owner (calendarserver.org's
+	// shared resource type, as iCloud marks one); a calendar the user shares
+	// out is not.
+	Shared bool
 }
 
 // Client is a CalDAV client over an http.RoundTripper.
@@ -506,7 +516,7 @@ func (c *Client) Discover(ctx context.Context, start *url.URL, creds Credentials
 		cands = []*url.URL{start, withPath(start, "/.well-known/caldav")}
 	}
 	if IsGoogle(start) && googleUser != "" {
-		cands = append(cands, withPath(start, "/caldav/v2/"+url.PathEscape(googleUser)+"/user"))
+		cands = append([]*url.URL{withPath(start, "/caldav/v2/"+url.PathEscape(googleUser)+"/user")}, cands...)
 	}
 	var lastErr error
 	emptyHome := false
@@ -612,17 +622,28 @@ func (c *Client) findHome(ctx context.Context, cand *url.URL, creds Credentials,
 // one), then those of the users the signed-in one is a calendar proxy for.
 // Task lists, inboxes and subscriptions are left out.
 func (c *Client) ListCalendars(ctx context.Context, home *url.URL, creds Credentials) ([]Calendar, error) {
-	cals, principal, err := c.listIn(ctx, home, home, creds, false)
+	// Depth 0 first: a home that is itself a calendar (Google's primary, when
+	// its home cannot be listed) would list every event at Depth 1.
+	self, principal, err := c.listIn(ctx, home, home, creds, false, "0")
 	if err != nil {
 		return nil, err
 	}
+	if len(self) == 1 && samePath(self[0].Href, home.EscapedPath()) {
+		return self, nil
+	}
+	cals, p, err := c.listIn(ctx, home, home, creds, false, "1")
+	if err != nil && !(errors.Is(err, ErrTruncated) && len(cals) > 0) {
+		return nil, err
+	}
+	truncated := err
+	principal = cmpOr(principal, p)
 	if principal == "" {
-		return cals, nil
+		return cals, truncated
 	}
 	// Delegations: best effort, one PROPFIND on the principal, then each home.
 	pu, err := resolve(home, principal, home)
 	if err != nil {
-		return cals, nil
+		return cals, truncated
 	}
 	var others []string
 	_ = c.propfind(ctx, pu, "0", principalBody, creds, home, false, func(_ *url.URL, r xmlResponse) error {
@@ -648,8 +669,8 @@ func (c *Client) ListCalendars(ctx context.Context, home *url.URL, creds Credent
 		if err != nil || defaultPortHost(oh) != defaultPortHost(home) {
 			continue
 		}
-		more, _, err := c.listIn(ctx, home, oh, creds, true)
-		if err != nil {
+		more, _, err := c.listIn(ctx, home, oh, creds, true, "1")
+		if err != nil && !errors.Is(err, ErrTruncated) {
 			continue
 		}
 		for _, m := range more {
@@ -659,12 +680,20 @@ func (c *Client) ListCalendars(ctx context.Context, home *url.URL, creds Credent
 			}
 		}
 	}
-	return cals, nil
+	return cals, truncated
 }
 
-func (c *Client) listIn(ctx context.Context, home, dir *url.URL, creds Credentials, delegated bool) (cals []Calendar, principal string, err error) {
+// listIn lists the calendars dir holds (depth "1") or dir itself when it is
+// one (depth "0"). A response the server cut short (507) makes it
+// ErrTruncated, with what it did list.
+func (c *Client) listIn(ctx context.Context, home, dir *url.URL, creds Credentials, delegated bool, depth string) (cals []Calendar, principal string, err error) {
 	seen := map[string]bool{}
-	err = c.propfind(ctx, dir, "1", calendarsBody, creds, nil, !delegated, func(_ *url.URL, r xmlResponse) error {
+	truncated := false
+	err = c.propfind(ctx, dir, depth, calendarsBody, creds, nil, !delegated, func(_ *url.URL, r xmlResponse) error {
+		if statusCode(r.Status) == http.StatusInsufficientStorage {
+			truncated = true
+			return nil
+		}
 		h := canonHref(home, r.Href)
 		if h == "" || seen[h] {
 			return nil
@@ -691,6 +720,7 @@ func (c *Client) listIn(ctx context.Context, home, dir *url.URL, creds Credentia
 			CTag:      strings.TrimSpace(p.CTag),
 			SyncToken: strings.TrimSpace(p.SyncToken),
 			Delegated: delegated,
+			Shared:    rt["shared"],
 		}
 		cal.Order, _ = strconv.Atoi(strings.TrimSpace(p.Order))
 		if p.Privileges.Present {
@@ -703,6 +733,9 @@ func (c *Client) listIn(ctx context.Context, home, dir *url.URL, creds Credentia
 		cals = append(cals, cal)
 		return nil
 	})
+	if err == nil && truncated {
+		err = ErrTruncated
+	}
 	return cals, principal, err
 }
 
@@ -837,3 +870,120 @@ func (c *Client) Multiget(ctx context.Context, home *url.URL, href string, hrefs
 	}
 	return nil
 }
+
+// Delta is what changed in a calendar since a sync token.
+type Delta struct {
+	Changed []string // hrefs of resources added or changed
+	Deleted []string // hrefs of resources removed
+	Token   string   // the token to ask with next
+}
+
+const maxSyncRounds = 50
+
+// SyncCollection asks calendar href what changed since token (RFC 6578). A
+// server that cuts its answer short (507 on the calendar itself, as Google
+// does) is asked again from the token it gave, until it is done.
+// ErrSyncToken: the token is no longer known.
+func (c *Client) SyncCollection(ctx context.Context, home *url.URL, href, token string, creds Credentials) (Delta, error) {
+	cu, err := resolve(home, href, nil)
+	if err != nil {
+		return Delta{}, err
+	}
+	changed, deleted := map[string]bool{}, map[string]bool{}
+	for round := 0; ; round++ {
+		if round >= maxSyncRounds {
+			return Delta{}, errors.New("caldav: sync-collection did not finish")
+		}
+		var b bytes.Buffer
+		b.WriteString(`<?xml version="1.0" encoding="utf-8"?><d:sync-collection xmlns:d="DAV:"><d:sync-token>`)
+		_ = xml.EscapeText(&b, []byte(token))
+		b.WriteString(`</d:sync-token><d:sync-level>1</d:sync-level><d:prop><d:getetag/></d:prop></d:sync-collection>`)
+		next, truncated := "", false
+		err := c.do(ctx, methodReport, cu, "", b.String(), creds, nil, func(st int, final *url.URL, body io.Reader) error {
+			switch st {
+			case http.StatusMultiStatus:
+			case http.StatusForbidden, http.StatusConflict, http.StatusGone, http.StatusPreconditionFailed:
+				return ErrSyncToken
+			default:
+				return fmt.Errorf("caldav: sync-collection %s: HTTP %d", final.Path, st)
+			}
+			lr := &io.LimitedReader{R: body, N: maxPropfindBytes + 1}
+			d := xml.NewDecoder(lr)
+			for {
+				tok, err := d.Token()
+				if err == io.EOF {
+					return nil
+				}
+				if err != nil {
+					if lr.N <= 0 {
+						return errors.New("caldav: response exceeded size limit")
+					}
+					return err
+				}
+				se, ok := tok.(xml.StartElement)
+				if !ok {
+					continue
+				}
+				switch strings.ToLower(se.Name.Local) {
+				case "sync-token":
+					var s string
+					if err := d.DecodeElement(&s, &se); err != nil {
+						return err
+					}
+					next = strings.TrimSpace(s)
+				case "response":
+					var r xmlResponse
+					if err := d.DecodeElement(&r, &se); err != nil {
+						return err
+					}
+					h := canonHref(home, r.Href)
+					if h == "" {
+						continue
+					}
+					code := statusCode(r.Status)
+					if samePath(h, cu.EscapedPath()) {
+						if code == http.StatusInsufficientStorage {
+							truncated = true
+						}
+						continue
+					}
+					if code == http.StatusNotFound {
+						deleted[h], changed[h] = true, false
+						continue
+					}
+					if _, good := props(r); good || ok2xx(code) {
+						changed[h], deleted[h] = true, false
+					}
+				}
+			}
+		})
+		if err != nil {
+			return Delta{}, err
+		}
+		if next == "" {
+			return Delta{}, errors.New("caldav: sync-collection gave no token")
+		}
+		if !truncated || next == token {
+			token = next
+			break
+		}
+		token = next
+	}
+	var dl Delta
+	for h, yes := range changed {
+		if yes {
+			dl.Changed = append(dl.Changed, h)
+		}
+	}
+	for h, yes := range deleted {
+		if yes {
+			dl.Deleted = append(dl.Deleted, h)
+		}
+	}
+	slices.Sort(dl.Changed)
+	slices.Sort(dl.Deleted)
+	dl.Token = token
+	return dl, nil
+}
+
+func ok2xx(code int) bool { return code >= 200 && code < 300 }
