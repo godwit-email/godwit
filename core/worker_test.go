@@ -642,9 +642,9 @@ func TestSyncNowDoesNotTriggerDuplicateWorkerSync(t *testing.T) {
 	case <-time.After(250 * time.Millisecond):
 	}
 
-	// Verify worker remains functional for real incoming server events
+	// Verify worker remains functional for real incoming server events (a
+	// routine round, which says its end only: quietRound)
 	e.put(t, "INBOX", msg("after-syncnow@x"))
-	waitSignal(t, syncStarted, "worker handles new incoming mail", 5*time.Second)
 	waitSignal(t, syncFinished, "worker finished incoming mail sync", 5*time.Second)
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'after-syncnow@x'"))
 }
@@ -986,4 +986,55 @@ func TestWorkerIdleOutlastsStallTimeout(t *testing.T) {
 	e.put(t, "INBOX", msg("quiet@x"))
 	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
 	assert.Empty(t, ofType(collect(ch), events.SyncFailed))
+}
+
+// A routine background round, as new mail woken by IDLE, ends before
+// quietRound: it says SyncFinished, which keeps the status's last sync
+// current, and no SyncStarted, so the status does not flash 同步中.
+func TestWorkerRoutineRoundsStayQuiet(t *testing.T) {
+	setFor(t, &quietRound, 30*time.Second) // a loaded machine must not make a routine round a long one
+	e, ch := newWorkerEnv(t)
+	time.Sleep(100 * time.Millisecond)
+	collect(ch)
+	started := 0
+	for i := range 3 {
+		e.put(t, "INBOX", msg(fmt.Sprintf("quiet%d@x", i)))
+		for received, finished := false, false; !received || !finished; {
+			select {
+			case ev := <-ch:
+				started += len(ofType([]events.Event{ev}, events.SyncStarted))
+				received = received || ev.Type == events.MessageReceived
+				finished = finished || received && ev.Type == events.SyncFinished
+			case <-time.After(5 * time.Second):
+				t.Fatalf("round %d: received %v, finished %v", i, received, finished)
+			}
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	started += len(ofType(collect(ch), events.SyncStarted))
+	assert.Zero(t, started, "routine rounds said SyncStarted")
+}
+
+// A background round that runs past quietRound says SyncStarted while it
+// runs, and its end after that; Sync now says it at once.
+func TestWorkerLongRoundSaysSyncing(t *testing.T) {
+	setFor(t, &quietRound, 100*time.Millisecond)
+	e, ch := newWorkerEnv(t)
+	time.Sleep(100 * time.Millisecond)
+	collect(ch)
+	entered, release := e.im.StallFetchAfter(t, 0)
+	e.put(t, "INBOX", msg("slow@x"))
+	waitSignal(t, entered, "the held FETCH", 5*time.Second)
+	ev := waitEvent(t, ch, events.SyncStarted, 5*time.Second)
+	assert.Equal(t, e.acc.ID, ev.AccountID)
+	release()
+	waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'slow@x'"))
+
+	setFor(t, &quietRound, time.Hour)
+	collect(ch)
+	go func() { _ = e.s.SyncNow(bg, e.acc.ID) }()
+	evs := []string{waitEvent(t, ch, events.SyncStarted, 5*time.Second).Type}
+	evs = append(evs, waitEvent(t, ch, events.SyncFinished, 5*time.Second).Type)
+	assert.Equal(t, []string{events.SyncStarted, events.SyncFinished}, evs)
 }
