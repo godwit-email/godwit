@@ -125,3 +125,43 @@ func TestSettingsStandaloneCalendars(t *testing.T) {
 		t.Fatalf("%d writes reached the CalDAV server", n)
 	}
 }
+
+// A calendar's colour dot sits inside the card's row inset, beside its name,
+// where the other rows' labels start: not on the card's edge.
+func TestSettingsCalendarDotInsideRow(t *testing.T) {
+	var acc core.Account
+	h := newHarnessWith(t, []coretest.Option{coretest.WithoutAutoSync()}, func(e *coretest.Env) { acc = addICloud(t, e) })
+	h.until("initial load", func() bool { return h.app.loaded })
+	srv := h.env.StartCalDAV(t, "alice")
+	srv.PutCalendar(coretest.CalDAVCalendar{ID: "home", Name: "Home", Color: "#FF2968FF", Order: 1})
+	core.SetCalendarPresetURLForTest(t, core.PresetICloud, srv.URL())
+	h.openSettings(accountRoute(acc.ID))
+	h.click("同步 iCloud 日历")
+	h.until("linked", func() bool { srcs := h.calendarSources(); return len(srcs) == 1 && len(srcs[0].Calendars) == 1 })
+	h.see("Home")
+	name, ok := h.tt.Find("Home")
+	if !ok {
+		t.Fatal("no Home row")
+	}
+	sync, ok := h.tt.Find("日历同步")
+	if !ok {
+		t.Fatal("no sync row")
+	}
+	img := h.tt.Image()
+	scale := float32(img.Bounds().Dx()) / 1280
+	y := int((name.Y + name.H/2) * scale)
+	dot := float32(-1)
+	for x := 0; x < int(name.X*scale); x++ {
+		r, g, b, _ := img.At(x, y).RGBA()
+		if r>>8 > 200 && g>>8 < 100 && b>>8 > 60 && b>>8 < 150 { // #FF2968
+			dot = float32(x) / scale
+			break
+		}
+	}
+	if dot < 0 {
+		t.Fatalf("no colour dot left of the name at y=%d", y)
+	}
+	if dot < sync.X-1 {
+		t.Fatalf("dot at x=%.0f, left of the rows' inset at x=%.0f", dot, sync.X)
+	}
+}

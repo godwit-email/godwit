@@ -193,10 +193,13 @@ func (v *calendarsView) calendarRow(cal core.Calendar) {
 	if cal.Error != "" {
 		desc = calDetailText(cal.Error, core.CalendarStatusError)
 	}
-	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(th.Space(3))).Children(func() {
+	// The dot goes inside the row's inset, where the other rows' labels
+	// start; the field after it keeps only its right and vertical padding.
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(th.Space(3)), style.Padding(0, 0, 0, th.Space(4))).Children(func() {
 		ui.Box().Style(style.Width(th.Space(2.5)), style.Height(th.Space(2.5)), style.Radius(th.Space(1.25)), style.NoShrink(true), style.Background(calendarDotColor(cal)))
 		on := cal.Shown
-		kit.FieldWith(kit.FieldOpts{Horizontal: true, Switch: live.Sig(&on)}, cal.Name, desc, "", nil).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).
+		kit.FieldWith(kit.FieldOpts{Horizontal: true, Switch: live.Sig(&on)}, cal.Name, desc, "", nil).
+			Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Padding(th.Space(2), th.Space(4), th.Space(2), 0)).
 			Label(i18n.Tf("settings.calendars.toggle", cal.Name)).OnChange(func() {
 			live.Sync()
 			defer live.Bump()
