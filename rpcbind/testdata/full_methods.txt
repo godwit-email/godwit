@@ -9,6 +9,7 @@ AddAccount
 AddAddressBook
 AddAttachment
 AddAttachmentAt
+AddCalendarSource
 AddIdentity
 AddLocalArchive
 AddMCPServer
@@ -35,6 +36,7 @@ BeginOAuth
 BeginPluginLogin
 BlockSender
 BlockedSenders
+CalendarEvents
 CancelOAuth
 CancelOutbox
 CancelPluginLogin
@@ -78,6 +80,7 @@ Find
 FirstTimeRecipients
 GetAppleRelayForward
 GetAttachment
+GetCalendarEvent
 GetConversation
 GetDraft
 GetMessage
@@ -105,6 +108,8 @@ ListActions
 ListAddressBookPresets
 ListAddressBooks
 ListApprovals
+ListCalendarSources
+ListCalendars
 ListConversations
 ListDrafts
 ListFolders
@@ -173,11 +178,13 @@ RemoveAccount
 RemoveAddressBook
 RemoveAttachment
 RemoveAttachmentAt
+RemoveCalendarSource
 RemoveIdentity
 RemoveMCPServer
 RemoveModelFiles
 RemoveModelService
 RenameAddressBook
+RenameCalendarSource
 RenameLocalFolder
 ReorderAccountEntries
 ReorderAccounts
@@ -219,6 +226,7 @@ SendAcknowledgedRevision
 SendRevision
 SetAddressBookCollectionEnabled
 SetAppleRelayMailbox
+SetCalendarShown
 SetConversationModel
 SetDraftAccount
 SetDraftFrom
@@ -256,6 +264,7 @@ Subscribe
 SubscribeConversation
 SwitchToGraph
 SyncAddressBook
+SyncCalendars
 SyncNow
 SystemLanguage
 SystemTranslator
@@ -277,8 +286,10 @@ UninstallPlugin
 Unsubscribe
 UnsubscribeMethod
 UntrustImageSender
+UpcomingCalendarEvents
 UpdateAccount
 UpdateAddressBookAuth
+UpdateCalendarSourceAuth
 UpdateIdentity
 UpdateLabel
 UpdateMCPServer
