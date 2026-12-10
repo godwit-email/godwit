@@ -1129,6 +1129,79 @@ var Migrations = [][]string{{
 	// When an alias last sent through Godwit, kept across refreshes: the
 	// From menu lists the aliases used last.
 	`CREATE TABLE simplelogin_sent (alias TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
+}, {
+	// Read-only CalDAV calendars (ADR 0059). A source is one sign-in, a mail
+	// account's (removed with it) or a standalone one (account_id NULL, in
+	// the accounts list at sort_order); url is its calendar home. Calendars
+	// cascade from sources; objects (one calendar object resource each: its
+	// iCalendar text, read again for an event's details) from calendars; and
+	// events, one row per occurrence within the window the calendar was last
+	// fetched for, from objects. rkey is an occurrence's original start (its
+	// RECURRENCE-ID) in Unix seconds, which keeps its id across syncs; start
+	// and end are Unix seconds, an all-day one's 00:00 UTC of its dates. gen
+	// marks the rows a sync wrote, to drop the ones it did not.
+	`CREATE TABLE calendar_sources (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+		preset TEXT NOT NULL DEFAULT '',
+		name TEXT NOT NULL DEFAULT '',
+		url TEXT NOT NULL,
+		auth_type TEXT NOT NULL DEFAULT 'password',
+		username TEXT NOT NULL DEFAULT '',
+		oauth_client_id TEXT NOT NULL DEFAULT '',
+		sort_order INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT 'ok',
+		status_detail TEXT NOT NULL DEFAULT '',
+		last_synced_at INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL DEFAULT 0)`,
+	`CREATE UNIQUE INDEX calendar_sources_account ON calendar_sources(account_id) WHERE account_id IS NOT NULL`,
+	`CREATE TABLE calendars (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		source_id INTEGER NOT NULL REFERENCES calendar_sources(id) ON DELETE CASCADE,
+		href TEXT NOT NULL,
+		name TEXT NOT NULL DEFAULT '',
+		color TEXT NOT NULL DEFAULT '',
+		position INTEGER NOT NULL DEFAULT 0,
+		shown INTEGER NOT NULL DEFAULT 1,
+		read_only INTEGER NOT NULL DEFAULT 0,
+		is_primary INTEGER NOT NULL DEFAULT 0,
+		mine INTEGER NOT NULL DEFAULT 1,
+		ctag TEXT NOT NULL DEFAULT '',
+		sync_token TEXT NOT NULL DEFAULT '',
+		window_from INTEGER NOT NULL DEFAULT 0,
+		last_synced_at INTEGER NOT NULL DEFAULT 0,
+		error TEXT NOT NULL DEFAULT '',
+		UNIQUE(source_id, href))`,
+	`CREATE TABLE calendar_objects (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		calendar_id INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+		href TEXT NOT NULL,
+		etag TEXT NOT NULL DEFAULT '',
+		data TEXT NOT NULL,
+		gen INTEGER NOT NULL DEFAULT 0,
+		UNIQUE(calendar_id, href))`,
+	`CREATE TABLE calendar_events (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		calendar_id INTEGER NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
+		object_id INTEGER NOT NULL REFERENCES calendar_objects(id) ON DELETE CASCADE,
+		rkey INTEGER NOT NULL,
+		uid TEXT NOT NULL DEFAULT '',
+		start INTEGER NOT NULL,
+		end INTEGER NOT NULL,
+		all_day INTEGER NOT NULL DEFAULT 0,
+		tz TEXT NOT NULL DEFAULT '',
+		summary TEXT NOT NULL DEFAULT '',
+		location TEXT NOT NULL DEFAULT '',
+		color TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT '',
+		self_status TEXT NOT NULL DEFAULT '',
+		busy INTEGER NOT NULL DEFAULT 1,
+		recurring INTEGER NOT NULL DEFAULT 0,
+		conference_kind TEXT NOT NULL DEFAULT '',
+		conference_url TEXT NOT NULL DEFAULT '',
+		gen INTEGER NOT NULL DEFAULT 0,
+		UNIQUE(object_id, uid, rkey))`,
+	`CREATE INDEX calendar_events_start ON calendar_events(calendar_id, start)`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

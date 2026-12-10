@@ -54,6 +54,7 @@ type Delta struct {
 	// Settings, and Views with Labels, while one event serves both.
 	Settings, SenderLists, Labels, Views, Signatures, AddressBooks          bool
 	Outbox, Drafts, Models, Skills, Plugins, MCP, Approvals, Runs, MCPSends bool
+	Calendars                                                               bool // calendar sources, calendars or their events (ADR 0059)
 }
 
 // topic is one of Delta's flags, or a wildcard, as a bit.
@@ -80,6 +81,7 @@ const (
 	tRuns
 	tMCPSends
 	tSimpleLogin // with AllMail and AllThreads; replyChanges skips it
+	tCalendars
 )
 
 // Journal bounds: at most journalEntries entries and journalIDs ids in all,
@@ -195,6 +197,7 @@ func (j *journal) changes(since uint64) Delta {
 	d.Signatures, d.AddressBooks = on(tSignatures), on(tAddressBooks)
 	d.Outbox, d.Drafts, d.Models, d.Skills, d.Plugins = on(tOutbox), on(tDrafts), on(tModels), on(tSkills), on(tPlugins)
 	d.MCP, d.Approvals, d.Runs, d.MCPSends = on(tMCP), on(tApprovals), on(tRuns), on(tMCPSends)
+	d.Calendars = on(tCalendars)
 	return d
 }
 
@@ -276,6 +279,8 @@ func classify(e events.Event) (ent journalEntry, ok bool) {
 		ent.topics |= tSignatures | tAllAccounts
 	case events.AddressBooksChanged: // the sidebar order of address books and accounts is one list
 		ent.topics |= tAddressBooks | tAllAccounts
+	case events.CalendarsChanged: // standalone calendar accounts are in that list too
+		ent.topics |= tCalendars | tAllAccounts
 	case events.OutboxChanged:
 		ent.topics |= tOutbox
 	case events.DraftsChanged:
