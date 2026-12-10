@@ -114,7 +114,16 @@ func (p *settingsPage) entryRow(e accountEntry, selected bool, route string) {
 			abAction, abRetrying := abTrouble(ab)
 			action, retrying = action || abAction, retrying || abRetrying
 		}
+		if cs, ok := a.linkedCalendars(acc.ID); ok {
+			kind += " · " + i18n.T("settings.calendars")
+			csAction, csRetrying := calTrouble(cs)
+			action, retrying = action || csAction, retrying || csRetrying
+		}
 		mark = func() { a.accountIcon(*acc, theme.MarkSm) }
+	} else if e.cs != nil {
+		name, kind = e.cs.Name, calKind(*e.cs)
+		action, retrying = calTrouble(*e.cs)
+		mark = func() { calendarMark(e.cs.Preset, theme.MarkSm) }
 	} else {
 		name, kind = e.ab.Name, abKind(*e.ab)
 		action, retrying = abTrouble(*e.ab)
@@ -899,26 +908,44 @@ func abDetailText(ab core.AddressBook) string {
 	return i18n.T("settings.addressbooks.detail.sync_failed")
 }
 
-// accountEntry is a row of Settings' accounts list: a mail account or an
-// address book with none.
+// accountEntry is a row of Settings' accounts list: a mail account, an
+// address book with none, or a calendar account with none.
 type accountEntry struct {
 	acc *core.Account
 	ab  *core.AddressBook
+	cs  *core.CalendarSource
 }
 
-// name is what the entry is called: the account's address, the book's name.
+// name is what the entry is called: the account's address, the book's or calendar account's name.
 func (e accountEntry) name() string {
-	if e.acc != nil {
+	switch {
+	case e.acc != nil:
 		return accountName(*e.acc)
+	case e.cs != nil:
+		return e.cs.Name
 	}
 	return e.ab.Name
 }
 
 func (e accountEntry) key() core.AccountEntry {
-	if e.acc != nil {
+	switch {
+	case e.acc != nil:
 		return core.AccountEntry{Account: e.acc.ID}
+	case e.cs != nil:
+		return core.AccountEntry{CalendarSource: e.cs.ID}
 	}
 	return core.AccountEntry{AddressBook: e.ab.ID}
+}
+
+// order is the entry's place in the accounts list.
+func (e accountEntry) order() int {
+	switch {
+	case e.acc != nil:
+		return e.acc.Position
+	case e.cs != nil:
+		return e.cs.SortOrder
+	}
+	return e.ab.SortOrder
 }
 
 // accountEntries are the mail accounts and standalone address books in their
@@ -933,19 +960,13 @@ func (a *App) accountEntries() []accountEntry {
 			es = append(es, accountEntry{ab: &a.addressBooks[i]})
 		}
 	}
+	for i := range a.calendarSources {
+		if a.calendarSources[i].Account == 0 {
+			es = append(es, accountEntry{cs: &a.calendarSources[i]})
+		}
+	}
 	slices.SortStableFunc(es, func(x, y accountEntry) int { // as core's abPriority: the account first on a tie
-		px, py := 0, 0
-		if x.acc != nil {
-			px = x.acc.Position
-		} else {
-			px = x.ab.SortOrder
-		}
-		if y.acc != nil {
-			py = y.acc.Position
-		} else {
-			py = y.ab.SortOrder
-		}
-		return cmp.Or(cmp.Compare(px, py), cmp.Compare(boolInt(x.acc == nil), boolInt(y.acc == nil)))
+		return cmp.Or(cmp.Compare(x.order(), y.order()), cmp.Compare(boolInt(x.acc == nil), boolInt(y.acc == nil)))
 	})
 	return es
 }
@@ -989,7 +1010,16 @@ func (p *settingsPage) moveEntry(i, to int) {
 		}
 	}
 	slices.SortStableFunc(books, func(x, y core.AddressBook) int { return cmp.Compare(x.SortOrder, y.SortOrder) })
-	a.accounts, a.addressBooks = accs, books
+	cals := slices.Clone(a.calendarSources)
+	for k := range cals {
+		if cals[k].Account != 0 {
+			cals[k].SortOrder = pos[core.AccountEntry{Account: cals[k].Account}]
+		} else {
+			cals[k].SortOrder = pos[core.AccountEntry{CalendarSource: cals[k].ID}]
+		}
+	}
+	slices.SortStableFunc(cals, func(x, y core.CalendarSource) int { return cmp.Compare(x.SortOrder, y.SortOrder) })
+	a.accounts, a.addressBooks, a.calendarSources = accs, books, cals
 	a.writes.Chain("accounts", func(ctx context.Context) error { return a.svc.ReorderAccountEntries(ctx, order) }, func(err error) {
 		if err != nil {
 			a.toastErr(err)

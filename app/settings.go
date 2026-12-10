@@ -131,6 +131,7 @@ type settingsPage struct {
 	labels       *labelsView
 	rules        *rulesView
 	addressBooks *addressBooksView
+	calendars    *calendarsView
 
 	// security rescan
 	secDays     int
@@ -150,7 +151,7 @@ type settingsPage struct {
 func newSettingsPage(a *App) *settingsPage {
 	return &settingsPage{a: a, forms: map[int64]*accountForm{}, usage: map[int64]int64{}, imgSize: -1, appDates: -1, boxes: map[int64]*mailbox{}, reauth: map[int64]bool{}, rechecking: map[int64]bool{}, toGraph: map[int64]bool{}, sigDocs: map[int64]sigDoc{},
 		secDays: 30,
-		update:  a.svc.UpdateAccount, models: &modelsView{a: a, checkService: a.svc.CheckModelService, testService: a.svc.TestCapability, testPlugin: a.svc.TestPluginModel, serviceAvatar: a.svc.ModelServiceAvatar}, ext: &extView{a: a}, labels: newLabelsView(a), rules: &rulesView{a: a}, addressBooks: newAddressBooksView(a)}
+		update:  a.svc.UpdateAccount, models: &modelsView{a: a, checkService: a.svc.CheckModelService, testService: a.svc.TestCapability, testPlugin: a.svc.TestPluginModel, serviceAvatar: a.svc.ModelServiceAvatar}, ext: &extView{a: a}, labels: newLabelsView(a), rules: &rulesView{a: a}, addressBooks: newAddressBooksView(a), calendars: newCalendarsView(a)}
 }
 
 // section is the page shown: an unknown or missing account or address book
@@ -164,6 +165,14 @@ func (p *settingsPage) section() (sec string, acc *core.Account) {
 	if rest, ok := strings.CutPrefix(sec, "addressbook:"); ok {
 		if id, _ := strconv.ParseInt(rest, 10, 64); id > 0 {
 			if _, ok := a.standaloneBook(id); ok {
+				return sec, nil
+			}
+		}
+		sec = ""
+	}
+	if rest, ok := strings.CutPrefix(sec, "calendar:"); ok {
+		if id, _ := strconv.ParseInt(rest, 10, 64); id > 0 {
+			if _, ok := a.standaloneCalendars(id); ok {
 				return sec, nil
 			}
 		}
@@ -191,6 +200,7 @@ func (p *settingsPage) refresh(hints []events.Event) {
 	if hints == nil {
 		p.closeDialog()
 		p.addressBooks.close()
+		p.calendars.close()
 		p.commitSignatureName() // another page now
 		p.sigDelete = false
 		p.closeCode() // the page shows the signature again when it is back
@@ -330,6 +340,23 @@ func (p *settingsPage) Content() {
 			v.dialogView()
 		}
 	})
+	cv := p.calendars
+	ui.Watch(live.F(func() bool { return cv.open }), func(on, was bool) {
+		if was && !on && cv.dialog != "" {
+			cv.close()
+			live.Bump()
+		}
+	})
+	live.On(func() string {
+		if cv.dialog == "" || !cv.open {
+			return ""
+		}
+		return fmt.Sprint(cv.dialog, cv.dlgID, cv.dlgGen, cv.busy, cv.dlgErr)
+	}, func(key string) {
+		if key != "" {
+			cv.dialogView()
+		}
+	})
 }
 
 func (p *settingsPage) content(th *ui.Theme) {
@@ -356,6 +383,11 @@ func (p *settingsPage) content(th *ui.Theme) {
 					case strings.HasPrefix(sec, "addressbook:"):
 						if ab, ok := p.shownBook(sec); ok {
 							p.addressBooks.page(ab)
+						}
+					case strings.HasPrefix(sec, "calendar:"):
+						id, _ := strconv.ParseInt(strings.TrimPrefix(sec, "calendar:"), 10, 64)
+						if cs, ok := p.a.standaloneCalendars(id); ok {
+							p.calendars.page(cs)
 						}
 					case isPrivacyPage(sec):
 						p.privacyView(sec)

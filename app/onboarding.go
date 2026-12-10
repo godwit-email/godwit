@@ -976,6 +976,9 @@ func (o *onboarding) pickView() {
 		if o.sheet { // an address book with no mail account: Nextcloud, Radicale and the like
 			tiles = append(tiles, tile{i18n.T("onboarding.contacts_only"), i18n.T("onboarding.contacts_only.sub"),
 				func(size float32) { presetMark(core.PresetCustom, size) }, func() { o.a.openAddressBook(core.PresetCustom, "", "") }})
+			// Calendars with no mail account: iCloud, Fastmail, Google or another CalDAV server, read-only.
+			tiles = append(tiles, tile{i18n.T("onboarding.calendar_only"), i18n.T("onboarding.calendar_only.sub"),
+				func(size float32) { calendarMark(core.PresetCustom, size) }, func() { o.a.openCalendarSource(core.PresetICloud) }})
 		}
 		for i := 0; i < len(tiles); i += 2 {
 			ui.Row().Style(style.Gap(th.Space(2)), style.Align(style.Stretch)).Children(func() {
