@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -197,46 +198,15 @@ func (e *extView) configFields(f *pluginForm, fields []plugins.ConfigField, save
 		kit.Text(i18n.T("settings.ext.config"), t.Text.Sm)
 		kit.Text(i18n.T("settings.ext.config.sub"), t.Text.Xs).Style(style.TextColor(t.Muted))
 	})
-	shown := f.shown(fields)
-	first := true
-	for _, fd := range fields {
+	// Each field shows while its condition holds over the values as typed:
+	// only a field that comes or goes is made anew, not the one typed in.
+	shown := live.F(func() map[string]bool { return f.shown(fields) })
+	for i, fd := range fields {
 		v := f.vals[fd.Key]
-		if v == nil || !shown[fd.Key] {
+		if v == nil {
 			continue
 		}
-		if !first {
-			kit.Separator(false)
-		}
-		first = false
-		label := fd.Label.For(lang)
-		if fd.Type == "boolean" {
-			kit.FieldWith(kit.FieldOpts{Horizontal: true, Switch: live.Sig(&v.on)}, label, "", v.err, nil).Style(style.Padding(th.Space(2), 0))
-			continue
-		}
-		kit.LabelledRow(label, "", v.err, func() ui.Element { // a settings row: the label, and the field at its end
-			switch {
-			case fd.Type == "secret":
-				ph := ""
-				if v.set {
-					ph = i18n.T("settings.secret_kept")
-				}
-				return kit.Input(live.Sig(&v.s), kit.InputOpts{Password: true, Placeholder: ph, InvalidIf: live.F(func() bool { return v.err != "" })}).Style(style.Width(theme.SettingsControlWidth)).Label(label)
-			case fd.Type == "select" && fd.AllowCustom:
-				var sugg []string
-				for _, o := range fd.Options {
-					sugg = append(sugg, o.Value)
-				}
-				return kit.Input(live.Sig(&v.s), kit.InputOpts{InvalidIf: live.F(func() bool { return v.err != "" }), Flat: true, Autocomplete: true, Suggest: func() []string { return sugg }}).Style(style.Width(theme.SettingsControlWidth)).Label(label)
-			case fd.Type == "select":
-				opts := make([]kit.Option[string], len(fd.Options))
-				for i, o := range fd.Options {
-					opts[i] = kit.Option[string]{Value: o.Value, Label: o.Label.For(lang)}
-				}
-				return kit.Select(live.SigChoice(&v.s), opts).Style(style.Width(theme.SettingsControlWidth)).Label(label)
-			default:
-				return kit.Input(live.Sig(&v.s), kit.InputOpts{InvalidIf: live.F(func() bool { return v.err != "" })}).Style(style.Width(theme.SettingsControlWidth)).Label(label)
-			}
-		}).Style(style.Padding(th.Space(2), 0))
+		live.Show(func() bool { return shown()[fd.Key] }, func() { e.configField(f, fields[:i], fd, v, lang) })
 	}
 	if f.err != "" {
 		kit.Alert(kit.ToneDanger, f.err, nil)
@@ -244,4 +214,43 @@ func (e *extView) configFields(f *pluginForm, fields []plugins.ConfigField, save
 	if save {
 		kit.Button(i18n.T("common.save"), kit.ButtonOpts{Disabled: f.busy}).Style(style.AlignSelf(style.Start)).OnClick(func() { defer live.Bump(); e.saveConfig(f, fields) })
 	}
+}
+
+// configField is a field of the form, after a separator if a field before
+// it (one of before) shows.
+func (e *extView) configField(f *pluginForm, before []plugins.ConfigField, fd plugins.ConfigField, v *cfgVal, lang string) {
+	th := ui.Untrack(ui.Current().Theme)
+	live.Show(func() bool {
+		sh := f.shown(before)
+		return slices.ContainsFunc(before, func(b plugins.ConfigField) bool { return f.vals[b.Key] != nil && sh[b.Key] })
+	}, func() { kit.Separator(false) })
+	label := fd.Label.For(lang)
+	if fd.Type == "boolean" {
+		kit.FieldWith(kit.FieldOpts{Horizontal: true, Switch: live.Sig(&v.on)}, label, "", v.err, nil).Style(style.Padding(th.Space(2), 0))
+		return
+	}
+	kit.LabelledRow(label, "", v.err, func() ui.Element { // a settings row: the label, and the field at its end
+		switch {
+		case fd.Type == "secret":
+			ph := ""
+			if v.set {
+				ph = i18n.T("settings.secret_kept")
+			}
+			return kit.Input(live.Sig(&v.s), kit.InputOpts{Password: true, Placeholder: ph, InvalidIf: live.F(func() bool { return v.err != "" })}).Style(style.Width(theme.SettingsControlWidth)).Label(label)
+		case fd.Type == "select" && fd.AllowCustom:
+			var sugg []string
+			for _, o := range fd.Options {
+				sugg = append(sugg, o.Value)
+			}
+			return kit.Input(live.Sig(&v.s), kit.InputOpts{InvalidIf: live.F(func() bool { return v.err != "" }), Flat: true, Autocomplete: true, Suggest: func() []string { return sugg }}).Style(style.Width(theme.SettingsControlWidth)).Label(label)
+		case fd.Type == "select":
+			opts := make([]kit.Option[string], len(fd.Options))
+			for i, o := range fd.Options {
+				opts[i] = kit.Option[string]{Value: o.Value, Label: o.Label.For(lang)}
+			}
+			return kit.Select(live.SigChoice(&v.s), opts).Style(style.Width(theme.SettingsControlWidth)).Label(label)
+		default:
+			return kit.Input(live.Sig(&v.s), kit.InputOpts{InvalidIf: live.F(func() bool { return v.err != "" })}).Style(style.Width(theme.SettingsControlWidth)).Label(label)
+		}
+	}).Style(style.Padding(th.Space(2), 0))
 }

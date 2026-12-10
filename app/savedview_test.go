@@ -282,11 +282,14 @@ func TestViewSaveSearch(t *testing.T) {
 	h.see(i18n.T("view.save_search"))
 
 	p.sf.unread = true
+	live.Bump() // the page follows the filters as the chips set them
 	h.until("no button with unread", func() bool { return !p.savableSearch() })
 	p.sf.unread = false
 	p.sf.span = viewlessSpan
+	live.Bump()
 	h.until("no button with this year", func() bool { return !p.savableSearch() })
 	p.sf.span = 3 // the last 30 days
+	live.Bump()
 
 	h.click(i18n.T("view.save_search"))
 	h.see(i18n.T("view.editor.from_search"))

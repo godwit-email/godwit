@@ -148,6 +148,9 @@ func TestOnboardingProviderEmail(t *testing.T) {
 				t.Fatalf("email %q, askEmail %v; want %q, true", o.email, o.askEmail, want)
 			}
 			if want != "" {
+				live.Bump() // the page made anew, as a background update does: the new field's caret too
+				h.drain()
+				h.tt.Frame()
 				h.typeText("alice")
 				if o.email != "alice"+want {
 					t.Fatalf("typing before @: got %q", o.email)
@@ -537,8 +540,10 @@ func TestOnboardingOwnOAuthClient(t *testing.T) {
 	h.fill("邮箱地址", "me@gmail.com")
 	o := h.app.addAccount
 	o.secret = "abcd" // the field shares its label with its tab
+	o.showSecret = true
 	live.Bump()
 	h.click("浏览器登录")
+	h.until("the password hidden again, for its tab's return", func() bool { return !o.showSecret })
 	h.click("手动填写客户端 ID 和密钥")
 	h.fill("客户端 ID", " 123.apps.googleusercontent.com ")
 	o.client.secret = "GOCSPX-s3cret" // below the sheet's fold

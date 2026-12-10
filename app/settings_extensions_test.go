@@ -801,3 +801,35 @@ func TestMCPTarget(t *testing.T) {
 		}
 	}
 }
+
+// A field whose condition names a text field comes and goes as that field is
+// typed in, and the field typed in keeps the focus.
+func TestPluginConfigWhenFollowsTyping(t *testing.T) {
+	var fields []plugins.ConfigField
+	if err := json.Unmarshal([]byte(`[
+		{"key": "region", "type": "text", "label": "区域"},
+		{"key": "bucket", "type": "text", "label": "存储桶", "when": {"key": "region", "equals": "eu"}}
+	]`), &fields); err != nil {
+		t.Fatal(err)
+	}
+	f := newPluginForm("demo", []core.ConfigValue{{Key: "region"}, {Key: "bucket"}})
+	tt := newTester(t, func() { (&extView{}).configView(f, fields, false) }, 640, 480)
+	tt.Frame()
+	if tt.HasText("存储桶") {
+		t.Fatal("bucket shown before its condition holds")
+	}
+	tt.Click("区域") // the input, by its label
+	tt.Type("eu")
+	tt.Frame()
+	if !tt.HasText("存储桶") {
+		t.Fatalf("bucket not shown after typing eu: %q", tt.Texts())
+	}
+	tt.Type("x")
+	tt.Frame()
+	if tt.HasText("存储桶") {
+		t.Fatal("bucket still shown after the condition stopped holding")
+	}
+	if f.vals["region"].s != "eux" {
+		t.Fatalf("region %q: the field lost the focus as the form changed", f.vals["region"].s)
+	}
+}

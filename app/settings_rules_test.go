@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"image/color"
 	"reflect"
 	"slices"
 	"testing"
@@ -698,6 +699,20 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 	if inked() {
 		t.Fatal("hover edit shown before hovering")
 	}
+	t.Cleanup(func() { // why, should the hover not show: a CI runner alone fails it
+		if !t.Failed() {
+			return
+		}
+		edit, ok := h.tt.AccessByRole(ui.RoleButton, i18n.T("settings.rules.edit"))
+		img, b := h.tt.Image(), edit.Bounds
+		colors := map[color.RGBA]int{}
+		for y := int(b.Y); y < int(b.Y+b.H); y++ {
+			for x := int(b.X); x < int(b.X+b.W); x++ {
+				colors[img.RGBAAt(x, y)]++
+			}
+		}
+		t.Logf("编辑 found %v at %+v; image %v; %d colors in it: %v", ok, b, img.Bounds(), len(colors), colors)
+	})
 	// The pointer onto the row, again should the page be made anew under it
 	// (a background update), which leaves the new row unhovered until it moves.
 	h.until("hover edit shown on hover", func() bool {
@@ -710,8 +725,9 @@ func TestSettingsRulesHoverEdit(t *testing.T) {
 		}
 		b := edit.Bounds
 		h.tt.MoveTo(ui.Point{})
-		h.tt.MoveTo(ui.Point{X: b.X - 24, Y: b.Y + b.H/2})
-		for range 10 { // the fade in, in steps with frames: one jump of the clock does not finish it (Linux)
+		for i := range 10 { // the fade in, in steps with frames: one jump of the clock does not finish it (Linux)
+			// A pixel's move each step: a row made anew under a still pointer is not hovered.
+			h.tt.MoveTo(ui.Point{X: b.X - 24 + float32(i%2), Y: b.Y + b.H/2})
 			h.tt.Advance(100 * time.Millisecond)
 			h.tt.Frame()
 		}

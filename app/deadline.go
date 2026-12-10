@@ -281,10 +281,13 @@ type replyDateAsk struct {
 }
 
 // deadline is the 回复日期 the dialog has chosen.
-func (q *replyDateAsk) deadline() core.Deadline {
-	d := core.Deadline{Date: q.at.Format(time.DateOnly)}
-	if !q.untimed {
-		d.Time = q.at.Format("15:04")
+func (q *replyDateAsk) deadline() core.Deadline { return deadlineAt(q.at, q.untimed) }
+
+// deadlineAt is the date of at, and its time unless untimed.
+func deadlineAt(at time.Time, untimed bool) core.Deadline {
+	d := core.Deadline{Date: at.Format(time.DateOnly)}
+	if !untimed {
+		d.Time = at.Format("15:04")
 	}
 	return d
 }
@@ -314,16 +317,19 @@ func (a *App) replyDateDialog() {
 	if !q.open {
 		return
 	}
+	untimed := live.Sig(&q.untimed)
 	kit.DateTimeDialog(live.Sig(&q.open), live.Sig(&q.at), kit.DateTimeDialogOpts{
 		DateTimeOpts: kit.DateTimeOpts{
 			Min: a.clock.Now(), Date: i18n.T("reader.deadline.date_field"), Time: i18n.T("reader.deadline.time_field"),
 			PrevMonth: i18n.T("common.previous_month"), NextMonth: i18n.T("common.next_month"),
-			Untimed: live.Sig(&q.untimed), AnyTime: i18n.T("reader.deadline.any_time"),
+			Untimed: untimed, AnyTime: i18n.T("reader.deadline.any_time"),
 			Locale: i18n.Locale(), // the interface language, as the strings and the readout
 		},
 		Title: i18n.T("reader.deadline.title"), Note: arrivalNote(a),
 		Confirm: i18n.T("reader.deadline.apply"), Cancel: i18n.T("common.cancel"), Close: i18n.T("common.close"),
-		Readout: func(time.Time) string { return replyDateReadout(q.deadline(), a.clock.Now().Location()) },
+		Readout: func(at time.Time) string { // follows 不限时间 as it is switched, not only the date
+			return replyDateReadout(deadlineAt(at, untimed.Get()), a.clock.Now().Location())
+		},
 		Check: func(at time.Time) string {
 			if !q.untimed && !at.After(a.clock.Now()) {
 				return i18n.T("compose.send_later.past")

@@ -504,6 +504,7 @@ func TestReaderPickReplyDate(t *testing.T) {
 	h.click("改日期")
 	h.click("选日期…")
 	h.click("不限时间")
+	h.see(weekdayDay(later) + "18:00 前回复") // the readout follows the switch, the day unchanged
 	if later.Month() != today.Month() {
 		h.click("上个月") // the calendar opens on the day set, a month past today's at a month's end
 	}

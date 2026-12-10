@@ -921,18 +921,7 @@ func (o *onboarding) pickView() {
 				in.SetTextSelection(0, 0)
 				o.focusEmail = false
 			}
-			if len(o.prov.Domains) > 0 && o.email == "@"+o.prov.Domains[0] {
-				// Before the domain while nothing was typed, however the field
-				// gets the focus: given back as its page is made anew, or late,
-				// as the step it is in comes in. Set again once it is mounted.
-				pre := o.email
-				in.SetTextSelection(0, 0)
-				ui.Current().Post(func() {
-					if o.email == pre {
-						in.SetTextSelection(0, 0)
-					}
-				})
-			}
+			o.caretBeforeDomain(in)
 			in.OnChange(func() {
 				live.Sync()
 				defer live.Typed() // typing: the page stays, and the field its focus
@@ -1083,6 +1072,23 @@ func secretWhitespaceHint(secret *string) {
 	})
 }
 
+// caretBeforeDomain puts in's caret before the provider's domain while
+// nothing was typed, however the field gets the focus: given back as its
+// page is made anew (a field made anew has it at the end), or late, as the
+// step it is in comes in. Set again once it is mounted.
+func (o *onboarding) caretBeforeDomain(in *ui.TextInputElement) {
+	if len(o.prov.Domains) == 0 || o.email != "@"+o.prov.Domains[0] {
+		return
+	}
+	pre := o.email
+	in.SetTextSelection(0, 0)
+	ui.Current().Post(func() {
+		if o.email == pre {
+			in.SetTextSelection(0, 0)
+		}
+	})
+}
+
 func (o *onboarding) passwordView() {
 	o.backLink()
 	sub := strings.TrimSpace(o.email)
@@ -1113,17 +1119,18 @@ func (o *onboarding) passwordView() {
 					in.SetTextSelection(0, 0)
 				}
 			})
+			o.caretBeforeDomain(in)
 		})
 	}
 	if o.syncChoice() {
 		return
 	}
 	if ownClientOffered(o.prov) {
-		tab := o.tab
-		kit.Tabs(live.SigChoice(&o.tab), kit.TabsOpts{Fill: true}, kit.TabLabels(o.secretName(), i18n.T("onboarding.tab.browser")))
-		if o.tab != tab {
-			o.showSecret = false
-		}
+		kit.Tabs(live.SigChoice(&o.tab), kit.TabsOpts{Fill: true}, kit.TabLabels(o.secretName(), i18n.T("onboarding.tab.browser"))).OnChange(func() {
+			live.Sync()
+			defer live.Bump()
+			o.showSecret = false // back on the password tab, it is hidden again
+		})
 	}
 	if o.ownClient() {
 		o.ownClientView()
