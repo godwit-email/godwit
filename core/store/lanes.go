@@ -477,6 +477,7 @@ type lanes struct {
 	off     bool // closed, not WAL, or opening failed: reads stay on W
 
 	commits atomic.Uint64 // writes on W, for the checkpoint coordinator
+	wake    chan struct{} // a commit, for the coordinator asleep (checkpointLoop)
 	active  atomic.Int64  // unix ns of the last statement on any connection
 
 	// walStuck is the WAL's size in bytes when the coordinator's last
@@ -499,7 +500,7 @@ type readerSet struct {
 }
 
 func newLanes(path string, w *sqlite.DB) *lanes {
-	l := &lanes{path: path, w: &conn{db: w, name: "W", kind: connW, busyTimeout: writerBusyFor}}
+	l := &lanes{path: path, w: &conn{db: w, name: "W", kind: connW, busyTimeout: writerBusyFor}, wake: make(chan struct{}, 1)}
 	l.wq.conns = []*conn{l.w}
 	l.active.Store(time.Now().UnixNano())
 	return l
@@ -670,6 +671,10 @@ func (l *lanes) onW(ctx context.Context, sql string, write bool, fn func() error
 	l.wq.release(c)
 	if write {
 		l.commits.Add(1)
+		select {
+		case l.wake <- struct{}{}:
+		default:
+		}
 	}
 	now := time.Now()
 	c.execNanos.Add(int64(now.Sub(run)))
