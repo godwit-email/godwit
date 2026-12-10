@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/godwit-email/godwit/app"
+	"github.com/godwit-email/godwit/core/events"
 	"github.com/godwit-email/godwit/internal/i18n"
 	"github.com/godwit-email/godwit/ownerlock"
 	"github.com/godwit-email/godwit/uiclient"
@@ -140,12 +141,33 @@ func startupFailure(err error) (msg string, code int) {
 }
 
 // watchBackend calls lost once c's connection drops while the interface is
-// not quitting: the backend went away under it.
+// not quitting and the backend did not say it was stopping
+// (events.BackendStopping, which the App quits on): the backend went away
+// under it, a crash or a kill. Its own subscription is read to the end, so
+// a notice sent before the drop is always seen before the drop is judged.
 func watchBackend(c *uiclient.Client, quitting *atomic.Bool, lost func()) {
 	go func() {
-		<-c.Done()
-		if !quitting.Load() {
-			lost()
+		stopping := false
+		for !stopping {
+			evs, stop := c.Subscribe()
+			for ev := range evs {
+				if ev.Type == events.BackendStopping {
+					stopping = true
+					break
+				}
+			}
+			stop()
+			if stopping {
+				break
+			}
+			select {
+			case <-c.Done(): // the stream ended with the connection
+				if !quitting.Load() {
+					lost()
+				}
+				return
+			case <-time.After(time.Second): // it ended alone (fell behind): again
+			}
 		}
 	}()
 }
