@@ -291,12 +291,15 @@ func (s *Service) advanceCursor(ctx context.Context, c eventCursor, seq int64) e
 func (s *Service) cleanEvents(ctx context.Context) error {
 	s.hooksMu.Lock()
 	defer s.hooksMu.Unlock()
-	_, err := s.db.Execute(ctx, `DELETE FROM events_log WHERE created_at < ?
-		AND seq < COALESCE((SELECT MIN(seq) FROM (SELECT seq FROM plugin_cursors UNION ALL SELECT seq FROM event_cursors)),
-			9223372036854775807)`,
-		time.Now().Add(-eventsKeepFor).Unix())
+	_, err := s.db.Execute(ctx, "DELETE FROM events_log WHERE "+eventsStale, time.Now().Add(-eventsKeepFor).Unix())
 	return err
 }
+
+// eventsStale is the events cleanEvents deletes, given the time before
+// which events are old: old ones every cursor has passed.
+const eventsStale = `created_at < ?
+	AND seq < COALESCE((SELECT MIN(seq) FROM (SELECT seq FROM plugin_cursors UNION ALL SELECT seq FROM event_cursors)),
+		9223372036854775807)`
 
 // testHookClock, if set, is the hook clock of Services created afterwards (tests).
 var testHookClock plugins.Clock
@@ -322,12 +325,50 @@ func (s *Service) startJanitor() {
 	}
 	go func() {
 		defer end()
+		var j janitor
 		for s.hookWait(ctx, hookPoll, nil) {
-			// best effort; the next tick tries again
-			s.cleanEvents(ctx)
-			s.cleanAICache(ctx)
+			s.janitorPass(ctx, &j)
 		}
 	}()
+}
+
+// janitor is when each table the janitor cleans may next hold a row to
+// delete: its oldest row's time plus how long rows are kept, as every row
+// is written with the time it is written at. Zero: look now.
+type janitor struct{ events, aiCache time.Time }
+
+// janitorPass deletes what is past its time from each table whose time
+// has come, writing only when there is something to delete: a pass with
+// nothing due makes no query, and one with nothing to delete only reads.
+func (s *Service) janitorPass(ctx context.Context, j *janitor) {
+	now := time.Now()
+	j.events = s.cleanDue(ctx, now, j.events, eventsKeepFor,
+		"SELECT MIN(created_at), EXISTS (SELECT 1 FROM events_log WHERE "+eventsStale+") FROM events_log", s.cleanEvents)
+	j.aiCache = s.cleanDue(ctx, now, j.aiCache, aiCacheKeepFor,
+		"SELECT MIN(created_at), COALESCE(MIN(created_at) < ?, 0) FROM ai_cache", s.cleanAICache)
+}
+
+// cleanDue runs clean once due has come and look, given the time before
+// which rows are old, finds one to delete; it returns when to look next.
+// It is best effort: a failure looks again at the next pass. An old row
+// that clean may not delete yet (an event a cursor has not passed) is
+// looked for at each pass, as it was cleaned at each before.
+func (s *Service) cleanDue(ctx context.Context, now, due time.Time, keepFor time.Duration, look string, clean func(context.Context) error) time.Time {
+	if now.Before(due) {
+		return due
+	}
+	rows, err := s.db.Query(ctx, look, now.Add(-keepFor).Unix())
+	if err != nil || len(rows.Values) == 0 {
+		return time.Time{}
+	}
+	if store.Int(rows.Values[0][1]) != 0 {
+		clean(ctx)
+		return time.Time{} // what came due meanwhile: at the next pass
+	}
+	if rows.Values[0][0] == nil {
+		return now.Add(keepFor)
+	}
+	return time.Unix(store.Int(rows.Values[0][0]), 0).Add(keepFor)
 }
 
 // message.beforeSend: Send reads the draft and the checking plugins under
