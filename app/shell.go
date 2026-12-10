@@ -458,6 +458,14 @@ func (a *App) view() {
 			a.syncAllKey()
 		}
 	})
+	for i := range switchPages {
+		if k, ok := pageKey(i); ok { // a menu has them first where one does (OpenPage)
+			ui.Shortcut(k.Mods, k.Key, func() {
+				defer live.Bump()
+				a.openPage(i)
+			})
+		}
+	}
 	barH, _ := chromeMetrics(c.TitleBar().Peek().Height, t)
 	live.On(func() int {
 		switch {
@@ -1021,17 +1029,83 @@ func panelRadius() float32 {
 	return r
 }
 
-// pageSwitch is the Mail / Contacts / Wit switch at the top of their sidebars.
+// A switchPage is a page of the switch at the top of the sidebars (pageSwitch).
+type switchPage struct {
+	route Route  // where its tab goes
+	icon  string // its tab's
+	name  string // the i18n key of its name
+}
+
+// switchPages are the pages of the switch, in its order. The switch shows
+// them, ⌘1 to ⌘9 open the first nine (pageKey), and the menus list them
+// (PageItems): a page added here has all three.
+var switchPages = []switchPage{
+	{Route{Page: PageMail, View: core.View{Unified: "inbox"}}, "mail", "shell.nav.mail"},
+	{Route{Page: PageContacts}, "contacts", "shell.nav.contacts"},
+	{Route{Page: PageWit}, "sparkles", "shell.nav.wit"},
+}
+
+// pageDigits are the keys of the switch's pages, in its order.
+var pageDigits = []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4, ui.Key5, ui.Key6, ui.Key7, ui.Key8, ui.Key9}
+
+// pageKey is the shortcut of the switch's page i: ⌘1 for the first, ⌘2 for
+// the second and so on (Ctrl elsewhere). The tenth and later have none.
+func pageKey(i int) (ui.KeyShortcut, bool) {
+	if i < 0 || i >= len(pageDigits) {
+		return ui.KeyShortcut{}, false
+	}
+	return ui.KeyShortcut{Mods: ui.Cmd, Key: pageDigits[i]}, true
+}
+
+// A PageItem is a page of the switch as a menu lists it.
+type PageItem struct {
+	Name        string
+	Accelerator string // its key (pageKey); empty for none
+}
+
+// PageItems are the switch's pages for the app's menus, in its order. A menu
+// item opens page i with OpenPage(i), and has the window's key as its
+// accelerator, so the menu shows it.
+func PageItems() []PageItem {
+	items := make([]PageItem, len(switchPages))
+	for i, p := range switchPages {
+		items[i].Name = i18n.T(p.name)
+		if k, ok := pageKey(i); ok {
+			items[i].Accelerator = k.Accelerator()
+		}
+	}
+	return items
+}
+
+// OpenPage opens page i of the switch (PageItems) from a menu.
+func (a *App) OpenPage(i int) {
+	defer live.Bump() // called from the platform, outside the view's handlers
+	a.openPage(i)
+}
+
+// openPage opens page i of the switch as its tab does; the page that shows
+// already stays as it is, its folder or thread open. Not before the first
+// load, nor during onboarding.
+func (a *App) openPage(i int) {
+	if !a.loaded || a.route.Page == PageOnboarding || i < 0 || i >= len(switchPages) || a.route.Page == switchPages[i].route.Page {
+		return
+	}
+	a.navigate(switchPages[i].route)
+}
+
+// pageSwitch is the switch of switchPages at the top of the sidebars of
+// Mail, Contacts and Wit.
 func (a *App) pageSwitch() ui.Element {
-	routes := []Route{{Page: PageMail, View: core.View{Unified: "inbox"}}, {Page: PageContacts}, {Page: PageWit}}
-	index := func() int { return slices.IndexFunc(routes, func(r Route) bool { return r.Page == a.route.Page }) }
+	index := func() int {
+		return slices.IndexFunc(switchPages, func(p switchPage) bool { return p.route.Page == a.route.Page })
+	}
 	sel := ui.NewSignal(ui.Untrack(live.F(index)))
 	ui.Watch(live.F(index), func(i, _ int) { sel.Set(i) })
-	return kit.Tabs(sel, kit.TabsOpts{}, []kit.TabItem{
-		{Icon: "mail", Label: i18n.T("shell.nav.mail")},
-		{Icon: "contacts", Label: i18n.T("shell.nav.contacts")},
-		{Icon: "sparkles", Label: i18n.T("shell.nav.wit")},
-	}).OnChange(func() { defer live.Bump(); a.navigate(routes[sel.Peek()]) })
+	tabs := make([]kit.TabItem, len(switchPages))
+	for i, p := range switchPages {
+		tabs[i] = kit.TabItem{Icon: p.icon, Label: i18n.T(p.name)}
+	}
+	return kit.Tabs(sel, kit.TabsOpts{}, tabs).OnChange(func() { defer live.Bump(); a.navigate(switchPages[sel.Peek()].route) })
 }
 
 // sidebarInset is the sidebar's right inset, including the gap to the content

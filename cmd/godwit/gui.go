@@ -509,6 +509,12 @@ func gui(ctx context.Context, dataDir, open string) int {
 						// ⌘R (Ctrl+R), as in the window: a key held down syncs once (SyncAllByKey).
 						syncAll := &mygo.MenuItem{Label: i18n.T("shell.sync.all"), Accelerator: app.SyncAllKey.Accelerator(),
 							Click: func(*mygo.MenuItem, *mygo.Window) { a.SyncAllByKey() }}
+						// ⌘1, ⌘2 … (Ctrl elsewhere) open the switch's pages, as in the window.
+						var pageItems []*mygo.MenuItem
+						for i, p := range app.PageItems() {
+							pageItems = append(pageItems, &mygo.MenuItem{Label: p.Name, Accelerator: p.Accelerator,
+								Click: func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.OpenPage(i) }})
+						}
 						if runtime.GOOS == "darwin" {
 							// The Mail menu stands in for File, which on macOS holds Close (⌘W).
 							mailMenu := []*mygo.MenuItem{{Label: i18n.T("mail.compose"), Accelerator: "CmdOrCtrl+N", Click: compose},
@@ -533,6 +539,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 								{Label: "Godwit", Submenu: appMenu}, // the first menu is the app's, named by the bundle
 								{Label: i18n.T("shell.nav.mail"), Submenu: mailMenu},
 								{Role: mygo.RoleEditMenu},
+								{Role: mygo.RoleViewMenu, Submenu: pageItems},
 								{Role: mygo.RoleWindowMenu},
 							}))
 						} else {
@@ -546,11 +553,11 @@ func gui(ctx context.Context, dataDir, open string) int {
 								{Role: mygo.RoleClose},
 								{Role: mygo.RoleQuit},
 							}
-							viewMenu := []*mygo.MenuItem{
-								{Label: i18n.T("shell.sidebar.collapse"), Click: func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.ToggleSidebar() }},
+							viewMenu := append(pageItems, mygo.Separator(),
+								&mygo.MenuItem{Label: i18n.T("shell.sidebar.collapse"), Click: func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.ToggleSidebar() }},
 								mygo.Separator(),
-								{Role: mygo.RoleToggleFullScreen},
-							}
+								&mygo.MenuItem{Role: mygo.RoleToggleFullScreen},
+							)
 							aboutMenu := []*mygo.MenuItem{
 								{Label: i18n.T("settings.about"), Click: func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.OpenAbout() }},
 							}
