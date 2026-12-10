@@ -36,8 +36,11 @@ type calStore struct {
 	day    time.Time                // the day the months were read on: on a new one they are read again
 	gen    uint64                   // bumped as what was read goes stale: a read begun before lands as stale
 
-	// soon is the panel's: today's and tomorrow's events from day.
+	// soon is the panel's: today's and tomorrow's events from day, and
+	// next the timed ones under way or to come by tomorrow's end, as core
+	// picks them for the next meeting (UpcomingCalendarEvents).
 	soon        []core.CalendarEvent
+	next        []core.CalendarEvent
 	soonDay     time.Time
 	soonRead    bool
 	soonReading bool
@@ -240,11 +243,15 @@ func (st *calStore) needSoon() {
 	a, gen := st.a, st.gen
 	go func() {
 		evs, err := a.svc.CalendarEvents(a.ctx, today, addDays(today, 2))
+		var next []core.CalendarEvent
+		if err == nil {
+			next, err = a.svc.UpcomingCalendarEvents(a.ctx, addDays(today, 2), calNextMax)
+		}
 		a.postQuiet(func() {
 			st.soonReading = false
 			st.err = err
 			if err == nil {
-				st.soon, st.soonDay = evs, today
+				st.soon, st.next, st.soonDay = evs, next, today
 			}
 			st.soonRead = err != nil || gen == st.gen
 			st.changed()
@@ -253,6 +260,21 @@ func (st *calStore) needSoon() {
 			}
 		})
 	}()
+}
+
+// calNextMax is how many of the next events the panel reads: enough to
+// still have one after those ending before the next read.
+const calNextMax = 20
+
+// nextSoon is the panel's next event at now: under way or the next to
+// start, of the shown calendars, as last read.
+func (st *calStore) nextSoon(now time.Time) (core.CalendarEvent, bool) {
+	for _, ev := range st.next {
+		if ev.End.After(now) && st.shown(ev.CalendarID) {
+			return ev, true
+		}
+	}
+	return core.CalendarEvent{}, false
 }
 
 // soonEvents are the panel's events of the shown calendars, as last read.
@@ -387,6 +409,11 @@ func (st *calStore) look(ev core.CalendarEvent) kit.EventLook {
 
 // hasCalendars reports whether any calendar is connected, once read.
 func (st *calStore) hasCalendars() bool { return len(st.cals) > 0 }
+
+// hasGoogle reports whether a source is a Google account's.
+func (st *calStore) hasGoogle() bool {
+	return slices.ContainsFunc(st.sources, func(src core.CalendarSource) bool { return src.Preset == core.PresetGoogle })
+}
 
 // failing are the sources whose last sync failed.
 func (st *calStore) failing() []core.CalendarSource {
