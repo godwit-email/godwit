@@ -29,6 +29,10 @@ func (cl *Client) AddAttachmentAt(ctx context.Context, draftID int64, revision i
 	return call2[core.DraftAttachment, int64](cl, ctx, "AddAttachmentAt", draftID, revision, srcPath, inline)
 }
 
+func (cl *Client) AddCalendarSource(ctx context.Context, in core.CalendarSourceInput) (core.CalendarSource, error) {
+	return call[core.CalendarSource](cl, ctx, "AddCalendarSource", in)
+}
+
 func (cl *Client) AddIdentity(ctx context.Context, accountID int64, in core.IdentityInput) (core.Identity, error) {
 	return call[core.Identity](cl, ctx, "AddIdentity", accountID, in)
 }
@@ -131,6 +135,10 @@ func (cl *Client) CachedImage(ctx context.Context, src string) (core.CachedImage
 
 func (cl *Client) CachedImageDims(src string) core.ImageDims {
 	return callVal[core.ImageDims](cl, context.Background(), "CachedImageDims", src)
+}
+
+func (cl *Client) CalendarEvents(ctx context.Context, from time.Time, to time.Time) ([]core.CalendarEvent, error) {
+	return call[[]core.CalendarEvent](cl, ctx, "CalendarEvents", from, to)
 }
 
 func (cl *Client) CancelOAuth(flowID string) {
@@ -321,6 +329,10 @@ func (cl *Client) ForgetImageFailure(urls []string) {
 	callVoid(cl, context.Background(), "ForgetImageFailure", urls)
 }
 
+func (cl *Client) GetCalendarEvent(ctx context.Context, id int64) (core.CalendarEventDetail, error) {
+	return call[core.CalendarEventDetail](cl, ctx, "GetCalendarEvent", id)
+}
+
 func (cl *Client) GetConversation(ctx context.Context, id int64) (core.Conversation, error) {
 	return call[core.Conversation](cl, ctx, "GetConversation", id)
 }
@@ -411,6 +423,14 @@ func (cl *Client) ListAddressBooks(ctx context.Context) ([]core.AddressBook, err
 
 func (cl *Client) ListApprovals(ctx context.Context, conversationID int64) ([]core.Approval, error) {
 	return call[[]core.Approval](cl, ctx, "ListApprovals", conversationID)
+}
+
+func (cl *Client) ListCalendarSources(ctx context.Context) ([]core.CalendarSource, error) {
+	return call[[]core.CalendarSource](cl, ctx, "ListCalendarSources")
+}
+
+func (cl *Client) ListCalendars(ctx context.Context) ([]core.Calendar, error) {
+	return call[[]core.Calendar](cl, ctx, "ListCalendars")
 }
 
 func (cl *Client) ListConversations(ctx context.Context, kind string) ([]core.Conversation, error) {
@@ -677,6 +697,10 @@ func (cl *Client) RemoveAttachmentAt(ctx context.Context, draftID int64, attachm
 	return call[int64](cl, ctx, "RemoveAttachmentAt", draftID, attachmentID, revision)
 }
 
+func (cl *Client) RemoveCalendarSource(ctx context.Context, id int64) error {
+	return callErr(cl, ctx, "RemoveCalendarSource", id)
+}
+
 func (cl *Client) RemoveIdentity(ctx context.Context, id int64) error {
 	return callErr(cl, ctx, "RemoveIdentity", id)
 }
@@ -695,6 +719,10 @@ func (cl *Client) RemoveModelService(ctx context.Context, id int64) error {
 
 func (cl *Client) RenameAddressBook(ctx context.Context, id int64, name string) error {
 	return callErr(cl, ctx, "RenameAddressBook", id, name)
+}
+
+func (cl *Client) RenameCalendarSource(ctx context.Context, id int64, name string) error {
+	return callErr(cl, ctx, "RenameCalendarSource", id, name)
 }
 
 func (cl *Client) RenameLocalFolder(ctx context.Context, folderID int64, name string) error {
@@ -831,6 +859,10 @@ func (cl *Client) SenderAvatar(ctx context.Context, messageID int64, allowRemote
 
 func (cl *Client) SetAddressBookCollectionEnabled(ctx context.Context, collectionID int64, enabled bool) error {
 	return callErr(cl, ctx, "SetAddressBookCollectionEnabled", collectionID, enabled)
+}
+
+func (cl *Client) SetCalendarShown(ctx context.Context, id int64, shown bool) error {
+	return callErr(cl, ctx, "SetCalendarShown", id, shown)
 }
 
 func (cl *Client) SetConversationModel(ctx context.Context, id int64, ref string, effort string) error {
@@ -993,6 +1025,10 @@ func (cl *Client) SyncAddressBook(ctx context.Context, id int64) error {
 	return callErr(cl, ctx, "SyncAddressBook", id)
 }
 
+func (cl *Client) SyncCalendars(ctx context.Context, id int64) error {
+	return callErr(cl, ctx, "SyncCalendars", id)
+}
+
 func (cl *Client) SyncNow(ctx context.Context, accountID int64) error {
 	return callErr(cl, ctx, "SyncNow", accountID)
 }
@@ -1089,12 +1125,20 @@ func (cl *Client) UntrustImageSender(ctx context.Context, addr string) error {
 	return callErr(cl, ctx, "UntrustImageSender", addr)
 }
 
+func (cl *Client) UpcomingCalendarEvents(ctx context.Context, until time.Time, limit int) ([]core.CalendarEvent, error) {
+	return call[[]core.CalendarEvent](cl, ctx, "UpcomingCalendarEvents", until, limit)
+}
+
 func (cl *Client) UpdateAccount(ctx context.Context, id int64, p core.AccountPatch) (core.Account, error) {
 	return call[core.Account](cl, ctx, "UpdateAccount", id, p)
 }
 
 func (cl *Client) UpdateAddressBookAuth(ctx context.Context, id int64, password string, oauthFlowID string, client core.OAuthClient) (core.AddressBook, error) {
 	return call[core.AddressBook](cl, ctx, "UpdateAddressBookAuth", id, password, oauthFlowID, client)
+}
+
+func (cl *Client) UpdateCalendarSourceAuth(ctx context.Context, id int64, password string, oauthFlowID string, client core.OAuthClient) (core.CalendarSource, error) {
+	return call[core.CalendarSource](cl, ctx, "UpdateCalendarSourceAuth", id, password, oauthFlowID, client)
 }
 
 func (cl *Client) UpdateIdentity(ctx context.Context, id int64, p core.IdentityPatch) (core.Identity, error) {
