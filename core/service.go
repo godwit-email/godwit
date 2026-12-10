@@ -172,6 +172,8 @@ type Service struct {
 	extSeen     map[string]string // each external file's stamp at its last sync
 	extBy       atomic.Pointer[string]
 	extDirty    atomic.Bool                         // the user changed a service or server: a name an entry was skipped for may be free now
+	extWake     chan struct{}                       // check the external folder now (wakeExternal)
+	extByRead   bool                                // extBy holds what the external.by row says; under extMu
 	extModels   atomic.Pointer[map[string]OwnModel] // managed services' models by base URL + "\n" + ID, for historyBudget
 	modelMu     sync.RWMutex                        // writers: a model service's row and key change together; readers see both or neither (ponytail: global, per-id if contended)
 	modelHTTP   *http.Client                        // model-service HTTP through the user's proxy (New); tests swap it
@@ -331,6 +333,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 	s := &Service{db: db, bus: events.New(), dataDir: opts.DataDir, opts: opts, installID: install, streamsEnd: make(chan struct{}),
 		clock: testClock, hookClock: testHookClock, pluginClock: testPluginClock, labelWake: make(chan struct{}, 1), summaryWake: make(chan struct{}, 1), securityWake: make(chan struct{}, 1), reclaimWake: make(chan struct{}, 1), abWake: make(chan struct{}, 1)}
 	perftrace.Mark("core.install_id")
+	s.extWake = make(chan struct{}, 1)
 	s.journal = newServiceJournal()
 	s.bus.Tap(s.journal.record)
 	s.ledger = &runLedger{db: db, host: s}
