@@ -355,14 +355,16 @@ func (m *modelsView) formView(f *modelForm) {
 		ui.Column().Style(style.Gap(th.Space(3))).Children(func() {
 			formRow(i18n.T("settings.models.access"), func() ui.Element {
 				return ui.Row().Children(func() { // a row, so the tabs hug their labels instead of stretching
-					kit.Tabs(live.SigChoice(&m.group), kit.TabsOpts{}, kit.TabLabels(i18n.T("settings.models.group.sub"), i18n.T("settings.models.group.api")))
+					kit.Tabs(live.SigChoice(&m.group), kit.TabsOpts{}, kit.TabLabels(i18n.T("settings.models.group.sub"), i18n.T("settings.models.group.api"))).OnChange(func() {
+						live.Sync()
+						defer live.Bump() // the dialog made again: its form and footer for the new one
+						if m.form != nil && providerGroup(m.form.provider) != m.group { // another group starts the form over on its first tile
+							m.cancelForm()
+							m.form = newForm(providerGroups[m.group][0])
+						}
+					})
 				})
 			}, func() { kit.Text(access, t.Text.Xs).Style(style.TextColor(t.Muted)) })
-			if providerGroup(f.provider) != m.group { // another group starts the form over on its first tile
-				m.cancelForm()
-				f = newForm(providerGroups[m.group][0])
-				m.form = f
-			}
 			formRow(i18n.T("settings.models.provider"), func() ui.Element { return m.tiles(f) }, nil)
 		})
 	}

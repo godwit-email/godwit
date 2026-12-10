@@ -493,6 +493,7 @@ func TestViewEditorAsksBeforeLosingEdits(t *testing.T) {
 	}
 
 	p.viewDelete = &b
+	live.Bump() // the dialog as the 删除 menu item opens it: 删除 may be on the page already
 	drawn(i18n.T("common.delete"))
 	h.click(i18n.T("common.cancel"))
 

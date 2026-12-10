@@ -307,6 +307,27 @@ func modelsServer(t *testing.T, status int, models ...string) (url string, keys 
 	return srv.URL + "/v1", func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
 }
 
+// Switching to 订阅 from a filled API key form starts the form over, the
+// footer with it: 添加 does not save the API key form no longer shown.
+func TestModelFormGroupSwitchResetsFooter(t *testing.T) {
+	h := withLLM(t)
+	test, _ := h.modelService("test")
+	m := h.newService()
+	h.fill("名称", "local")
+	h.fill("地址", test.BaseURL)
+	h.fill("API Key", "test-key")
+	h.blurKey()
+	h.until("m1 chosen", func() bool { return m.form != nil && slices.Equal(m.form.models, []string{"m1"}) })
+	h.click(i18n.T("settings.models.group.sub"))
+	h.until("the subscription form", func() bool { return m.form != nil && m.form.provider == core.ProviderChatGPT })
+	_ = h.tt.Click(i18n.T("settings.models.confirm_add"))
+	h.drain()
+	h.tt.Frame()
+	if _, ok := h.modelService("local"); ok {
+		t.Fatal("添加 saved the API key form the subscription form replaced")
+	}
+}
+
 // newService opens the dialog for a new service from the "其他服务" provider.
 func (h *harness) newService() *modelsView {
 	h.t.Helper()
