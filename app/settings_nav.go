@@ -154,7 +154,7 @@ func (p *settingsPage) sidebar() {
 	t, th := theme.Of(), ui.Untrack(c.Theme)
 	cur, _ := p.section()
 	cur = settingsParent(cur)
-	sidebarScroll(func() {
+	a.sidebarScroll(func() {
 		if !splitChrome() {
 			p.searchField()
 		}

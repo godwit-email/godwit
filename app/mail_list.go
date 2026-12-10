@@ -142,6 +142,8 @@ type mailPage struct {
 	accLabelsOpen            map[int64]*bool         // account labels unfolded in the sidebar, by account
 	folderOpen               map[folderKey]*bool     // user folders unfolded in the sidebar
 	side                     sideKeys                // the sidebar arrow keys (sidebar_keys.go)
+	draftScroll              kit.ScrollKeeper        // the draft pane's scrolling, as the pane is made anew (by draft)
+	outboxScroll             kit.ScrollKeeper        // the outbox's and Scheduled's, as theirs is (by which)
 	labelsOpen, accountsOpen bool                    // the sidebar's groups unfolded
 	spring                   sidebarSpring           // sidebar groups and folders spring-opened during a mail drag
 

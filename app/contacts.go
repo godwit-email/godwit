@@ -280,7 +280,7 @@ func (p *contactsPage) Sidebar() { live.Page(p.sidebar) }
 func (p *contactsPage) sidebar() {
 	t := theme.Of()
 	p.a.sidebarHead()
-	sidebarScroll(func() {
+	p.a.sidebarScroll(func() {
 		for i, cat := range contactCats {
 			n := 0
 			for _, ct := range p.all {

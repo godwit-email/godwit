@@ -196,7 +196,7 @@ func (v *rulesView) editor() {
 	live.Prepare(v.fitActions)      // before the bindings read them (the save button's readiness)
 	live.Prepare(v.schedulePreview) // typing too: the preview follows as it pauses
 	ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
-		ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+		v.scroll.Track(ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)), v.edit.ID).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(theme.ContentMaxWidth), style.Padding(th.Space(8)), style.Gap(th.Space(6))).Children(func() {
 				pageHeading(title, sub, func() {
 					ui.Row().Style(style.Gap(th.Space(2))).Children(func() {

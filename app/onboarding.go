@@ -70,6 +70,8 @@ type onboarding struct {
 	step obStep
 	gen  int // bumped as the step changes: async results of an older gen are dropped
 
+	scroll kit.ScrollKeeper // the step's scrolling, as it is made anew; the next step starts at its top
+
 	email, emailErr string
 	detected        auth.Provider
 	detectedSrc     auth.Source
@@ -733,7 +735,7 @@ func (o *onboarding) content() {
 			lineText(i18n.T("onboarding.license"), t.Text.Xs).Style(style.TextColor(t.Muted))
 		})
 		kit.Panel(panelRadius()).Style(style.Grow(1)).Style(style.Shrink(1)).Children(func() { // Windows rounds 8, as the main window
-			ui.ScrollView().Style(style.Grow(1)).Children(func() {
+			o.scroll.Track(ui.ScrollView().Style(style.Grow(1)), o.step).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.MaxWidth(theme.FormMaxWidth), style.Padding(th.Space(12), th.Space(8)), style.Gap(th.Space(5))).Children(func() { o.body() })
 				})

@@ -127,7 +127,7 @@ func (p *mailPage) sidebar() {
 	a.sidebarHead()
 	p.sideBegin()
 	defer p.sideEnd()
-	sidebarScroll(func() {
+	a.sidebarScroll(func() {
 		compose := kit.SidebarItem(kit.SidebarItemOpts{OnClick: live.H(p.compose)}).Style(style.Gap(th.Space(2.5)))
 		compose.Children(func() {
 			kit.SidebarIcon(compose, "square-pen", false)

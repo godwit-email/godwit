@@ -131,6 +131,9 @@ func (a *App) setRoute(r Route) {
 	if r.Page != PageSettings || r.Settings != "about" {
 		a.pages[PageSettings].(*settingsPage).closeBird() // its WebGL runs only while About shows
 	}
+	if r.Page != PageSettings {
+		a.pages[PageSettings].(*settingsPage).scroll.Reset() // opened again, it starts at its top
+	}
 	a.route = r
 	a.gen++
 	if r.Page == PageMail {
@@ -1036,10 +1039,12 @@ func sidebarInset() float32 {
 	return th.Space(3) + th.Space(2)
 }
 
-// sidebarScroll scrolls a page's sidebar list (sidebarInset).
-func sidebarScroll(children func()) {
+// sidebarScroll scrolls a page's sidebar list (sidebarInset). The sidebar is
+// made anew as what it shows changes (a new mail's count, a Bump), which keeps
+// the list where it was scrolled to; another page's sidebar starts at its top.
+func (a *App) sidebarScroll(children func()) {
 	c := ui.Current()
-	ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+	a.sideScroll.Track(ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)), a.route.Page).Children(func() {
 		ui.Column().Style(s.Gap(ui.Untrack(c.Theme).Space(0.5)), s.Padding(0, sidebarInset(), 0, 0)).Children(children)
 	})
 }

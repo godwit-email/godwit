@@ -46,7 +46,7 @@ func (p *mailPage) outboxView(title string, items []outboxEntry, note string) {
 	if note != "" {
 		kit.Text(note, small).Style(s.TextColor(t.Muted)).Style(s.Padding(0, th.Space(4), th.Space(3), th.Space(4)))
 	}
-	ui.ScrollView().Style(s.Grow(1)).Children(func() {
+	p.outboxScroll.Track(ui.ScrollView().Style(s.Grow(1)), title).Children(func() {
 		if len(items) == 0 {
 			listEmpty(kit.EmptyOpts{Icon: "outbox", Title: i18n.T("mail.empty")})
 		}

@@ -89,7 +89,7 @@ func (p *askPage) sidebar() {
 		return
 	}
 	kit.Text(i18n.T("ask.recent"), t.Text.Xs).Style(s.TextColor(t.Muted)).Style(s.Padding(th.Space(3.5), th.Space(2)+sidebarInset(), th.Space(1.5), th.Space(2)))
-	sidebarScroll(func() {
+	a.sidebarScroll(func() {
 		for _, conv := range p.convs {
 			id := conv.ID
 			on := id == a.route.ConversationID

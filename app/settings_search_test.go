@@ -18,7 +18,7 @@ import (
 func TestSettingsSearchFocusRingIsNotClipped(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
-			p := &settingsPage{}
+			p, a := &settingsPage{}, &App{}
 			tok := theme.Light()
 			if dark {
 				tok = theme.Dark()
@@ -29,7 +29,7 @@ func TestSettingsSearchFocusRingIsNotClipped(t *testing.T) {
 				theme.Apply(tok)
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10), s.Background(tok.Window)).Children(func() {
 					ui.Column().Style(s.Grow(1)).Label("viewport").Children(func() {
-						sidebarScroll(func() { p.searchField() })
+						a.sidebarScroll(func() { p.searchField() })
 					})
 					ui.Box().Style(s.Width(10), s.Height(10)).Label("ring reference").Style(s.Background(s.Palette.Focus))
 				})
