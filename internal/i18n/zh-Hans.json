@@ -1094,6 +1094,8 @@
   "settings_background_sync_inbox": "仅收件箱",
   "settings_background_sync_all": "全部文件夹",
   "settings_launch_at_login_help": "登录后在后台启动 Godwit",
+  "settings_start_hidden": "启动时收起到菜单栏",
+  "settings_start_hidden_help": "登录时自动启动后不打开窗口，从菜单栏图标打开",
   "settings_login_item_off": "系统设置里已关闭 Godwit 的登录启动；请在那里重新开启",
   "settings_local_api": "本机 API",
   "settings_local_api_always": "Godwit 的后台进程是用 godwit --headless 启动的，始终接受 AI 应用和脚本接入。要在这里控制，请先停止它，再打开 Godwit。",

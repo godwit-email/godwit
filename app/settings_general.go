@@ -308,6 +308,11 @@ func (p *settingsPage) generalView() {
 	}
 	startup := []func(){
 		sw(&st.LaunchAtLogin, i18n.T("settings.launch_at_login"), loginHelp("settings.launch_at_login.help", st.LaunchAtLogin)),
+	}
+	if st.LaunchAtLogin && menuBarHolds(*st) { // the tray icon opens the window it keeps closed
+		startup = append(startup, sw(&st.StartHidden, i18n.T("settings.start_hidden"), i18n.T("settings.start_hidden.help")))
+	}
+	startup = append(startup,
 		sel(i18n.T("settings.background_receive"), loginHelp("settings.background_receive.help", st.BackgroundReceive == core.BackgroundReceiveAlways), func() ui.Element {
 			cur := cmp.Or(st.BackgroundReceive, core.BackgroundReceiveUntilQuit)
 			return settingPick(i18n.T("settings.background_receive"), &cur, []kit.Option[string]{
@@ -325,7 +330,7 @@ func (p *settingsPage) generalView() {
 		}),
 		sw(&st.UnreadOnAppIcon, i18n.T("settings.unread_on_app_icon"), unreadOnAppIconHelp(st.ShowTrayIcon)),
 		sw(&st.ShowTrayIcon, i18n.T("settings.show_tray_icon"), i18n.T("settings.show_tray_icon.help")),
-	}
+	)
 	if st.ShowTrayIcon {
 		startup = append(startup, sw(&st.UnreadInMenuBar, i18n.T("settings.unread_in_menu_bar"), ""))
 	}

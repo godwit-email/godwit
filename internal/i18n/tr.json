@@ -1094,6 +1094,8 @@
   "settings_background_sync_inbox": "Yalnızca gelen kutusu",
   "settings_background_sync_all": "Tüm klasörler",
   "settings_launch_at_login_help": "Oturum açıldıktan sonra Godwit’i arka planda başlatır",
+  "settings_start_hidden": "Menü çubuğunda başlat",
+  "settings_start_hidden_help": "Oturum açılışında açıldığında pencere, menü çubuğu simgesinden açana kadar kapalı kalır",
   "settings_login_item_off": "Oturum açılışında başlatma sistem ayarlarında kapalı; oradan yeniden açın",
   "settings_local_api": "Yerel API",
   "settings_local_api_always": "Godwit’in arka plan işlemi godwit --headless ile başlatıldı, bu yüzden yapay zekâ uygulamalarını ve betikleri her zaman kabul eder. Buradan yönetmek için onu durdurun ve Godwit’i açın.",

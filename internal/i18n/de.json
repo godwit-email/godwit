@@ -1099,6 +1099,8 @@
   "settings_background_sync_inbox": "Nur Posteingang",
   "settings_background_sync_all": "Alle Ordner",
   "settings_launch_at_login_help": "Startet Godwit nach der Anmeldung im Hintergrund",
+  "settings_start_hidden": "In der Menüleiste starten",
+  "settings_start_hidden_help": "Beim Öffnen nach der Anmeldung bleibt das Fenster geschlossen, bis du es über das Menüleistensymbol öffnest",
   "settings_login_item_off": "Der Start bei der Anmeldung ist in den Systemeinstellungen ausgeschaltet; dort wieder einschalten",
   "settings_local_api": "Lokale API",
   "settings_local_api_always": "Der Hintergrundprozess von Godwit wurde mit godwit --headless gestartet und akzeptiert daher immer KI-Apps und Skripte. Beende ihn und öffne Godwit, um das hier zu steuern.",

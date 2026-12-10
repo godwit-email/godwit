@@ -1094,6 +1094,8 @@
   "settings_background_sync_inbox": "Solo posta in arrivo",
   "settings_background_sync_all": "Tutte le cartelle",
   "settings_launch_at_login_help": "Avvia Godwit in background dopo l’accesso",
+  "settings_start_hidden": "Avvia nella barra dei menu",
+  "settings_start_hidden_help": "Quando si apre all’accesso, la finestra resta chiusa finché non la apri dall’icona nella barra dei menu",
   "settings_login_item_off": "L'avvio all'accesso è disattivato nelle impostazioni di sistema; riattivalo lì",
   "settings_local_api": "API locale",
   "settings_local_api_always": "Il processo in background di Godwit è stato avviato con godwit --headless, quindi accetta sempre app di IA e script. Interrompilo e apri Godwit per controllarlo qui.",

@@ -2015,6 +2015,8 @@
   "settings_background_sync_inbox": "Inbox only",
   "settings_background_sync_all": "All folders",
   "settings_launch_at_login_help": "Starts Godwit in the background after login",
+  "settings_start_hidden": "Start in the menu bar",
+  "settings_start_hidden_help": "When it opens at login, the window stays closed until you open it from the menu bar icon",
   "settings_login_item_off": "Login startup is off for Godwit in your system's settings; turn it back on there",
   "settings_local_api": "Local API",
   "settings_local_api_always": "Godwit’s background process was started with godwit --headless, so it always accepts AI apps and scripts. Stop it and open Godwit to control this here.",

@@ -361,8 +361,8 @@ func gui(ctx context.Context, dataDir, open string) int {
 				sig.SetService(client)
 				uiLang := "" // keep the database preference authoritative over MyGo's saved locale
 				err = stErr
-				// hidden: the window starts closed, as its close leaves it (the
-				// backend's login item on macOS).
+				// hidden: the window starts closed, as its close leaves it
+				// (启动时收起到菜单栏, or the backend's login item on macOS).
 				start := func(hidden bool) {
 					if err != nil {
 						log.Printf("reading settings: %v; the menus use the system language", err)
@@ -748,8 +748,9 @@ const (
 )
 
 // atLoginStart is what an interface started at login (atLogin) does under st.
-// With 开机时自动启动 the window opens. A login item there only for the
-// backend (一直继续), or one nothing wants any more, quits; on macOS the
+// With 开机时自动启动 the window opens, or starts closed under
+// 启动时收起到菜单栏 (app.StartsHidden, macOS). A login item there only for
+// the backend (一直继续), or one nothing wants any more, quits; on macOS the
 // backend's stays instead, closed: an interface that quit would leave the
 // backend marked "Running in Background" on the Dock (exitsHidden). Settings
 // it could not read keep the window.
@@ -761,6 +762,8 @@ func atLoginStart(goos string, atLogin bool, st core.Settings, err error) loginS
 		return loginHidden
 	case !st.LaunchAtLogin:
 		return loginQuit
+	case app.StartsHidden(goos, st):
+		return loginHidden
 	}
 	return loginShow
 }

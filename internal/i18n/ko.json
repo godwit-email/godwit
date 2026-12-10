@@ -1094,6 +1094,8 @@
   "settings_background_sync_inbox": "받은편지함만",
   "settings_background_sync_all": "모든 폴더",
   "settings_launch_at_login_help": "로그인 후 백그라운드에서 Godwit을 시작합니다",
+  "settings_start_hidden": "메뉴 막대에서 시작",
+  "settings_start_hidden_help": "로그인할 때 열리면 메뉴 막대 아이콘에서 열 때까지 윈도우를 닫아 둡니다",
   "settings_login_item_off": "시스템 설정에서 Godwit의 로그인 시 실행이 꺼져 있습니다. 그곳에서 다시 켜세요",
   "settings_local_api": "로컬 API",
   "settings_local_api_always": "Godwit 백그라운드 프로세스가 godwit --headless로 시작되어 AI 앱과 스크립트를 항상 허용합니다. 여기서 제어하려면 중지한 뒤 Godwit을 여세요.",
