@@ -173,6 +173,11 @@ func (a *App) onEvent(ev events.Event) {
 			a.quit()
 		}
 		return
+	case events.CalendarsChanged: // the calendar's views read again themselves, the mail stays
+		a.cal.calendarsChanged()
+		if a.route.Page != PageSettings { // the accounts' calendars' switches follow it there
+			return
+		}
 	case events.AddressBooksChanged:
 		a.mail.reader.avatarsChanged(contactsChanged)
 		a.contacts().avatars = nil
@@ -602,6 +607,10 @@ func (a *App) titleBar(h float32) {
 			if k.page == PageSettings {
 				return
 			}
+			if k.page == PageCalendar {
+				a.calendar().topBar()
+				return
+			}
 			searchable := k.page == PageMail || k.page == PageContacts || k.page == PageWit
 			if k.title != "" || searchable { // the search field keeps its place without a title
 				// the list's width and the gap to the reader, as the panels below
@@ -758,7 +767,7 @@ func (a *App) contextBar() {
 					Disabled(live.F(func() bool { return a.sidebarHidden })).Children(func() {
 					live.On(func() Page { return a.route.Page }, func(page Page) {
 						switch page {
-						case PageMail, PageContacts, PageWit:
+						case PageMail, PageCalendar, PageContacts, PageWit:
 							a.pageSwitch()
 						case PageSettings:
 							if sp, ok := a.pages[PageSettings].(*settingsPage); ok {
@@ -781,6 +790,8 @@ func (a *App) contextBar() {
 					return
 				}
 				switch {
+				case k.page == PageCalendar:
+					a.calendar().topBar()
 				case k.page == PageMail:
 					ui.Row().Style(s.Align(s.Center), s.Gap(th.Space(2)), s.Width(live.F(func() float32 { return a.listWidth() + th.Space(2) })), s.MinWidth(0), s.Shrink(titleShrink), s.Padding(0, th.Space(2), 0, th.Space(1))).Children(func() {
 						titleText(k.title, k.sub)
@@ -904,7 +915,7 @@ func (a *App) body() {
 				// Include gap on the right so sidebarScroll reaches the content panel's border;
 				// sidebarInset keeps every sidebar item clear of both the gap and the scroll bar.
 				top := live.F(func() float32 {
-					if a.route.Page == PageMail || a.route.Page == PageWit || a.route.Page == PageContacts || splitChrome() {
+					if a.route.Page == PageMail || a.route.Page == PageCalendar || a.route.Page == PageWit || a.route.Page == PageContacts || splitChrome() {
 						return 0 // the page switch (or splitChrome's context bar) sits right above
 					}
 					return th.Space(3)
@@ -1015,14 +1026,15 @@ func panelRadius() float32 {
 	return r
 }
 
-// pageSwitch is the Mail / Contacts / Wit switch at the top of their sidebars.
+// pageSwitch is the Mail / Calendar / Contacts / Wit switch at the top of their sidebars.
 func (a *App) pageSwitch() ui.Element {
-	routes := []Route{{Page: PageMail, View: core.View{Unified: "inbox"}}, {Page: PageContacts}, {Page: PageWit}}
+	routes := []Route{{Page: PageMail, View: core.View{Unified: "inbox"}}, {Page: PageCalendar}, {Page: PageContacts}, {Page: PageWit}}
 	index := func() int { return slices.IndexFunc(routes, func(r Route) bool { return r.Page == a.route.Page }) }
 	sel := ui.NewSignal(ui.Untrack(live.F(index)))
 	ui.Watch(live.F(index), func(i, _ int) { sel.Set(i) })
 	return kit.Tabs(sel, kit.TabsOpts{}, []kit.TabItem{
 		{Icon: "mail", Label: i18n.T("shell.nav.mail")},
+		{Icon: "calendar", Label: i18n.T("shell.nav.calendar")},
 		{Icon: "contacts", Label: i18n.T("shell.nav.contacts")},
 		{Icon: "sparkles", Label: i18n.T("shell.nav.wit")},
 	}).OnChange(func() { defer live.Bump(); a.navigate(routes[sel.Peek()]) })
@@ -1059,6 +1071,8 @@ func (a *App) sidebarFoot() {
 				switch r.Page {
 				case PageWit:
 					name = i18n.T("shell.nav.wit")
+				case PageCalendar:
+					name = i18n.T("shell.nav.calendar")
 				case PageContacts:
 					name = i18n.T("shell.nav.contacts")
 				}
@@ -1169,7 +1183,7 @@ func (a *App) updateCard() {
 // settings in the history, else the inbox.
 func (a *App) leaveSettings() Route {
 	for i := len(a.history) - 1; i >= 0; i-- {
-		if r := a.history[i]; r.Page == PageMail || r.Page == PageWit || r.Page == PageContacts {
+		if r := a.history[i]; r.Page == PageMail || r.Page == PageCalendar || r.Page == PageWit || r.Page == PageContacts {
 			return r
 		}
 	}
@@ -1212,7 +1226,8 @@ func (a *App) saveWidths() {
 			return int(math.Round(float64(w)))
 		}
 		st.SidebarWidth, st.ListWidth = round(a.sidebarW, st.SidebarWidth), round(a.listW, st.ListWidth)
-		if st.SidebarWidth != a.settings.SidebarWidth || st.ListWidth != a.settings.ListWidth {
+		st.CalendarPanelWidth = round(a.calPanelW.Peek(), st.CalendarPanelWidth)
+		if st.SidebarWidth != a.settings.SidebarWidth || st.ListWidth != a.settings.ListWidth || st.CalendarPanelWidth != a.settings.CalendarPanelWidth {
 			a.changeSettings(st)
 		}
 	})

@@ -1448,12 +1448,22 @@ func listTime(now, t time.Time) string {
 // Content is the list column and the reader beside it, each a panel, the
 // gap between them a grip that sets the list's width.
 func (p *mailPage) Content() {
-	c := ui.Current()
-	a, th, r := p.a, ui.Untrack(c.Theme), panelRadius()
+	a := p.a
 	// The dialogs are made as they open, reading what they show then.
 	live.Show(func() bool { return p.viewDelete != nil }, p.viewDeleteDialog)
 	live.Show(func() bool { return p.viewLeave != nil }, p.viewLeaveDialog)
 	live.Show(func() bool { return p.sending.ask }, p.sendDialog)
+	a.calendarPanelShortcut()
+	ui.Row().Style(style.Grow(1), style.Align(style.Stretch), style.MinHeight(0)).Children(func() {
+		ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(p.panes)
+		live.Show(func() bool { return a.settings.CalendarPanel }, a.calendarPanel)
+	})
+}
+
+// panes are the mail page's list and reader, or the saved view being edited.
+func (p *mailPage) panes() {
+	c := ui.Current()
+	a, th, r := p.a, ui.Untrack(c.Theme), panelRadius()
 	live.On(func() *viewEditor { return p.viewEdit }, func(e *viewEditor) {
 		if e != nil {
 			kit.Panel(r).Style(style.Grow(1)).Children(func() { live.Page(e.view) })

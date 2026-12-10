@@ -42,6 +42,8 @@ type harness struct {
 	size    [2]int             // the window's, once resize set it; else 1280×820
 	home    string             // where 接入 AI 应用 looks for the AI apps: never this computer's
 	dev     bool
+	wrap    func(Service) Service // what the App's Service is made of the ui connection; nil: the connection itself
+	start   time.Time             // the window's clock's start (Tester), when set
 
 	sock     string           // the backend's data directory
 	ui       *uiclient.Client // the App's connection
@@ -74,7 +76,17 @@ func newDevHarness(t *testing.T, setup ...func(*coretest.Env)) *harness {
 
 func newHarnessDev(t *testing.T, dev bool, opts []coretest.Option, setup ...func(*coretest.Env)) *harness {
 	t.Helper()
-	h := &harness{t: t, env: coretest.New(t, opts...), plat: &fakePlatform{}, clock: newFakeClock(), dev: dev}
+	return newHarnessFull(t, dev, opts, nil, time.Time{}, setup...)
+}
+
+// newHarnessFull is newHarnessDev with the App's Service wrapped by wrap
+// (nil: as it is), and, when now is set, both clocks starting at now.
+func newHarnessFull(t *testing.T, dev bool, opts []coretest.Option, wrap func(Service) Service, now time.Time, setup ...func(*coretest.Env)) *harness {
+	t.Helper()
+	h := &harness{t: t, env: coretest.New(t, opts...), plat: &fakePlatform{}, clock: newFakeClock(), dev: dev, wrap: wrap, start: now}
+	if !now.IsZero() {
+		h.clock.now = now
+	}
 	h.plat.svc = h.env.Svc
 	h.plat.paintBody = func(v *fakeBodyView) {
 		h.post(func() {
@@ -111,7 +123,11 @@ func (h *harness) connectUI() {
 		h.t.Fatal(err)
 	}
 	h.ui = cl
-	h.app = New(Deps{Svc: cl, Platform: h.plat, Post: h.post, Clock: h.clock, SystemLanguage: "zh-CN", Logf: h.logf, Dev: h.dev,
+	var svc Service = cl
+	if h.wrap != nil {
+		svc = h.wrap(cl)
+	}
+	h.app = New(Deps{Svc: svc, Platform: h.plat, Post: h.post, Clock: h.clock, SystemLanguage: "zh-CN", Logf: h.logf, Dev: h.dev,
 		Quit: func() { h.quits.Add(1) }})
 	h.app.mcpEnv = func() (mcpclients.Env, error) {
 		return mcpclients.Env{Home: h.home, OS: "darwin", Temp: h.home, Run: func(string, ...string) error { return nil }}, nil
@@ -124,7 +140,11 @@ func (h *harness) connectUI() {
 
 // mount shows h.app in a new Tester, h.tt.
 func (h *harness) mount() {
-	h.tt = ui.NewTester(h.app.View, 1280, 820)
+	if h.start.IsZero() {
+		h.tt = ui.NewTester(h.app.View, 1280, 820)
+	} else {
+		h.tt = ui.NewTesterWith(h.app.View, 1280, 820, ui.TesterOptions{Now: h.start})
+	}
 	h.mounted = true
 }
 

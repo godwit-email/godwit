@@ -23,7 +23,18 @@ const noteDedupe = 5 * time.Second
 // before the first load waits for it. A click taken already is dropped: the
 // backend and the interface may both be given it.
 func (a *App) NotificationClicked(id string) {
-	defer live.Bump()                                      // called from the platform, outside the view's handlers
+	defer live.Bump()                                       // called from the platform, outside the view's handlers
+	if num, ok := strings.CutPrefix(id, OpenCalendar); ok { // the tray's meeting: the calendar at it
+		a.plat.ShowWindow()
+		if !a.loaded {
+			a.noteFirst = id
+			return
+		}
+		if n, err := strconv.ParseInt(num, 10, 64); err == nil {
+			a.openEvent(n)
+		}
+		return
+	}
 	if num, ok := strings.CutPrefix(id, "mcp_send:"); ok { // its card shows over the page, which stays
 		a.plat.ShowWindow()
 		if req, err := strconv.ParseInt(num, 10, 64); err == nil {

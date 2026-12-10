@@ -1822,6 +1822,7 @@ func (p *mailPage) titleActions() {
 	ui.Shortcut(ui.Cmd, ui.KeyR, reply("reply"))
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyR, reply("reply_all"))
 	live.Page(p.titleButtons)
+	p.a.calendarToggle()
 }
 
 // titleButtons are the title bar's actions on the open thread.
