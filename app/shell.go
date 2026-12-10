@@ -185,6 +185,7 @@ func (a *App) onEvent(ev events.Event) {
 		a.contacts().avatars = nil
 	case events.SyncStarted: // only the sync status shows it: nothing it reads changed, so no refresh
 		a.syncing[ev.AccountID] = true
+		a.syncChanged()
 		return
 	case events.Dropped: // events were lost: a sync's end may be among them, and a round still running says so again only at its end
 		clear(a.syncing)
@@ -200,6 +201,11 @@ func (a *App) onEvent(ev events.Event) {
 		a.syncedAtBy[ev.AccountID] = now
 		a.mail.older.notYet = 0
 		a.tick()
+		if !failed && !waiting {
+			// What the round changed comes as its own events, or the
+			// refresh below reads it.
+			a.syncChanged()
+		}
 		if !failed && !waiting && a.countsLaterFor(ev.AccountID) {
 			// A round's mail changes come as their own events. What only its
 			// end can change (the accounts, a new folder) waits for the
@@ -412,6 +418,7 @@ func (a *App) reportButton(err error, tone kit.Tone) {
 func (a *App) View() {
 	c := ui.Current()
 	kit.ToastClock(a.clock.Now)
+	a.minute = minuteTick() // before the sync status reads it
 	type look struct {
 		theme, density, lang string
 		font, body           int
@@ -1093,8 +1100,7 @@ func (a *App) sidebarFoot() {
 				ui.Text("Kit")
 			})
 		}
-		tick := minuteTick()
-		live.On(func() string { return a.syncKey(tick) }, func(string) {
+		live.On(func() string { return a.syncKey() }, func(string) {
 			hs := a.syncHealths()
 			alertCard, hasAlert := a.syncAlertCard(hs)
 			foot := ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(th.Space(1)))
@@ -1119,26 +1125,56 @@ func (a *App) sidebarFoot() {
 }
 
 // syncKey sums up what the sync status shows: its parts are made anew as it
-// changes. Call it in the binding of a component that made a minuteTick,
-// passed here, so "synced 5 minutes ago" moves on.
-func (a *App) syncKey(tick *ui.Signal[int]) string {
-	tick.Get()
+// changes. Call it in a binding: it follows the syncs (syncTopic) and the
+// window's minute (a.minute), so "synced 5 minutes ago" moves on.
+func (a *App) syncKey() string {
+	a.syncTopic.Get()
+	if a.minute != nil {
+		a.minute.Get()
+	}
 	return fmt.Sprint(a.syncHealths(), a.syncBatch != nil, a.syncedAgo(), a.sidebarHidden, a.route.Page == PageSettings)
 }
 
+// syncChanged follows a sync starting, or ending as it was going: the
+// sync status shows it (syncTopic), and outside Settings, whose pages
+// show each account's sync, nothing else does, so no Page is made anew.
+// A failure, or the end of one, changes the accounts' badges: Bump.
+func (a *App) syncChanged() {
+	a.syncTopic.Bump()
+	if a.route.Page != PageSettings {
+		live.Unchanged()
+	}
+}
+
 // minuteTick is a signal that moves on every minute while the component
-// making it lasts, waking only what reads it.
+// making it lasts, waking only what reads it. While the window is hidden
+// it stops, and it moves on as the window shows again.
 func minuteTick() *ui.Signal[int] {
 	c := ui.Current()
 	n := ui.NewSignal(0)
+	hidden := c.WindowHidden()
 	var cancel func()
 	var tick func()
 	tick = func() {
+		cancel = nil
+		if hidden.Peek() {
+			return // shown again, it ticks (below)
+		}
 		n.Set(n.Peek() + 1)
 		cancel = c.After(time.Minute, tick)
 	}
 	cancel = c.After(time.Minute, tick)
-	ui.OnCleanup(func() { cancel() })
+	ui.Watch(hidden.Get, func(h, _ bool) {
+		if !h && cancel == nil {
+			n.Set(n.Peek() + 1)
+			cancel = c.After(time.Minute, tick)
+		}
+	})
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
+	})
 	return n
 }
 
