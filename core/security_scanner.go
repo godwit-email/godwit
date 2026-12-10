@@ -85,13 +85,9 @@ func (s *Service) scanSecurityBatch(ctx context.Context) (int, error) {
 	s.securityMu.Unlock()
 	defer func() { s.securityMu.Lock(); s.securityRunning = false; s.securityMu.Unlock() }()
 
-	settingsRow, err := s.db.Query(ctx, "SELECT value FROM settings WHERE key = 'app'")
+	settingsSnapshot, _, err := s.settingsRow(ctx)
 	if err != nil {
 		return 0, err
-	}
-	settingsSnapshot := ""
-	if len(settingsRow.Values) > 0 {
-		settingsSnapshot = store.Str(settingsRow.Values[0][0])
 	}
 	st, err := s.loadSettings(ctx)
 	if err != nil {
