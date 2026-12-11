@@ -55,8 +55,14 @@ func TestSidebarArrowKeys(t *testing.T) {
 		t.Fatalf("view %v at %d of %v", start, i, stops)
 	}
 
-	h.tt.Key(0, ui.KeyLeft)
-	h.drain()
+	// ← until the row of the view shown has the keys: a ↓ before it would be the list's.
+	h.until("the sidebar has the keys", func() bool {
+		h.tt.Key(0, ui.KeyLeft)
+		h.drain()
+		h.tt.Frame()
+		row, ok := h.app.mail.side.rows[start]
+		return ok && row.Focused()
+	})
 	h.tt.Key(0, ui.KeyDown)
 	h.until("the next view", func() bool { return h.app.route.View == stops[i+1] })
 	h.tt.Key(0, ui.KeyDown)
