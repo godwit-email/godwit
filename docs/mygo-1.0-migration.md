@@ -1,6 +1,6 @@
 # MyGo 1.0 迁移记录
 
-从 MyGo v0.11.1 迁到 v1.0.0-beta.9（先迁到 beta.4，再升 beta.6、beta.9，见末尾"升级到 beta.6""升级到 beta.9"）。1.0 的 `ui` 从“每帧重跑整个视图”换成“视图只跑一次、靠信号更新”（见 MyGo 的 `docs-zh/ui/migration.md`）。
+从 MyGo v0.11.1 迁到 v1.0.0-beta.10（先迁到 beta.4，再升 beta.6、beta.9、beta.10，见末尾"升级到 beta.6""升级到 beta.9""升级到 beta.10"）。1.0 的 `ui` 从“每帧重跑整个视图”换成“视图只跑一次、靠信号更新”（见 MyGo 的 `docs-zh/ui/migration.md`）。
 
 ## 做法
 
@@ -72,7 +72,7 @@
 
 | 范围 | 状态 |
 |---|---|
-| `go.mod` → v1.0.0-beta.9，`migrate-ui -write` | 完成 |
+| `go.mod` → v1.0.0-beta.10，`migrate-ui -write` | 完成 |
 | `core`、`backend` 等非 UI 包 | 不受影响 |
 | `internal/theme`（自适应令牌、`ApplySettings`、`Tint`） | 完成，测试通过 |
 | `internal/live`（过渡层） | 完成，测试通过 |
@@ -142,3 +142,8 @@
 - 编译不受影响，没有需要跟着改的 API。迁移改动从 92479a71 搬到 main 的 1e08f3f7 上，和 main 新提交的冲突有三处：Wit 页的注释、Linux 不透明 web view 的 `pageViewOptions`（`ui.Color` 改 `style.Color`）、`TestMailListStaysAtTopOnNewMail` 的滚轮（用 main 的帧时钟推进，配 1.0 的 `Wheel` 签名）。
 - **`List.KeepOffset`**（beta.8 恢复）：列表停在最顶端时，新邮件插在上方也留在顶端，不跟着原来的第一行往下走。之前用一个监听第一行 key、再 `ScrollTo(0)` 的 Watch 代替，现在换成 `l.KeepOffset(func() bool { return scroll.Y() <= 0.5 })`。它只管同一个列表内的数据变化；列表重建后找回原位置仍靠 `topKey`。
 - 还没逐个验证的绕路：beta.7 修了"`ui.Dynamic` 用同一个 `editor.State` 重建后不重绘"，签名编辑器每次新建 State 的做法也许能去掉，但我们遇到的是滚动空指针，未必是同一个问题；beta.7 起 `Dynamic` 重建时保留焦点，kit 的 `KeepFocus` 可能有部分多余。
+
+## 升级到 beta.10
+
+- 导出 API 与 beta.9 相同，编译不受影响；其余改动是各平台后端与渲染的内部修复。
+- **内置控件的圆角重新跟随 `Theme.Radius`**：按钮、输入框、分段控件和标签页、菜单和弹出层、列表/树/表格的行，按主题 `Radius` 相对 6 的差值放大或缩小（菜单的 8、分段的 4 跟着动），`s.Radius` 显式设的不变。我们传给 MyGo 的 `Radius` 是 `t.Radius.Lg`（8），所以这些控件从 beta.9 固定的 6 回到 8，和迁移前（0.11 时内置控件取主题圆角）一致。kit 自己设了 `s.Radius` 的组件不受影响。
