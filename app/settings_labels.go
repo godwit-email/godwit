@@ -188,7 +188,9 @@ func (v *labelsView) dialog() {
 		return ""
 	})
 	kit.Dialog(live.Sig(&v.dlg), title, kit.DialogOpts{Desc: i18n.T("settings.labels.dialog.sub"), Close: i18n.T("common.close"), Top: true}, func() {
-		live.On(func() string { return cmpName(v.name) }, func(preview string) {
+		// Made anew as the name, color or icon changes: the color strip only types.
+		live.On(func() [3]string { return [3]string{cmpName(v.name), v.color, v.icon} }, func(k [3]string) {
+			preview := k[0]
 			kit.Block(ui.Row(), kit.ToneCard).Style(s.Gap(th.Space(6))).Style(s.Padding(th.Space(3))).Children(func() {
 				for _, auto := range []bool{false, true} {
 					caption := i18n.T("settings.labels.preview.manual")

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"image/color"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -288,6 +289,29 @@ func (h *harness) pickColor(color string) {
 	h.t.Helper()
 	h.tt.ClickAt(pt(h.colorCell(color)))
 	h.see("· " + i18n.T("label.color."+color))
+}
+
+// The preview chips take the color chosen on the strip, the name unchanged.
+func TestSettingsLabelsPreviewFollowsColor(t *testing.T) {
+	h, _ := withAccount(t)
+	h.labelsPage()
+	h.click("新建标签")
+	h.see("创建")
+	h.fill("名称", "Work")
+	fills := func() []color.RGBA { // inside each chip's border, left of its text
+		img := h.tt.Image()
+		var out []color.RGBA
+		for _, a := range h.tt.AccessAll() {
+			if a.Name == "Work" && a.Role != ui.RoleTextField {
+				out = append(out, img.RGBAAt(int(a.Bounds.X)+3, int(a.Bounds.Y+a.Bounds.H/2)))
+			}
+		}
+		return out
+	}
+	h.until("the chips", func() bool { return len(fills()) == 2 })
+	before := fills()
+	h.pickColor("red")
+	h.until("the chips in red", func() bool { return !slices.Equal(fills(), before) })
 }
 
 // TestSettingsLabelsColorStrip: at either density a press on the color strip
