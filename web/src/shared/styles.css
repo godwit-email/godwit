@@ -162,42 +162,44 @@
   --tint-3: rgb(from var(--hover-tint) r g b / calc(alpha * 3));
 }
 
+/* The default dark theme's (Dim) colors, for a page before applyTheme sets the user's DarkTheme
+   (internal/theme/dark.go) from webui.ThemeVars: both come from Go, so a palette changes there. */
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: #1f1f1f;
+  --foreground: #e3e3e3;
+  --card: #1f1f1f;
+  --card-foreground: #e3e3e3;
+  --popover: #2f2f2f;
+  --popover-foreground: #e3e3e3;
+  --primary: #e3e3e3;
+  --primary-foreground: #1f1f1f;
+  --secondary: #333333;
+  --secondary-foreground: #e3e3e3;
+  --muted: #333333;
+  --muted-foreground: #9e9e9e;
+  --accent: #333333;
+  --accent-foreground: #e3e3e3;
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --border: rgb(255 255 255 / 13%);
+  --input: rgb(255 255 255 / 19%);
+  --ring: #8c8c8c;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --settings-card: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar: #262626;
+  --settings-card: #262626;
+  --sidebar-foreground: #e3e3e3;
   --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-  --glass-bg: oklch(0.205 0 0 / 70%);
-  --glass-border: oklch(1 0 0 / 15%);
-  --glass-hover: oklch(1 0 0 / 10%);
+  --sidebar-primary-foreground: #e3e3e3;
+  --sidebar-accent: #333333;
+  --sidebar-accent-foreground: #e3e3e3;
+  --sidebar-border: rgb(255 255 255 / 13%);
+  --sidebar-ring: #8c8c8c;
+  --glass-bg: rgb(38 38 38 / 70%);
+  --glass-border: rgb(255 255 255 / 15%);
+  --glass-hover: rgb(51 51 51 / 80%);
 }
 
 @layer base {
