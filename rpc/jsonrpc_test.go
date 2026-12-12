@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -237,10 +238,13 @@ func TestSlowConsumerDisconnected(t *testing.T) {
 	d := newDispatcher(t, tg)
 	t.Run("queue full", func(t *testing.T) {
 		slow, done := serve(t, d, rpc.ConnOptions{QueueMessages: 8})
-		fmt.Fprintf(slow, `{"jsonrpc":"2.0","id":1,"method":"Flood","params":[1000]}`+"\n")
-		// Nobody reads slow: its queue fills and the server drops it.
+		go func() {
+			for i := 1; i <= 20; i++ {
+				fmt.Fprintf(slow, `{"jsonrpc":"2.0","id":%d,"method":"Echo","params":["a",1]}`+"\n", i)
+			}
+		}()
+		// Nobody reads slow: its replies fill the queue and the server drops it.
 		waitDone(t, done)
-		wait(t, tg.floodDone, "the flood pump to be drained")
 
 		c, _ := client(t, d)
 		var s string
@@ -253,6 +257,33 @@ func TestSlowConsumerDisconnected(t *testing.T) {
 		fmt.Fprintf(slow, `{"jsonrpc":"2.0","id":1,"method":"Echo","params":["a",1]}`+"\n")
 		waitDone(t, done)
 	})
+}
+
+// A stream's events wait for room in a slow reader's send queue rather than
+// overflow it: the connection lives, and the stream's source (the event bus,
+// which drops its oldest) takes the backlog.
+func TestStreamWaitsForSendQueue(t *testing.T) {
+	tg := newTarget()
+	conn, done := serve(t, newDispatcher(t, tg), rpc.ConnOptions{QueueMessages: 8})
+	r := newRaw(t, conn)
+	r.send(`{"jsonrpc":"2.0","id":1,"method":"Flood","params":[1000]}`)
+	select {
+	case <-done:
+		t.Fatal("the server dropped a reader that fell behind on a stream")
+	case <-tg.floodDone:
+		t.Fatal("the flood finished while nobody read")
+	case <-time.After(100 * time.Millisecond):
+	}
+	r.until("1")
+	for i := range 1000 {
+		if m := r.recv(); m.Method != "$/stream" || string(m.Params[1]) != strconv.Itoa(i) {
+			t.Fatalf("event %d = %+v", i, m)
+		}
+	}
+	if m := r.recv(); m.Method != "$/stream.end" {
+		t.Fatalf("after the flood = %+v", m)
+	}
+	wait(t, tg.floodDone, "the flood pump to finish")
 }
 
 func TestClientStreamBackpressure(t *testing.T) {
