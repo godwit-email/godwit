@@ -42,6 +42,8 @@ type accountForm struct {
 	okAt            uint64         // a.loads.Gen() when ok was confirmed; older loads are stale
 	edits           [3]fieldEdit   // fieldName, fieldAlias, fieldAI
 	syncBusy        int            // sync-range writes in flight
+	pollMinutes     int
+	pollBusy        int
 }
 
 // An account form's text fields: the indexes of its edits.
@@ -105,6 +107,9 @@ func (p *settingsPage) form(acc core.Account) *accountForm {
 	}
 	if f.syncBusy == 0 && acc.Sync != f.okSync {
 		f.sync, f.okSync = acc.Sync, acc.Sync
+	}
+	if f.pollBusy == 0 {
+		f.pollMinutes = acc.IMAPPollMinutes
 	}
 	return f
 }
@@ -657,6 +662,27 @@ func (p *settingsPage) accountView(acc core.Account) {
 			rowButton(i18n.T("settings.account.sync_now"), kit.Outline, a.syncBusy(acc.ID)).OnClick(func() { defer live.Bump(); a.syncNow(acc.ID) })
 			return ui.Element{}
 		}),
+		func() {
+			if acc.Receiving.Protocol != "imap" {
+				return
+			}
+			row(i18n.T("settings.imap_poll"), i18n.T("settings.imap_poll.help"), func() ui.Element {
+				sel := settingSelect(i18n.T("settings.imap_poll"), &f.pollMinutes, []kit.Option[int]{
+					{Value: 0, Label: i18n.T("settings.imap_poll.push")},
+					{Value: 1, Label: i18n.Tf("settings.imap_poll.minutes", 1)},
+					{Value: 5, Label: i18n.Tf("settings.imap_poll.minutes", 5)},
+					{Value: 15, Label: i18n.Tf("settings.imap_poll.minutes", 15)},
+				})
+				sel.OnChange(func() {
+					live.Sync()
+					defer live.Bump()
+					n := f.pollMinutes
+					f.pollBusy++
+					p.patch(acc.ID, core.AccountPatch{IMAPPollMinutes: &n}, func(error) { f.pollBusy-- }) // form re-reads the saved value
+				})
+				return sel
+			})()
+		},
 		row(i18n.T("settings.account.sync.range"), "", func() ui.Element {
 			sel := settingSelect(i18n.T("settings.account.sync.range"), &f.sync, rangeOptions(f.sync))
 			sel.OnChange(func() {

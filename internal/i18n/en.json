@@ -2015,6 +2015,15 @@
   "settings_labels_untitled": "New label",
   "settings_language": "Language",
   "settings_launch_at_login": "Open at login",
+  "settings_imap_poll": "IMAP sync",
+  "settings_imap_poll_help": "Use push or check IMAP on a timer. Local changes and Sync Now can still sync immediately.",
+  "settings_imap_poll_push": "Automatic (push)",
+  "settings_imap_poll_minutes": "Every {arg1} min",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Background sync",
   "settings_background_sync_help": "What syncs while the window is behind another app; with Inbox only, the other folders catch up when you come back",
   "settings_background_sync_inbox": "Inbox only",

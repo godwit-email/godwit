@@ -252,7 +252,19 @@ func (s *Service) runWorker(ctx context.Context, id int64, w *worker) {
 				fullBy = time.Now().Add(idleMax) // a full round waits for the window
 			}
 		}
-		chatter, changed, err := s.syncRound(ctx, id, &aw, wake, only, fullBy)
+		poll := s.imapPollInterval(ctx, id)
+		var chatter bool
+		var changed []backend.FolderRef
+		var err error
+		if poll == 0 {
+			chatter, changed, err = s.syncRound(ctx, id, &aw, wake, only, fullBy)
+		} else {
+			aw.reset() // polling needs only the sync connection, not a separate IDLE session
+			err = s.syncNow(ctx, id, false, only)
+			if err == nil && afterWorkerSync != nil {
+				afterWorkerSync(id, only)
+			}
+		}
 		only = changed
 		if err != nil && full {
 			w.full.Store(true)
@@ -262,6 +274,9 @@ func (s *Service) runWorker(ctx context.Context, id int64, w *worker) {
 		}
 		if err == nil {
 			delay = 0
+			if poll > 0 && !waitOrWake(ctx, poll, wake) {
+				return
+			}
 			if !chatter {
 				pace = 0
 				continue
@@ -276,11 +291,45 @@ func (s *Service) runWorker(ctx context.Context, id int64, w *worker) {
 			continue
 		}
 		aw.reset()
-		delay = min(max(2*delay, backoffMin), backoffMax)
+		delay = syncRetryDelay(delay, poll)
 		if !waitOrWake(ctx, delay, nil) { // a wake stays pending until the backoff is over
 			return
 		}
 	}
+}
+
+func checkIMAPPollMinutes(protocol string, minutes int) error {
+	if minutes == 0 {
+		return nil
+	}
+	if protocol != auth.IMAP {
+		return errors.New("polling interval can only be set for IMAP accounts")
+	}
+	switch minutes {
+	case 1, 5, 15:
+		return nil
+	default:
+		return errors.New("IMAP polling interval must be 1, 5, or 15 minutes")
+	}
+}
+
+// imapPollInterval leaves other receiving backends on their original schedule.
+func (s *Service) imapPollInterval(ctx context.Context, accountID int64) time.Duration {
+	rows, err := s.db.Query(ctx, "SELECT imap_poll_minutes FROM accounts WHERE id = ? AND recv_protocol = ?", accountID, auth.IMAP)
+	if err != nil || len(rows.Values) == 0 {
+		return 0
+	}
+	return time.Duration(store.Int(rows.Values[0][0])) * time.Minute
+}
+
+// syncRetryDelay preserves push behavior. Polling retries no sooner than its
+// regular interval and doubles the wait after consecutive failures.
+func syncRetryDelay(previous, poll time.Duration) time.Duration {
+	ceiling := backoffMax
+	if poll > 0 {
+		ceiling = 30 * time.Minute
+	}
+	return min(max(2*previous, backoffMin, poll), ceiling)
 }
 
 // inboxOnly 返回支持文件夹限定的账户的收件箱；没有引用时保持完整同步。

@@ -1094,6 +1094,15 @@
   "settings_labels_untitled": "新標籤",
   "settings_language": "語言",
   "settings_launch_at_login": "登入時自動啟動",
+  "settings_imap_poll": "IMAP 同步",
+  "settings_imap_poll_help": "使用推送或定時檢查 IMAP。本機變更和手動同步仍可立即更新。",
+  "settings_imap_poll_push": "自動（推送）",
+  "settings_imap_poll_minutes": "每 {arg1} 分鐘",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "背景同步",
   "settings_background_sync_help": "視窗在其他應用程式後面時同步哪些資料夾；選僅收件匣時，回到視窗後再補齊其他資料夾",
   "settings_background_sync_inbox": "僅收件匣",

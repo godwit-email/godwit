@@ -705,6 +705,81 @@ func TestWorkerPacesServerChatter(t *testing.T) {
 	}, 5*time.Second, 20*time.Millisecond)
 }
 
+// Scheduled polling must not reopen an IDLE session. An explicit sync still
+// fetches immediately, even when a long automatic interval is selected.
+func TestWorkerIMAPPollingKeepsManualSyncImmediate(t *testing.T) {
+	e, ch := newWorkerEnv(t)
+	id := e.acc.ID
+	e.s.stopWorker(id)
+	minutes := 15
+	_, err := e.s.UpdateAccount(bg, id, AccountPatch{IMAPPollMinutes: &minutes})
+	require.NoError(t, err)
+	require.Equal(t, 15*time.Minute, e.s.imapPollInterval(bg, id))
+	invalid := 2
+	_, err = e.s.UpdateAccount(bg, id, AccountPatch{IMAPPollMinutes: &invalid})
+	require.Error(t, err)
+	// Import a second, unsigned-in account. It must keep Automatic.
+	doc := []byte(`{"version":1,"accounts":[{"email":"test@example.invalid","username":"test","receiving":{"protocol":"imap","host":"imap.example.invalid","port":993,"security":"tls","auth":"password"},"sending":{"protocol":"smtp","host":"smtp.example.invalid","port":465,"security":"tls","auth":"password"},"sync":{"limit":2000}}]}`)
+	_, err = e.s.ImportAccounts(bg, doc)
+	require.NoError(t, err)
+	accts, err := e.s.ListAccounts(bg)
+	require.NoError(t, err)
+	require.Len(t, accts, 2)
+	for _, acc := range accts {
+		if acc.ID != id {
+			require.Zero(t, e.s.imapPollInterval(bg, acc.ID))
+		}
+	}
+	collect(ch)
+	e.s.startWorker(id)
+	waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	e.put(t, "INBOX", msg("paced@x"))
+	assert.Never(t, func() bool {
+		return len(ofType(collect(ch), events.SyncStarted)) > 0
+	}, 300*time.Millisecond, 10*time.Millisecond)
+	require.NoError(t, e.s.SyncNow(bg, id))
+	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
+}
+
+// Choosing a polling interval closes the open IDLE session (the worker keeps
+// Watch across rounds), and going back to Automatic dials a new one, so
+// arriving mail is pushed again.
+func TestWorkerIMAPPollingClosesWatch(t *testing.T) {
+	e, ch := newWorkerEnv(t)
+	id := e.acc.ID
+	set := func(minutes int) {
+		t.Helper()
+		collect(ch)
+		_, err := e.s.UpdateAccount(bg, id, AccountPatch{IMAPPollMinutes: &minutes})
+		require.NoError(t, err)
+		waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	}
+	set(15)
+	base := e.im.Logins()
+	set(0)
+	// A lingering Watch would be reused: only the sync's login.
+	assert.Equal(t, int64(2), e.im.Logins()-base, "Automatic should dial a new Watch and sync")
+	e.put(t, "INBOX", msg("pushed@x"))
+	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
+}
+
+func TestIMAPPollRetryDelay(t *testing.T) {
+	for _, tc := range []struct {
+		interval time.Duration
+		want     []time.Duration
+	}{
+		{0, []time.Duration{backoffMin, 2 * backoffMin, 4 * backoffMin}},
+		{time.Minute, []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute}},
+		{15 * time.Minute, []time.Duration{15 * time.Minute, 30 * time.Minute, 30 * time.Minute}},
+	} {
+		var delay time.Duration
+		for _, want := range tc.want {
+			delay = syncRetryDelay(delay, tc.interval)
+			require.Equal(t, want, delay)
+		}
+	}
+}
+
 // Watch stays connected across IDLE wakes instead of tearing down and redialing
 // a fresh Watch login on every arriving message.
 func TestWorkerKeepsWatchConnectionAcrossWakes(t *testing.T) {

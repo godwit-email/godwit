@@ -1094,6 +1094,15 @@
   "settings_labels_untitled": "Nueva etiqueta",
   "settings_language": "Idioma",
   "settings_launch_at_login": "Abrir al iniciar sesión",
+  "settings_imap_poll": "Sincronización IMAP",
+  "settings_imap_poll_help": "Usa notificaciones push o consulta IMAP a intervalos. Los cambios locales y la sincronización manual pueden actualizar de inmediato.",
+  "settings_imap_poll_push": "Automática (push)",
+  "settings_imap_poll_minutes": "Cada {arg1} min",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Sincronización en segundo plano",
   "settings_background_sync_help": "Qué se sincroniza mientras la ventana está detrás de otra app; con Solo la bandeja de entrada, las demás carpetas se actualizan al volver",
   "settings_background_sync_inbox": "Solo la bandeja de entrada",

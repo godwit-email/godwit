@@ -82,6 +82,10 @@ func TestPreviewAndImportAccountsRoundTrip(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	poll := 5
+	_, err = src.s.UpdateAccount(bg, roAcc.ID, AccountPatch{IMAPPollMinutes: &poll})
+	require.NoError(t, err)
+
 	// Reorder so jmapAcc is first, oauthAcc (default) second, roAcc third.
 	require.NoError(t, src.s.ReorderAccounts(bg, []int64{jmapAcc.ID, oauthAcc.ID, roAcc.ID}))
 
@@ -189,6 +193,7 @@ func TestPreviewAndImportAccountsRoundTrip(t *testing.T) {
 	assert.Equal(t, "ro@example.com", got[2].Email)
 	assert.True(t, got[2].ReceiveOnly)
 	assert.Equal(t, "relay", got[2].SendUsername)
+	assert.Equal(t, 5, got[2].IMAPPollMinutes)
 	assert.Equal(t, "reauth_required", got[2].Status)
 	assert.Equal(t, "credentials_missing", got[2].StatusDetail)
 

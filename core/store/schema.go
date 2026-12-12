@@ -1154,6 +1154,8 @@ var Migrations = [][]string{{
 	`CREATE TABLE apple_relay_drafts (
 		draft_id INTEGER PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE,
 		alias TEXT NOT NULL DEFAULT '')`,
+}, {
+	`ALTER TABLE accounts ADD COLUMN imap_poll_minutes INTEGER NOT NULL DEFAULT 0 CHECK (imap_poll_minutes IN (0, 1, 5, 15))`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

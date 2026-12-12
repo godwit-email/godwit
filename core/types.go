@@ -62,6 +62,7 @@ type Account struct {
 	IsDefault                               bool
 	LabelKeywords                           bool // labels and the server's IMAP keywords follow each other (ADR 0035)
 	Sync                                    SyncRange
+	IMAPPollMinutes                         int // zero uses IMAP IDLE when available
 	Folders                                 int // folders synced so far: 0 before the first sync
 	AuthType, Status                        string
 	SendRefused                             bool   // the reauth_required is only SMTP's (or Graph's) refusal: receiving signs in
@@ -156,6 +157,7 @@ type AccountPatch struct {
 	SignatureID            *int64
 	IsDefault              *bool
 	Sync                   *SyncRange
+	IMAPPollMinutes        *int
 	Servers                *ServerSettings
 	Icon                   *string // '', label:<name> or brand:<provider id>
 	IconImage              []byte  // an uploaded png, jpeg, gif, webp or svg: Icon becomes image:<n>

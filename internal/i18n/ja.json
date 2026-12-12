@@ -1094,6 +1094,15 @@
   "settings_labels_untitled": "新しいラベル",
   "settings_language": "言語",
   "settings_launch_at_login": "ログイン時に自動で開く",
+  "settings_imap_poll": "IMAP 同期",
+  "settings_imap_poll_help": "プッシュを使用するか、IMAP を定期的に確認します。ローカルの変更や手動同期はすぐに反映できます。",
+  "settings_imap_poll_push": "自動（プッシュ）",
+  "settings_imap_poll_minutes": "{arg1} 分ごと",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "バックグラウンド同期",
   "settings_background_sync_help": "ウィンドウが他のアプリの後ろにあるときに同期する範囲。受信トレイのみの場合、戻ったときに他のフォルダーを同期します",
   "settings_background_sync_inbox": "受信トレイのみ",

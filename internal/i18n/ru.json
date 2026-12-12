@@ -1094,6 +1094,15 @@
   "settings_labels_untitled": "Новая метка",
   "settings_language": "Язык",
   "settings_launch_at_login": "Открывать при входе в систему",
+  "settings_imap_poll": "Синхронизация IMAP",
+  "settings_imap_poll_help": "Используйте push или проверяйте IMAP по расписанию. Локальные изменения и ручная синхронизация могут применяться сразу.",
+  "settings_imap_poll_push": "Автоматически (push)",
+  "settings_imap_poll_minutes": "Каждые {arg1} мин",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Синхронизация в фоне",
   "settings_background_sync_help": "Что синхронизируется, пока окно за другим приложением; при «Только «Входящие»» остальные папки — при возвращении",
   "settings_background_sync_inbox": "Только «Входящие»",

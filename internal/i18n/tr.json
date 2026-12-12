@@ -1094,6 +1094,15 @@
   "settings_labels_untitled": "Yeni etiket",
   "settings_language": "Dil",
   "settings_launch_at_login": "Oturum açıldığında başlat",
+  "settings_imap_poll": "IMAP eşitleme",
+  "settings_imap_poll_help": "Anlık bildirimleri kullanın veya IMAP’i belirli aralıklarla kontrol edin. Yerel değişiklikler ve elle eşitleme hemen işlenebilir.",
+  "settings_imap_poll_push": "Otomatik (anlık)",
+  "settings_imap_poll_minutes": "Her {arg1} dk",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Arka planda eşitleme",
   "settings_background_sync_help": "Pencere başka bir uygulamanın arkasındayken neyin eşitleneceği; Yalnızca gelen kutusu seçiliyse diğer klasörler geri döndüğünüzde eşitlenir",
   "settings_background_sync_inbox": "Yalnızca gelen kutusu",

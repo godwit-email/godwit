@@ -1094,6 +1094,15 @@
   "settings_labels_untitled": "新标签",
   "settings_language": "语言",
   "settings_launch_at_login": "开机时自动启动",
+  "settings_imap_poll": "IMAP 同步",
+  "settings_imap_poll_help": "使用推送或定时检查 IMAP。本地更改和手动同步仍可立即更新。",
+  "settings_imap_poll_push": "自动（推送）",
+  "settings_imap_poll_minutes": "每 {arg1} 分钟",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "后台同步",
   "settings_background_sync_help": "窗口在其他应用后面时同步哪些文件夹；选仅收件箱时，回到窗口后再补齐其他文件夹",
   "settings_background_sync_inbox": "仅收件箱",

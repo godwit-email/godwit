@@ -1099,6 +1099,15 @@
   "settings_labels_untitled": "Neues Label",
   "settings_language": "Sprache",
   "settings_launch_at_login": "Bei Anmeldung starten",
+  "settings_imap_poll": "IMAP-Synchronisierung",
+  "settings_imap_poll_help": "Push verwenden oder IMAP regelmäßig abrufen. Lokale Änderungen und manuelle Synchronisierung bleiben sofort möglich.",
+  "settings_imap_poll_push": "Automatisch (Push)",
+  "settings_imap_poll_minutes": "Alle {arg1} Min.",
+  "@settings_imap_poll_minutes": {
+    "placeholders": {
+      "arg1": {}
+    }
+  },
   "settings_background_sync": "Abgleich im Hintergrund",
   "settings_background_sync_help": "Was abgeglichen wird, während das Fenster hinter einer anderen App liegt; bei „Nur Posteingang“ folgen die anderen Ordner, sobald Sie zurückkehren",
   "settings_background_sync_inbox": "Nur Posteingang",
