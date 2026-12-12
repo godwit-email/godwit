@@ -465,6 +465,7 @@ func (c *conn) run(id uint64, rawID json.RawMessage, meth *method, ctx context.C
 		if ec, ok := v.Interface().(interface{ StreamError() error }); ok {
 			if err := ec.StreamError(); err != nil {
 				if c.endStream(sid) {
+					c.waitRoom(ctx)
 					c.notify("$/stream.end", sid, c.opts.EncodeError(err))
 				}
 				s.stop()
@@ -481,11 +482,13 @@ func (c *conn) run(id uint64, rawID json.RawMessage, meth *method, ctx context.C
 			continue
 		}
 		if c.endStream(sid) {
+			c.waitRoom(ctx)
 			c.notify("$/stream.end", sid, c.opts.EncodeError(err))
 		}
 		s.stop()
 	}
 	if ctx.Err() == nil && c.endStream(sid) {
+		c.waitRoom(ctx)
 		c.notify("$/stream.end", sid)
 	}
 	s.stop()
@@ -613,7 +616,7 @@ func (c *conn) writeLoop() {
 func (c *conn) waitRoom(ctx context.Context) {
 	for {
 		c.qmu.Lock()
-		if c.qdone || len(c.queue) < c.opts.QueueMessages/2 && c.qbytes < c.opts.QueueBytes/2 {
+		if c.qdone || 2*len(c.queue) < c.opts.QueueMessages && 2*c.qbytes < c.opts.QueueBytes { // not /2: a 1-message queue would never have room
 			c.qmu.Unlock()
 			return
 		}

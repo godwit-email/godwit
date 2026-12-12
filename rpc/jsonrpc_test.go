@@ -263,27 +263,31 @@ func TestSlowConsumerDisconnected(t *testing.T) {
 // overflow it: the connection lives, and the stream's source (the event bus,
 // which drops its oldest) takes the backlog.
 func TestStreamWaitsForSendQueue(t *testing.T) {
-	tg := newTarget()
-	conn, done := serve(t, newDispatcher(t, tg), rpc.ConnOptions{QueueMessages: 8})
-	r := newRaw(t, conn)
-	r.send(`{"jsonrpc":"2.0","id":1,"method":"Flood","params":[1000]}`)
-	select {
-	case <-done:
-		t.Fatal("the server dropped a reader that fell behind on a stream")
-	case <-tg.floodDone:
-		t.Fatal("the flood finished while nobody read")
-	case <-time.After(100 * time.Millisecond):
+	for _, n := range []int{1, 8} {
+		t.Run(fmt.Sprintf("queue %d", n), func(t *testing.T) {
+			tg := newTarget()
+			conn, done := serve(t, newDispatcher(t, tg), rpc.ConnOptions{QueueMessages: n})
+			r := newRaw(t, conn)
+			r.send(`{"jsonrpc":"2.0","id":1,"method":"Flood","params":[1000]}`)
+			select {
+			case <-done:
+				t.Fatal("the server dropped a reader that fell behind on a stream")
+			case <-tg.floodDone:
+				t.Fatal("the flood finished while nobody read")
+			case <-time.After(100 * time.Millisecond):
+			}
+			r.until("1")
+			for i := range 1000 {
+				if m := r.recv(); m.Method != "$/stream" || string(m.Params[1]) != strconv.Itoa(i) {
+					t.Fatalf("event %d = %+v", i, m)
+				}
+			}
+			if m := r.recv(); m.Method != "$/stream.end" {
+				t.Fatalf("after the flood = %+v", m)
+			}
+			wait(t, tg.floodDone, "the flood pump to finish")
+		})
 	}
-	r.until("1")
-	for i := range 1000 {
-		if m := r.recv(); m.Method != "$/stream" || string(m.Params[1]) != strconv.Itoa(i) {
-			t.Fatalf("event %d = %+v", i, m)
-		}
-	}
-	if m := r.recv(); m.Method != "$/stream.end" {
-		t.Fatalf("after the flood = %+v", m)
-	}
-	wait(t, tg.floodDone, "the flood pump to finish")
 }
 
 func TestClientStreamBackpressure(t *testing.T) {
