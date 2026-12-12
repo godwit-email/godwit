@@ -110,7 +110,8 @@ func TestWorkerPicksUpNewMail(t *testing.T) {
 	assert.Equal(t, e.acc.ID, ev.AccountID)
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'new@x'"))
 	time.Sleep(300 * time.Millisecond) // settled: back in IDLE, not syncing in a loop
-	assert.LessOrEqual(t, len(ofType(collect(ch), events.SyncStarted)), 1)
+	// Round ends, as a routine round says no SyncStarted: this round's and at most one more.
+	assert.LessOrEqual(t, len(ofType(collect(ch), events.SyncFinished)), 2)
 }
 
 func TestWorkerPushesLocalChangesPromptly(t *testing.T) {
@@ -226,7 +227,7 @@ func lockedWorkerEnv(t *testing.T) *workerEnv {
 	t.Cleanup(unlock)
 	e.put(t, "INBOX", msg("wait@x")) // IDLE ends; the next round waits for the lock
 	time.Sleep(200 * time.Millisecond)
-	assert.Empty(t, ofType(collect(ch), events.SyncStarted), "the round must be waiting for the lock")
+	assert.Empty(t, ofType(collect(ch), events.SyncFinished), "the round must be waiting for the lock")
 	return e
 }
 
@@ -696,7 +697,7 @@ func TestWorkerPacesServerChatter(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	// backoff 20ms doubling to 200ms: about 8 rounds in the second, not one per change
-	assert.LessOrEqual(t, len(ofType(collect(ch), events.SyncStarted)), 12)
+	assert.LessOrEqual(t, len(ofType(collect(ch), events.SyncFinished)), 12)
 
 	// A local change still goes out at once.
 	require.NoError(t, e.s.SetFlags(bg, []int64{e.idOf(t, "c@x")}, []string{"\\Seen"}, nil))
@@ -735,8 +736,8 @@ func TestWorkerIMAPPollingKeepsManualSyncImmediate(t *testing.T) {
 	e.s.startWorker(id)
 	waitEvent(t, ch, events.SyncFinished, 5*time.Second)
 	e.put(t, "INBOX", msg("paced@x"))
-	assert.Never(t, func() bool {
-		return len(ofType(collect(ch), events.SyncStarted)) > 0
+	assert.Never(t, func() bool { // a routine round says no SyncStarted, only its end
+		return len(ofType(collect(ch), events.SyncFinished)) > 0
 	}, 300*time.Millisecond, 10*time.Millisecond)
 	require.NoError(t, e.s.SyncNow(bg, id))
 	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
