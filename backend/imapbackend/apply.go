@@ -126,7 +126,7 @@ func (r *Receiver) Apply(ctx context.Context, op backend.Op) (_ backend.Result, 
 	case backend.Purge:
 		res, err = purge(c, op)
 	case backend.Append:
-		res, err = appendTo(c, op)
+		res, err = appendTo(c, wd, op)
 	default:
 		return backend.Result{}, fmt.Errorf("imapbackend: %T not supported yet", op)
 	}
@@ -142,7 +142,7 @@ var done = backend.Result{Outcome: backend.Done}
 
 // appendTo APPENDs op.Raw unless op.To already holds it (its Message-ID and
 // size). Without UIDPLUS's APPENDUID the new location is not known.
-func appendTo(c *imapclient.Client, op backend.Append) (backend.Result, error) {
+func appendTo(c *imapclient.Client, wd *watchdog, op backend.Append) (backend.Result, error) {
 	if op.MessageID != "" {
 		found, err := find(c, op.To, op.MessageID, int64(len(op.Raw)))
 		if err != nil {
@@ -154,7 +154,12 @@ func appendTo(c *imapclient.Client, op backend.Append) (backend.Result, error) {
 	}
 	opts := &imap.AppendOptions{Flags: imapFlags(op.Flags), Time: op.Date}
 	cmd := c.Append(string(op.To), int64(len(op.Raw)), opts)
-	if _, err := cmd.Write(op.Raw); err != nil {
+	// The upload is one Write that notes traffic only once it ends, so the
+	// watchdog waits it out; go-imap's literalWriteTimeout bounds it instead.
+	uploading := wd.hold()
+	_, err := cmd.Write(op.Raw)
+	uploading()
+	if err != nil {
 		cmd.Close()
 		return backend.Result{}, err
 	}
