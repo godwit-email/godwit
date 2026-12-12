@@ -416,9 +416,10 @@ func (p *calendarPage) scheduleView() {
 		from, today time.Time
 		ver         uint64
 	}
+	var scroll kit.ScrollKeeper // the list stays where it was scrolled to as events load or the day turns; another period starts at its top
 	ui.DynamicOn(func() key { return key{p.anchor.Get(), day0(p.now.Get()), st.ver.Get()} }, func(k key) {
 		evs := st.events(k.from, addDays(k.from, calScheduleDays))
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		scroll.Track(ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)), k.from).Children(func() {
 			ui.Column().Style(s.Padding(th.Space(2), th.Space(4))).Children(func() {
 				any := false
 				for i := range calScheduleDays {

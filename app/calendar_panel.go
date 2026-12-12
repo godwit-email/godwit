@@ -146,6 +146,7 @@ func (a *App) panelAgenda(now *ui.Signal[time.Time]) {
 		next  int64 // the next event's ID
 		split int   // how many of today's events ended
 	}
+	var scroll kit.ScrollKeeper // the list stays where it was scrolled to as the day's events or the now line change
 	ui.DynamicOn(func() key {
 		n := now.Get()
 		evs := st.soonEvents()
@@ -160,7 +161,7 @@ func (a *App) panelAgenda(now *ui.Signal[time.Time]) {
 		if ev, ok := st.nextSoon(now.Peek()); ok {
 			a.nextCard(ev, now)
 		}
-		ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		scroll.Track(ui.ScrollView().Style(s.Grow(1), s.MinHeight(0)), k.today).Children(func() {
 			ui.Column().Style(s.Padding(th.Space(1), th.Space(2), th.Space(3), th.Space(2)), s.Gap(th.Space(0.5))).Children(func() {
 				for i, d := range []time.Time{k.today, addDays(k.today, 1)} {
 					head := i18n.T("calendar.today")
