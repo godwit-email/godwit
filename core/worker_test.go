@@ -15,6 +15,7 @@ import (
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/godwit-email/godwit/backend"
+	"github.com/godwit-email/godwit/backend/conn"
 	"github.com/godwit-email/godwit/backend/imapbackend"
 	"github.com/godwit-email/godwit/core/auth"
 	"github.com/godwit-email/godwit/core/events"
@@ -109,7 +110,8 @@ func TestWorkerPicksUpNewMail(t *testing.T) {
 	assert.Equal(t, e.acc.ID, ev.AccountID)
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'new@x'"))
 	time.Sleep(300 * time.Millisecond) // settled: back in IDLE, not syncing in a loop
-	assert.LessOrEqual(t, len(ofType(collect(ch), events.SyncStarted)), 1)
+	// Round ends, as a routine round says no SyncStarted: this round's and at most one more.
+	assert.LessOrEqual(t, len(ofType(collect(ch), events.SyncFinished)), 2)
 }
 
 func TestWorkerPushesLocalChangesPromptly(t *testing.T) {
@@ -225,7 +227,7 @@ func lockedWorkerEnv(t *testing.T) *workerEnv {
 	t.Cleanup(unlock)
 	e.put(t, "INBOX", msg("wait@x")) // IDLE ends; the next round waits for the lock
 	time.Sleep(200 * time.Millisecond)
-	assert.Empty(t, ofType(collect(ch), events.SyncStarted), "the round must be waiting for the lock")
+	assert.Empty(t, ofType(collect(ch), events.SyncFinished), "the round must be waiting for the lock")
 	return e
 }
 
@@ -641,9 +643,9 @@ func TestSyncNowDoesNotTriggerDuplicateWorkerSync(t *testing.T) {
 	case <-time.After(250 * time.Millisecond):
 	}
 
-	// Verify worker remains functional for real incoming server events
+	// Verify worker remains functional for real incoming server events (a
+	// routine round, which says its end only: quietRound)
 	e.put(t, "INBOX", msg("after-syncnow@x"))
-	waitSignal(t, syncStarted, "worker handles new incoming mail", 5*time.Second)
 	waitSignal(t, syncFinished, "worker finished incoming mail sync", 5*time.Second)
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'after-syncnow@x'"))
 }
@@ -695,7 +697,7 @@ func TestWorkerPacesServerChatter(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	// backoff 20ms doubling to 200ms: about 8 rounds in the second, not one per change
-	assert.LessOrEqual(t, len(ofType(collect(ch), events.SyncStarted)), 12)
+	assert.LessOrEqual(t, len(ofType(collect(ch), events.SyncFinished)), 12)
 
 	// A local change still goes out at once.
 	require.NoError(t, e.s.SetFlags(bg, []int64{e.idOf(t, "c@x")}, []string{"\\Seen"}, nil))
@@ -734,8 +736,8 @@ func TestWorkerIMAPPollingKeepsManualSyncImmediate(t *testing.T) {
 	e.s.startWorker(id)
 	waitEvent(t, ch, events.SyncFinished, 5*time.Second)
 	e.put(t, "INBOX", msg("paced@x"))
-	assert.Never(t, func() bool {
-		return len(ofType(collect(ch), events.SyncStarted)) > 0
+	assert.Never(t, func() bool { // a routine round says no SyncStarted, only its end
+		return len(ofType(collect(ch), events.SyncFinished)) > 0
 	}, 300*time.Millisecond, 10*time.Millisecond)
 	require.NoError(t, e.s.SyncNow(bg, id))
 	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
@@ -946,4 +948,94 @@ func TestWorkerIdleMaxDoesNotDoubleSyncOnWatchExpiry(t *testing.T) {
 		t.Fatal("second periodic sync did not run")
 	}
 	assert.GreaterOrEqual(t, t2.Sub(t1), 120*time.Millisecond, "should wait a full idleMax interval rather than double-syncing immediately")
+}
+
+// A server that stops answering mid-round (a FETCH never answered, its
+// connection left open, as behind a proxy whose far end went) fails the round
+// as a timeout once imapbackend.StallTimeout passes, rather than holding it,
+// SyncStarted announced and the account's lock taken, until a restart: a Sync
+// now asked meanwhile goes on and gets the mail.
+func TestWorkerRecoversFromStalledServer(t *testing.T) {
+	setFor(t, &imapbackend.StallTimeout, 300*time.Millisecond)
+	e, ch := newWorkerEnv(t)
+	collect(ch)
+	entered, _ := e.im.StallFetchAfter(t, 0)
+	e.put(t, "INBOX", msg("stall@x"))
+	waitSignal(t, entered, "the stalled FETCH", 5*time.Second)
+	done := make(chan error, 1)
+	go func() { done <- e.s.SyncNow(bg, e.acc.ID) }()
+	ev := waitEvent(t, ch, events.SyncFailed, 5*time.Second)
+	assert.Equal(t, string(conn.FailureTimeout), ev.Kind, ev.Error)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Sync now still waits behind the stalled round")
+	}
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'stall@x'"))
+}
+
+// The stall watchdog spares IDLE, where a quiet server owes nothing: a watch
+// left in it far longer than StallTimeout is not cut, and its next change
+// still wakes a round.
+func TestWorkerIdleOutlastsStallTimeout(t *testing.T) {
+	setFor(t, &imapbackend.StallTimeout, 100*time.Millisecond)
+	e, ch := newWorkerEnv(t)
+	collect(ch)
+	time.Sleep(800 * time.Millisecond)
+	assert.Empty(t, ofType(collect(ch), events.SyncFailed))
+	e.put(t, "INBOX", msg("quiet@x"))
+	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
+	assert.Empty(t, ofType(collect(ch), events.SyncFailed))
+}
+
+// A routine background round, as new mail woken by IDLE, ends before
+// quietRound: it says SyncFinished, which keeps the status's last sync
+// current, and no SyncStarted, so the status does not flash 同步中.
+func TestWorkerRoutineRoundsStayQuiet(t *testing.T) {
+	setFor(t, &quietRound, 30*time.Second) // a loaded machine must not make a routine round a long one
+	e, ch := newWorkerEnv(t)
+	time.Sleep(100 * time.Millisecond)
+	collect(ch)
+	started := 0
+	for i := range 3 {
+		e.put(t, "INBOX", msg(fmt.Sprintf("quiet%d@x", i)))
+		for received, finished := false, false; !received || !finished; {
+			select {
+			case ev := <-ch:
+				started += len(ofType([]events.Event{ev}, events.SyncStarted))
+				received = received || ev.Type == events.MessageReceived
+				finished = finished || received && ev.Type == events.SyncFinished
+			case <-time.After(5 * time.Second):
+				t.Fatalf("round %d: received %v, finished %v", i, received, finished)
+			}
+		}
+	}
+	time.Sleep(100 * time.Millisecond)
+	started += len(ofType(collect(ch), events.SyncStarted))
+	assert.Zero(t, started, "routine rounds said SyncStarted")
+}
+
+// A background round that runs past quietRound says SyncStarted while it
+// runs, and its end after that; Sync now says it at once.
+func TestWorkerLongRoundSaysSyncing(t *testing.T) {
+	setFor(t, &quietRound, 100*time.Millisecond)
+	e, ch := newWorkerEnv(t)
+	time.Sleep(100 * time.Millisecond)
+	collect(ch)
+	entered, release := e.im.StallFetchAfter(t, 0)
+	e.put(t, "INBOX", msg("slow@x"))
+	waitSignal(t, entered, "the held FETCH", 5*time.Second)
+	ev := waitEvent(t, ch, events.SyncStarted, 5*time.Second)
+	assert.Equal(t, e.acc.ID, ev.AccountID)
+	release()
+	waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = 'slow@x'"))
+
+	setFor(t, &quietRound, time.Hour)
+	collect(ch)
+	go func() { _ = e.s.SyncNow(bg, e.acc.ID) }()
+	evs := []string{waitEvent(t, ch, events.SyncStarted, 5*time.Second).Type}
+	evs = append(evs, waitEvent(t, ch, events.SyncFinished, 5*time.Second).Type)
+	assert.Equal(t, []string{events.SyncStarted, events.SyncFinished}, evs)
 }

@@ -1109,7 +1109,7 @@
     }
   },
   "settings_background_sync": "Synchronizacja w tle",
-  "settings_background_sync_help": "Co jest synchronizowane, gdy okno jest przykryte inną aplikacją; przy opcji „Tylko skrzynka odbiorcza” pozostałe foldery nadrabiają zaległości po powrocie",
+  "settings_background_sync_help": "Co jest synchronizowane, gdy okno jest przykryte inną aplikacją; przy opcji „Tylko skrzynka odbiorcza” pozostałe foldery nadrabiają zaległości po powrocie po dłuższej chwili",
   "settings_background_sync_inbox": "Tylko skrzynka odbiorcza",
   "settings_background_sync_all": "Wszystkie foldery",
   "settings_launch_at_login_help": "Uruchamia Godwita w tle po zalogowaniu",

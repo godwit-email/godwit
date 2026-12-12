@@ -167,6 +167,26 @@ func TestSyncWorstFirst(t *testing.T) {
 	}
 }
 
+// A sync's end lost with other events (events.Dropped) does not leave its
+// account syncing until its next round: the status goes back to its last sync.
+func TestSyncingClearsOnDroppedEvents(t *testing.T) {
+	var a core.Account
+	h := newHarnessWith(t, []coretest.Option{coretest.WithoutAutoSync()}, func(e *coretest.Env) {
+		a = e.AddAccount(t, "alice@example.com")
+	})
+	h.until("initial load", func() bool { return h.app.loaded })
+	h.post(func() {
+		h.app.onEvent(events.Event{Type: events.SyncStarted, AccountID: a.ID})
+		live.Bump()
+	})
+	h.see("同步中")
+	h.post(func() {
+		h.app.onEvent(events.Event{Type: events.Dropped})
+		live.Bump()
+	})
+	h.until("syncing cleared", func() bool { return !h.app.syncBusy(a.ID) && !h.tt.HasText("同步中") })
+}
+
 // TestSyncAllMultiAccountBatch: the status shows syncing until the last account
 // of a Sync All returns, not when the first one does.
 func TestSyncAllMultiAccountBatch(t *testing.T) {

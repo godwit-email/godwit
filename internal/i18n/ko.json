@@ -1104,7 +1104,7 @@
     }
   },
   "settings_background_sync": "백그라운드 동기화",
-  "settings_background_sync_help": "창이 다른 앱 뒤에 있을 때 동기화할 범위입니다. 받은편지함만을 선택하면 돌아왔을 때 나머지 폴더를 동기화합니다",
+  "settings_background_sync_help": "창이 다른 앱 뒤에 있을 때 동기화할 범위입니다. 받은편지함만을 선택하면 한참 뒤에 돌아왔을 때 나머지 폴더를 동기화합니다",
   "settings_background_sync_inbox": "받은편지함만",
   "settings_background_sync_all": "모든 폴더",
   "settings_launch_at_login_help": "로그인 후 백그라운드에서 Godwit을 시작합니다",

@@ -186,6 +186,8 @@ func (a *App) onEvent(ev events.Event) {
 	case events.SyncStarted: // only the sync status shows it: nothing it reads changed, so no refresh
 		a.syncing[ev.AccountID] = true
 		return
+	case events.Dropped: // events were lost: a sync's end may be among them, and a round still running says so again only at its end
+		clear(a.syncing)
 	case events.SyncFinished:
 		_, failed := a.syncErr[ev.AccountID]
 		waiting := a.mail.older.notYet != 0
