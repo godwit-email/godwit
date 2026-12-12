@@ -464,8 +464,7 @@ func (c *conn) run(id uint64, rawID json.RawMessage, meth *method, ctx context.C
 		}
 		if ec, ok := v.Interface().(interface{ StreamError() error }); ok {
 			if err := ec.StreamError(); err != nil {
-				if c.endStream(sid) {
-					c.waitRoom(ctx)
+				if c.endStream(sid) && c.waitRoom(ctx) {
 					c.notify("$/stream.end", sid, c.opts.EncodeError(err))
 				}
 				s.stop()
@@ -477,18 +476,17 @@ func (c *conn) run(id uint64, rawID json.RawMessage, meth *method, ctx context.C
 			err = ErrTooLarge
 		}
 		if err == nil {
-			c.waitRoom(ctx)
-			c.notify("$/stream", sid, json.RawMessage(ev))
+			if c.waitRoom(ctx) {
+				c.notify("$/stream", sid, json.RawMessage(ev))
+			}
 			continue
 		}
-		if c.endStream(sid) {
-			c.waitRoom(ctx)
+		if c.endStream(sid) && c.waitRoom(ctx) {
 			c.notify("$/stream.end", sid, c.opts.EncodeError(err))
 		}
 		s.stop()
 	}
-	if ctx.Err() == nil && c.endStream(sid) {
-		c.waitRoom(ctx)
+	if ctx.Err() == nil && c.endStream(sid) && c.waitRoom(ctx) {
 		c.notify("$/stream.end", sid)
 	}
 	s.stop()
@@ -612,13 +610,14 @@ func (c *conn) writeLoop() {
 // waitRoom holds a stream's pump while the send queue is over half full, so
 // a reader that falls behind backs up into the stream's source, which may
 // drop its oldest events (as the event bus does), instead of overflowing the
-// queue and losing the whole connection to errSlow.
-func (c *conn) waitRoom(ctx context.Context) {
+// queue and losing the whole connection to errSlow. False: ctx ended first,
+// and what waited must not be queued.
+func (c *conn) waitRoom(ctx context.Context) bool {
 	for {
 		c.qmu.Lock()
 		if c.qdone || 2*len(c.queue) < c.opts.QueueMessages && 2*c.qbytes < c.opts.QueueBytes { // not /2: a 1-message queue would never have room
 			c.qmu.Unlock()
-			return
+			return true
 		}
 		if c.qroom == nil {
 			c.qroom = make(chan struct{})
@@ -628,7 +627,7 @@ func (c *conn) waitRoom(ctx context.Context) {
 		select {
 		case <-room:
 		case <-ctx.Done():
-			return
+			return false
 		}
 	}
 }

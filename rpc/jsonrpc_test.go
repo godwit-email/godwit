@@ -290,6 +290,34 @@ func TestStreamWaitsForSendQueue(t *testing.T) {
 	}
 }
 
+// A stream cancelled while it waits for room drops the event it held: queued
+// anyway, it would overflow the send queue and lose the whole connection.
+func TestStreamCancelledWaitingForRoom(t *testing.T) {
+	tg := newTarget()
+	conn, done := serve(t, newDispatcher(t, tg), rpc.ConnOptions{QueueMessages: 3})
+	r := newRaw(t, conn)
+	r.send(`{"jsonrpc":"2.0","id":1,"method":"Flood","params":[1000]}`)
+	var res struct{ Stream uint64 }
+	if err := json.Unmarshal(r.until("1").Result, &res); err != nil {
+		t.Fatal(err)
+	}
+	// Unread, the writer holds event 0, events 1 and 2 fill the queue to its
+	// half, and the pump waits with event 3.
+	time.Sleep(100 * time.Millisecond)
+	r.send(`{"jsonrpc":"2.0","method":"$/stream.cancel","params":[%d]}`, res.Stream)
+	wait(t, tg.floodDone, "the cancelled flood to be drained")
+	r.send(`{"jsonrpc":"2.0","id":2,"method":"Echo","params":["a",1]}`)
+	time.Sleep(100 * time.Millisecond) // its reply joins the queue before reading drains it
+	if m := r.until("2"); string(m.Result) != `"a1"` {
+		t.Fatalf("Echo after the cancel = %+v", m)
+	}
+	select {
+	case <-done:
+		t.Fatal("the connection ended")
+	default:
+	}
+}
+
 func TestClientStreamBackpressure(t *testing.T) {
 	tg := newTarget()
 	c, _ := client(t, newDispatcher(t, tg))
