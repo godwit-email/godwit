@@ -32,7 +32,7 @@ func TestApplyAppendOutlastsStallTimeout(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		c.(*net.TCPConn).SetReadBuffer(4096)
+		c.(*net.TCPConn).SetReadBuffer(256 << 10) // well above a loopback MSS: a smaller window trickles at one delayed ACK per segment on Linux
 		c.Write([]byte("* OK [CAPABILITY IMAP4rev1 UIDPLUS] ready\r\n"))
 		r := bufio.NewReader(c)
 		for {
