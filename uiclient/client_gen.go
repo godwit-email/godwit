@@ -429,6 +429,10 @@ func (cl *Client) ListDrafts(ctx context.Context, accountID int64) ([]core.Draft
 	return call[[]core.Draft](cl, ctx, "ListDrafts", accountID)
 }
 
+func (cl *Client) ListDraftsPage(ctx context.Context, accountID int64, cursor string, limit int) (core.DraftPage, error) {
+	return call[core.DraftPage](cl, ctx, "ListDraftsPage", accountID, cursor, limit)
+}
+
 func (cl *Client) ListFolders(ctx context.Context, accountID int64) ([]core.Folder, error) {
 	return call[[]core.Folder](cl, ctx, "ListFolders", accountID)
 }
