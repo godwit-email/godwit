@@ -161,6 +161,11 @@ type Settings struct {
 	// ListWidth is the mail list's width in DIPs, the user's drag: 0 for the
 	// default, else 280 to 560.
 	ListWidth int
+	// CalendarPanel shows the calendar beside the mail page (its toggle in
+	// the top bar); CalendarPanelWidth is its width in DIPs, the user's
+	// drag: 0 for the default, else 260 to 480.
+	CalendarPanel      bool
+	CalendarPanelWidth int
 	// RemoteImages is when a message's remote images and sender avatars load, through the image
 	// proxy: "auto" (default, "" too) at once, "trusted" for the trusted
 	// senders only, "ask" after 加载图片. Mail in Junk never loads them by itself.
@@ -350,6 +355,8 @@ func (st Settings) validate(kept []mask.Rule) error {
 		return fmt.Errorf("sidebar width must be between 240 and 480")
 	case st.ListWidth != 0 && (st.ListWidth < 280 || st.ListWidth > 560):
 		return fmt.Errorf("list width must be between 280 and 560")
+	case st.CalendarPanelWidth != 0 && (st.CalendarPanelWidth < 260 || st.CalendarPanelWidth > 480):
+		return fmt.Errorf("calendar panel width must be between 260 and 480")
 	case !(st.JudgeThreshold >= MinJudgeThreshold && st.JudgeThreshold <= MaxJudgeThreshold):
 		return fmt.Errorf("judge threshold must be between %g and %g", MinJudgeThreshold, MaxJudgeThreshold)
 	case st.ThreadCollapseThreshold < MinThreadCollapse || st.ThreadCollapseThreshold > MaxThreadCollapse:

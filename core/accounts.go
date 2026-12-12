@@ -556,8 +556,10 @@ func scanAccount(r []any) Account {
 }
 
 // nextListPosition is the position after the accounts list's last row: mail
-// accounts and standalone address books share one sequence (ReorderAccountEntries).
-const nextListPosition = `SELECT COALESCE(MAX(p) + 1, 0) FROM (SELECT position AS p FROM accounts UNION ALL SELECT sort_order FROM address_books WHERE account_id IS NULL)`
+// accounts, standalone address books and standalone calendar sources share
+// one sequence (ReorderAccountEntries).
+const nextListPosition = `SELECT COALESCE(MAX(p) + 1, 0) FROM (SELECT position AS p FROM accounts UNION ALL SELECT sort_order FROM address_books WHERE account_id IS NULL
+	UNION ALL SELECT sort_order FROM calendar_sources WHERE account_id IS NULL)`
 
 // ListAccounts returns all accounts in their order (ReorderAccounts), new ones
 // last; for the mcp role, those in its scope (ADR 0045).
@@ -633,7 +635,11 @@ func (s *Service) RemoveAccount(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.DurableExecute(ctx, "DELETE FROM accounts WHERE id = ?", id); err != nil { // cascades to its address book
+	linkedCals, err := s.db.Query(ctx, "SELECT id FROM calendar_sources WHERE account_id = ?", id)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.DurableExecute(ctx, "DELETE FROM accounts WHERE id = ?", id); err != nil { // cascades to its address book and calendars
 		return err
 	}
 	// The account's row goes, and its mail with it (a default moves on).
@@ -645,6 +651,12 @@ func (s *Service) RemoveAccount(ctx context.Context, id int64) error {
 	}
 	if len(linked.Values) > 0 {
 		s.notifyAddressBooksChanged(ctx)
+	}
+	for _, r := range linkedCals.Values {
+		abErrs = append(abErrs, s.forgetCalendarSource(store.Int(r[0])))
+	}
+	if len(linkedCals.Values) > 0 {
+		s.notifyCalendarsChanged()
 	}
 	s.tokMu.Lock()
 	delete(s.tokens, id)

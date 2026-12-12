@@ -17,9 +17,10 @@ import (
 
 // A page made anew (a Bump remakes every element in a live.Page, a scroll
 // container with them) shows its content where the user had scrolled it. The
-// App makes them anew all the time: a sync starting or ending, mail arriving,
-// a switch turned. Each test scrolls a page, makes it anew in the ways the App
-// does, and checks that an element of it stays where the scroll put it.
+// App makes them anew all the time: a sync starting or ending, a calendar
+// read, mail arriving, a switch turned. Each test scrolls a page, makes it
+// anew in the ways the App does, and checks that an element of it stays where
+// the scroll put it.
 
 // change is something that makes a page anew.
 type change struct {
@@ -64,10 +65,16 @@ func (h *harness) event(name string, ev events.Event) change {
 	return change{name, func() { h.post(func() { h.app.onEvent(ev) }) }}
 }
 
+// calChanged is a change that reads the calendars again, as a sync of them
+// does: the views make their events anew.
+func (h *harness) calChanged() change {
+	return change{"the calendars read again", func() { h.post(func() { h.app.cal.changed() }) }}
+}
+
 // General, the longest settings page, keeps its scroll through what the
 // running App does to it, each of these alone: a sync starting or ending (3
-// Gmail accounts do it all the time), the window losing the front, a switch
-// turned, a change of the appearance.
+// Gmail accounts do it all the time), a calendar read, the window losing the
+// front, a switch turned, a change of the appearance.
 func TestSettingsKeepsScroll(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -79,6 +86,9 @@ func TestSettingsKeepsScroll(t *testing.T) {
 		}},
 		{"a sync ending", func(h *harness, acc core.Account) change {
 			return h.event("a sync ending", events.Event{Type: events.SyncFinished, AccountID: acc.ID})
+		}},
+		{"a calendar read", func(h *harness, _ core.Account) change {
+			return h.event("a calendar read", events.Event{Type: events.CalendarsChanged})
 		}},
 		{"the window going behind", func(h *harness, _ core.Account) change {
 			return change{"the window going behind", func() { h.post(func() { h.app.SetForeground(false) }) }}
@@ -253,5 +263,26 @@ func TestEditorsKeepScroll(t *testing.T) {
 		h.resize(1280, 260)
 		h.see("其他邮箱")
 		h.wantScrollKept(ui.Point{X: 800, Y: 150}, 100, "其他邮箱", change{"a Bump", live.Bump})
+	})
+}
+
+// The calendar panel beside the mail list, and the calendar's schedule view,
+// keep their scroll as the events are read again.
+func TestCalendarKeepsScroll(t *testing.T) {
+	t.Run("panel", func(t *testing.T) {
+		h, _ := calHarness(t)
+		h.resize(1568, 420) // today's and tomorrow's events do not fit
+		h.click("Show calendar")
+		h.see("Thursday 10 December")
+		h.seeExact("Now") // the events are read
+		h.wantScrollKept(ui.Point{X: 1350, Y: 300}, 120, "Now", h.calChanged())
+	})
+	t.Run("schedule", func(t *testing.T) {
+		h, _ := calHarness(t)
+		p := h.calendarPage()
+		h.tt.Key(0, ui.KeyA)
+		h.until("the schedule", func() bool { return p.view.Peek() == calSchedule })
+		h.see("Sam <> Daily") // the events are read
+		h.wantScrollKept(ui.Point{X: 900, Y: 500}, 250, "Sam <> Daily", h.calChanged())
 	})
 }

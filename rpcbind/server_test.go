@@ -202,6 +202,11 @@ func TestMCPRoleAllowlist(t *testing.T) {
 		{"AddAddressBook", []any{core.AddressBookInput{URL: "https://127.0.0.1:1"}}},
 		{"RemoveAddressBook", []any{int64(1)}},
 		{"SyncAddressBook", []any{int64(0)}},
+		{"AddCalendarSource", []any{core.CalendarSourceInput{URL: "https://127.0.0.1:1"}}},
+		{"RemoveCalendarSource", []any{int64(1)}},
+		{"SyncCalendars", []any{int64(0)}},
+		{"SetCalendarShown", []any{int64(1), false}},
+		{"UpcomingCalendarEvents", []any{time.Now().Add(time.Hour), 5}},
 		{"CompleteContacts", []any{"bob", 10}},
 	} {
 		before := state()
@@ -1186,6 +1191,92 @@ func TestAuditAddressBookEgress(t *testing.T) {
 		{"SyncAddressBook", []any{ab.ID}},
 		{"UpdateAddressBookAuth", []any{ab.ID, "secret", "", core.OAuthClient{}}},
 		{"SetAddressBookCollectionEnabled", []any{colID, true}},
+	} {
+		var we *rpc.WireError
+		require.ErrorAs(t, full.Call(ctx, call.method, nil, call.args...), &we, call.method)
+		assert.Equal(t, rpc.CodeInternal, we.Code, call.method)
+	}
+	assert.Len(t, srv.Requests(), reqsBefore, "no network traffic when audit_log fails")
+}
+
+// CalDAV calls over full that reach a server now record their host in the
+// audit log, those that reach none (show, rename, reads) nothing, and all
+// stop before dialing when audit_log fails (ADR 0003, ADR 0059).
+func TestAuditCalendarEgress(t *testing.T) {
+	logs(t)
+	e := coretest.New(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	srv := e.StartCalDAV(t, "alice")
+	srv.PutCalendar(coretest.CalDAVCalendar{ID: "home", Name: "Home", Color: "#FF2968"})
+	start := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Hour)
+	srv.PutEvent("home", "one.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:one@example.com\r\nDTSTART:"+
+		start.Format("20060102T150405Z")+"\r\nDTEND:"+start.Add(time.Hour).Format("20060102T150405Z")+"\r\nSUMMARY:One\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+	host := strings.TrimPrefix(srv.URL(), "https://")
+
+	dir := listen(t, e.Svc)
+	full := dial(t, dir, rpc.RoleFull)
+
+	in := core.CalendarSourceInput{Preset: core.PresetCustom, Name: "Corp", URL: srv.URL(), Username: "alice", Password: "secret"}
+	var cs core.CalendarSource
+	require.NoError(t, full.Call(ctx, "AddCalendarSource", &cs, in))
+	require.Len(t, cs.Calendars, 1)
+	calID := cs.Calendars[0].ID
+
+	// Showing, renaming and reading reach no server: not audited.
+	require.NoError(t, full.Call(ctx, "SetCalendarShown", nil, calID, false))
+	require.NoError(t, full.Call(ctx, "SetCalendarShown", nil, calID, true))
+	require.NoError(t, full.Call(ctx, "RenameCalendarSource", nil, cs.ID, "Work"))
+	var evs []core.CalendarEvent
+	require.NoError(t, full.Call(ctx, "CalendarEvents", &evs, start.Add(-time.Hour), start.Add(2*time.Hour)))
+	require.Len(t, evs, 1)
+	assert.Equal(t, "One", evs[0].Summary)
+
+	require.NoError(t, full.Call(ctx, "SyncCalendars", nil, cs.ID))
+	require.NoError(t, full.Call(ctx, "SyncCalendars", nil, int64(0)))
+	// A negative ID is refused without syncing every source.
+	reqsBeforeNeg := len(srv.Requests())
+	assert.ErrorContains(t, full.Call(ctx, "SyncCalendars", nil, int64(-1)), core.ErrCalendarSourceNotFound.Error())
+	assert.Len(t, srv.Requests(), reqsBeforeNeg, "negative ID must not trigger sync-all")
+	require.NoError(t, full.Call(ctx, "UpdateCalendarSourceAuth", nil, cs.ID, "secret", "", core.OAuthClient{}))
+
+	// Turning a mail account's calendars on signs in to the preset's host with
+	// the account's password: audited with that host. Reordering reaches no server.
+	core.SetCalendarPresetURLForTest(t, core.PresetICloud, srv.URL())
+	ih, ip, sh, sp, user, pass := e.StartServers(t)
+	acc, err := e.Svc.AddAccount(ctx, core.AccountInput{Email: "alice@icloud.com", Username: user, Password: pass, Provider: "icloud",
+		Receiving: core.Server{Host: ih, Port: ip, Security: core.SecurityNone}, Sending: core.Server{Host: sh, Port: sp, Security: core.SecurityNone}})
+	require.NoError(t, err)
+	var linked core.CalendarSource
+	require.NoError(t, full.Call(ctx, "AddCalendarSource", &linked, core.CalendarSourceInput{Account: acc.ID, Preset: core.PresetICloud}))
+	assert.Equal(t, acc.ID, linked.Account)
+	require.NoError(t, full.Call(ctx, "ReorderAccountEntries", nil, []core.AccountEntry{{CalendarSource: cs.ID}, {Account: acc.ID}}))
+
+	assert.Equal(t, [][]any{
+		{"local_api", "AddCalendarSource", nil, host},
+		{"local_api", "SyncCalendars", cs.ID, host},
+		{"local_api", "SyncCalendars", nil, host},
+		{"local_api", "SyncCalendars", int64(-1), ""},
+		{"local_api", "UpdateCalendarSourceAuth", cs.ID, host},
+		{"local_api", "AddCalendarSource", nil, host},
+	}, auditRows(t, e.DataDir))
+	assert.Zero(t, srv.Writes(), "a write reached the CalDAV server")
+
+	// Dropping audit_log stops egress before any request reaches the CalDAV server.
+	db, err := store.Open(ctx, filepath.Join(e.DataDir, "godwit.db"))
+	require.NoError(t, err)
+	_, err = db.Execute(ctx, "DROP TABLE audit_log")
+	require.NoError(t, err)
+	db.Close()
+
+	reqsBefore := len(srv.Requests())
+	for _, call := range []struct {
+		method string
+		args   []any
+	}{
+		{"AddCalendarSource", []any{in}},
+		{"SyncCalendars", []any{cs.ID}},
+		{"SyncCalendars", []any{int64(0)}},
+		{"UpdateCalendarSourceAuth", []any{cs.ID, "secret", "", core.OAuthClient{}}},
 	} {
 		var we *rpc.WireError
 		require.ErrorAs(t, full.Call(ctx, call.method, nil, call.args...), &we, call.method)

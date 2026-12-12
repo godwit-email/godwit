@@ -180,6 +180,7 @@ const (
 	PageOnboarding
 	PageKit // dev builds only
 	PageContacts
+	PageCalendar
 )
 
 // Route is where the App is.
@@ -235,16 +236,20 @@ type App struct {
 	sl            simpleLoginUI          // the SimpleLogin integration (ADR 0053), as the last load read it
 	appleRelay    core.AppleRelayState   // how Apple's relayed mail shows (ADR 0058), as the last load read it
 	addressBooks  []core.AddressBook     // in priority order, as the last load read them
-	trusted       []string               // the senders whose remote images load at once, as the last load read them
-	blocked       []string               // the blocked senders, as the last load read them or a block changed them
-	blockedVer    int                    // counts the blocks and unblocks made here: a load that began before one read the list without it
-	settings      core.Settings          // what the interface shows: the newest edit while one saves
-	mcpScope      core.MCPScope          // the mcp role's access scope (ADR 0045), as the last load read it or the newest edit set it
-	mcpHTTP       mcpHTTPState           // MCP over HTTP (ADR 0057), as the Local API page last read it
-	scopeVer      uint64                 // bumped per local scope change
-	scopeSavedVer uint64                 // the scopeVer whose save finished
-	taskModels    map[string]bool        // the reader's tasks ("summarize", "translate", "" quick replies) core has a model for, and "labels"
-	tasks         latest                 // refreshTasks' reads; only the newest answer counts
+	// calendarSources are the CalDAV calendar sources with their calendars,
+	// in the accounts list's order, as the last load read them (ADR 0059).
+	calendarSources []core.CalendarSource
+	calSyncing      bool            // Sync All's calendar sync is running
+	trusted         []string        // the senders whose remote images load at once, as the last load read them
+	blocked         []string        // the blocked senders, as the last load read them or a block changed them
+	blockedVer      int             // counts the blocks and unblocks made here: a load that began before one read the list without it
+	settings        core.Settings   // what the interface shows: the newest edit while one saves
+	mcpScope        core.MCPScope   // the mcp role's access scope (ADR 0045), as the last load read it or the newest edit set it
+	mcpHTTP         mcpHTTPState    // MCP over HTTP (ADR 0057), as the Local API page last read it
+	scopeVer        uint64          // bumped per local scope change
+	scopeSavedVer   uint64          // the scopeVer whose save finished
+	taskModels      map[string]bool // the reader's tasks ("summarize", "translate", "" quick replies) core has a model for, and "labels"
+	tasks           latest          // refreshTasks' reads; only the newest answer counts
 
 	settingsOK           core.Settings                                                      // the last settings the Service confirmed; a failed save reverts to them
 	settingsGen          uint64                                                             // bumped per settings save; only the newest one's result counts
@@ -282,12 +287,14 @@ type App struct {
 	// sidebarPull is how far a drag has gone past the sidebar's least width,
 	// and sidebarDragFrom the width the drag started from (0: no drag).
 	sidebarPull, sidebarDragFrom float32
-	sidebarW                     float32        // the sidebars' width as dragged, shared by every page; 0 until the first panel
-	slide                        func() float32 // how much of the sidebar shows as it folds and opens (slideWidth)
-	listW                        float32        // the mail list's width as dragged; 0 until the mail page shows
-	sidebarSave                  func()         // stops the pending save of a dragged width
-	latest                       string         // a newer version the update feed offers (watchLatest); "" none
-	latestInstalls               bool           // it installs itself and waits for a relaunch
+	sidebarW                     float32             // the sidebars' width as dragged, shared by every page; 0 until the first panel
+	slide                        func() float32      // how much of the sidebar shows as it folds and opens (slideWidth)
+	listW                        float32             // the mail list's width as dragged; 0 until the mail page shows
+	cal                          *calStore           // the calendar's data, apart from the state live.Bump follows
+	calPanelW                    *ui.Signal[float32] // the calendar beside mail's width as dragged; 0 until dragged
+	sidebarSave                  func()              // stops the pending save of a dragged width
+	latest                       string              // a newer version the update feed offers (watchLatest); "" none
+	latestInstalls               bool                // it installs itself and waits for a relaunch
 
 	dirty             []events.Event // events since the last refresh
 	refreshStop       func()         // the pending throttled refresh; nil when none
@@ -386,7 +393,9 @@ func New(d Deps) *App {
 	a.saveSettings = a.svc.SetSettings
 	a.writes = newWriteQueue(a)
 	a.mail = newMailPage(a)
-	a.pages = map[Page]pageView{PageMail: a.mail, PageWit: newAskPage(a), PageSettings: newSettingsPage(a), PageContacts: newContactsPage(a)}
+	a.cal = newCalStore(a)
+	a.calPanelW = ui.NewSignal(float32(0))
+	a.pages = map[Page]pageView{PageMail: a.mail, PageWit: newAskPage(a), PageSettings: newSettingsPage(a), PageContacts: newContactsPage(a), PageCalendar: newCalendarPage(a)}
 	a.pages[PageOnboarding] = newOnboarding(a, false)
 	a.pages[PageKit] = &kitPage{}
 	a.dev = d.Dev
@@ -475,6 +484,8 @@ func (a *App) load() {
 	slRead := false
 	var addressBooks []core.AddressBook
 	booksRead := false
+	var calSources []core.CalendarSource
+	calsRead := false
 	var trusted, blocked []string
 	listsRead := false
 	inbox := 0
@@ -503,6 +514,9 @@ func (a *App) load() {
 		}
 		if ab, abErr := a.svc.ListAddressBooks(ctx); abErr == nil {
 			addressBooks, booksRead = ab, true
+		}
+		if cs, csErr := a.svc.ListCalendarSources(ctx); csErr == nil {
+			calSources, calsRead = cs, true
 		}
 		// The sender lists too: listsRead says whether to take them.
 		trusted, err = a.svc.TrustedImageSenders(ctx)
@@ -596,6 +610,9 @@ func (a *App) load() {
 		}
 		if booksRead {
 			a.addressBooks = addressBooks
+		}
+		if calsRead {
+			a.calendarSources = calSources
 		}
 		if labels != nil {
 			a.labels = labels

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/ai"
@@ -258,6 +259,18 @@ type Service interface {
 	SetAddressBookCollectionEnabled(ctx context.Context, collectionID int64, enabled bool) error
 	SyncAddressBook(ctx context.Context, id int64) error
 	UpdateAddressBookAuth(ctx context.Context, id int64, password, oauthFlowID string, client core.OAuthClient) (core.AddressBook, error)
+	// Read-only CalDAV calendars (ADR 0059).
+	AddCalendarSource(ctx context.Context, in core.CalendarSourceInput) (core.CalendarSource, error)
+	CalendarEvents(ctx context.Context, from, to time.Time) ([]core.CalendarEvent, error)
+	GetCalendarEvent(ctx context.Context, id int64) (core.CalendarEventDetail, error)
+	ListCalendarSources(ctx context.Context) ([]core.CalendarSource, error)
+	ListCalendars(ctx context.Context) ([]core.Calendar, error)
+	RemoveCalendarSource(ctx context.Context, id int64) error
+	RenameCalendarSource(ctx context.Context, id int64, name string) error
+	SetCalendarShown(ctx context.Context, id int64, shown bool) error
+	SyncCalendars(ctx context.Context, id int64) error
+	UpcomingCalendarEvents(ctx context.Context, until time.Time, limit int) ([]core.CalendarEvent, error)
+	UpdateCalendarSourceAuth(ctx context.Context, id int64, password, oauthFlowID string, client core.OAuthClient) (core.CalendarSource, error)
 	CancelTrayQuit(ctx context.Context) error
 	DevPreviewSignInCode(ctx context.Context, messageID int64, link bool) error
 }
