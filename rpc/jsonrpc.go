@@ -464,7 +464,7 @@ func (c *conn) run(id uint64, rawID json.RawMessage, meth *method, ctx context.C
 		}
 		if ec, ok := v.Interface().(interface{ StreamError() error }); ok {
 			if err := ec.StreamError(); err != nil {
-				if c.endStream(sid) && c.waitRoom(ctx) {
+				if c.waitRoom(ctx) && c.endStream(sid) {
 					c.notify("$/stream.end", sid, c.opts.EncodeError(err))
 				}
 				s.stop()
@@ -481,12 +481,12 @@ func (c *conn) run(id uint64, rawID json.RawMessage, meth *method, ctx context.C
 			}
 			continue
 		}
-		if c.endStream(sid) && c.waitRoom(ctx) {
+		if c.waitRoom(ctx) && c.endStream(sid) {
 			c.notify("$/stream.end", sid, c.opts.EncodeError(err))
 		}
 		s.stop()
 	}
-	if ctx.Err() == nil && c.endStream(sid) && c.waitRoom(ctx) {
+	if ctx.Err() == nil && c.waitRoom(ctx) && c.endStream(sid) {
 		c.notify("$/stream.end", sid)
 	}
 	s.stop()

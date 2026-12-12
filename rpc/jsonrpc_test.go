@@ -318,6 +318,39 @@ func TestStreamCancelledWaitingForRoom(t *testing.T) {
 	}
 }
 
+// A stream whose end waits for room stays registered meanwhile, so a cancel
+// still reaches it: the end notice is never sent.
+func TestStreamEndCancelledWaitingForRoom(t *testing.T) {
+	tg := newTarget()
+	conn, _ := serve(t, newDispatcher(t, tg), rpc.ConnOptions{QueueMessages: 3})
+	r := newRaw(t, conn)
+	r.send(`{"jsonrpc":"2.0","id":1,"method":"Flood","params":[3]}`)
+	var res struct{ Stream uint64 }
+	if err := json.Unmarshal(r.until("1").Result, &res); err != nil {
+		t.Fatal(err)
+	}
+	// Unread, the writer holds event 0, events 1 and 2 fill the queue to its
+	// half, and the end waits.
+	wait(t, tg.floodDone, "the flood to finish")
+	time.Sleep(100 * time.Millisecond)
+	r.send(`{"jsonrpc":"2.0","method":"$/stream.cancel","params":[%d]}`, res.Stream)
+	time.Sleep(100 * time.Millisecond)
+	r.send(`{"jsonrpc":"2.0","id":2,"method":"Echo","params":["a",1]}`)
+	for {
+		m := r.recv()
+		if m.Method == "$/stream.end" {
+			t.Fatal("a cancelled stream's end was sent")
+		}
+		if string(m.ID) == "2" {
+			break
+		}
+	}
+	r.conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	if line, err := r.r.ReadBytes('\n'); err == nil {
+		t.Fatalf("after the cancel: %s", line)
+	}
+}
+
 func TestClientStreamBackpressure(t *testing.T) {
 	tg := newTarget()
 	c, _ := client(t, newDispatcher(t, tg))
