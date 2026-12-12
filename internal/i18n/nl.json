@@ -2681,5 +2681,7 @@
   "settings_shortcuts_search_all": "Alle gevonden mail in de lijst tonen",
   "settings_shortcuts_search_kind": "Soort resultaat wijzigen",
   "settings_shortcuts_search_ask": "Wit vragen",
-  "settings_shortcuts_search_close": "Sluiten"
+  "settings_shortcuts_search_close": "Sluiten",
+  "menu_format": "Opmaak",
+  "mail_action_move": "Verplaats naar"
 }

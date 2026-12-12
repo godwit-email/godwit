@@ -2681,5 +2681,7 @@
   "settings_shortcuts_search_all": "Afficher tous les mails trouvés dans la liste",
   "settings_shortcuts_search_kind": "Changer le type de résultat",
   "settings_shortcuts_search_ask": "Demander à Wit",
-  "settings_shortcuts_search_close": "Fermer"
+  "settings_shortcuts_search_close": "Fermer",
+  "menu_format": "Format",
+  "mail_action_move": "Déplacer vers"
 }

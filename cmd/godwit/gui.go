@@ -195,6 +195,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 		}
 	}
 	var frames composeFrames // the compose windows' native layers
+	var keys composeKeys     // the compose window whose body editor has the keys (Format menu); main thread
 	mygo.Bind(webui.NewComposePage(pages, webui.PageDeps{
 		WinOf: func(ctx context.Context) (int, bool) {
 			if w := mygo.CallerWindow(ctx); w != nil {
@@ -222,6 +223,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 				f.Toast(kind, text)
 			}
 		},
+		Editing: func(winID int, on bool) { mygo.RunOnMain(func() { keys.edit(winID, on) }) },
 		TitleBar: func(winID int, title, status string) {
 			if f := frames.get(winID); f != nil {
 				f.SetTitleBar(title, status)
@@ -310,7 +312,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 			}
 		}
 	}
-	windows = webui.NewWindows(pages, func(int64) webui.Window { return newComposeWindow(windows, pages, &cas, &frames, composeView) }, askUnsaved)
+	windows = webui.NewWindows(pages, func(int64) webui.Window { return newComposeWindow(windows, pages, &cas, &frames, &keys, composeView) }, askUnsaved)
 	mygo.App.WhenReady(func() {
 		lang := "en"
 		if preferred := mygo.App.PreferredLanguages(); len(preferred) > 0 {
@@ -506,18 +508,29 @@ func gui(ctx context.Context, dataDir, open string) int {
 					compose := func(*mygo.MenuItem, *mygo.Window) { a.Compose() }
 					mail := &mailMenus{focused: win.IsFocused()}
 					runMenu := func(cmd app.MenuCommand) { a.OnUI(func() { a.RunMenuCommand(cmd) }) }
-					if runtime.GOOS == "darwin" { // only the macOS menu bar follows the window
+					if runtime.GOOS == "darwin" { // only the macOS menu bar follows the windows
 						a.OnMenuState(mail.update)
 						win.OnFocus(func() { mail.focus(true) })
 						win.OnBlur(func() { mail.focus(false) })
+						keys.on = mail.setFormat
+						mail.setFormat(keys.target())
 					}
-					updateMenu := func() {
+					format := func(id int, cmd string) {
+						if w := mygo.WindowByID(id); w != nil {
+							if err := webui.Format.Emit(w, cmd); err != nil {
+								log.Printf("format in compose window %d: %v", id, err)
+							}
+						}
+					}
+					move := func(folder int64) { a.OnUI(func() { a.RunMenuMove(folder) }) }
+					var updateMenu func()
+					updateMenu = func() {
 						openSettings := func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.OpenSettings() }
 						shortcuts := &mygo.MenuItem{Label: i18n.T("settings.shortcuts"), Click: func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.OpenShortcuts() }}
 						if runtime.GOOS == "darwin" {
 							// The commands that act on the main window follow what it shows
 							// (mailMenus); Compose and Close act anywhere.
-							mail.menu, mail.cmds, mail.shown = nil, nil, nil
+							mail.menu, mail.cmds, mail.shown, mail.rebuild = nil, nil, nil, nil
 							fileMenu := append([]*mygo.MenuItem{{Label: i18n.T("mail.compose"), Accelerator: "CmdOrCtrl+N", Click: compose}},
 								mail.items(fileCmds, runMenu)...)
 							fileMenu = append(fileMenu, mygo.Separator(), &mygo.MenuItem{Role: mygo.RoleClose})
@@ -546,12 +559,13 @@ func gui(ctx context.Context, dataDir, open string) int {
 								{Role: mygo.RoleEditMenu},
 								{Label: i18n.T("menu.view"), Submenu: viewMenu},
 								{Label: i18n.T("menu.mailbox"), Submenu: mailboxMenu},
-								{Label: i18n.T("menu.message"), Submenu: mail.items(messageCmds, runMenu)},
+								{Label: i18n.T("menu.message"), Submenu: slices.Insert(mail.items(messageCmds, runMenu), moveAt(messageCmds), mail.moveItem(move))},
+								{Label: i18n.T("menu.format"), Submenu: mail.formatItems(format)},
 								{Label: i18n.T("menu.go"), Submenu: mail.items(goCmds, runMenu)},
 								{Role: mygo.RoleWindowMenu, Submenu: windowMenu(plat.ShowWindow)},
 								{Role: mygo.RoleHelp, Submenu: []*mygo.MenuItem{shortcuts}}, // AppKit adds its search field
 							})
-							mail.menu = bar
+							mail.menu, mail.rebuild = bar, updateMenu
 							mygo.App.SetMenu(bar)
 						} else {
 							// Windows and Linux (invoked via Alt / F10): standard File / Edit / View / Godwit menu.
