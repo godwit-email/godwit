@@ -47,6 +47,10 @@ type settingsPage struct {
 
 	diagnostics string // 复制诊断信息's text, read off the UI thread, for the next frame to copy
 
+	// scroll keeps where the page shows its content as it is made anew
+	// (every Bump), by section: another section starts at its top.
+	scroll kit.ScrollKeeper
+
 	// accounts
 	forms         map[int64]*accountForm
 	usage         map[int64]int64    // attachment cache bytes per account; absent until read
@@ -339,7 +343,7 @@ func (p *settingsPage) content(th *ui.Theme) {
 			p.rules.editor()
 			return
 		}
-		ui.ScrollView().Style(style.Grow(1)).Children(func() {
+		p.scroll.Track(ui.ScrollView().Style(style.Grow(1)), sec).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(th.Space(8))).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(theme.SettingsMaxWidth), style.AlignSelf(style.Center), style.Gap(th.Space(8))).Children(func() {
 					switch {

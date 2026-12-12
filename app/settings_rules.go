@@ -36,8 +36,9 @@ type rulesView struct {
 	deleteOpen bool       // its dialog's: kit.Dialog times its fade by this address, so it must outlive the frame
 
 	editing bool
-	edit    core.Rule // the rule in the editor; ID 0 a new one
-	menu    bool      // the add-action menu is open
+	edit    core.Rule        // the rule in the editor; ID 0 a new one
+	scroll  kit.ScrollKeeper // the editor's scrolling, as it is made anew
+	menu    bool             // the add-action menu is open
 
 	folders map[int64][]core.Folder // every account's, for folder conditions: the mail page's are not refreshed here
 
@@ -688,6 +689,7 @@ func (v *rulesView) openEditor(r core.Rule) {
 	r.Confirmed = slices.Clone(r.Confirmed)
 	v.closeEditor()
 	v.editing, v.edit, v.custom = true, r, nil
+	v.scroll.Reset() // opened, it starts at its top
 }
 
 // cloneConds copies conditions and their groups: the editor writes to its own.
