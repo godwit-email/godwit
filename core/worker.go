@@ -413,6 +413,10 @@ func (aw *accountWatch) touched() []backend.FolderRef {
 		out = nil
 	}
 	aw.anywhere, aw.seen = false, nil
+	select { // a token sent after the caller took one: out already has what it marks
+	case <-aw.updates:
+	default:
+	}
 	return out
 }
 
@@ -461,11 +465,11 @@ func (aw *accountWatch) start(ctx context.Context, s *Service, id int64, fullBy 
 					aw.seen = append(aw.seen, f)
 				}
 			}
-			aw.mu.Unlock()
-			select {
+			select { // under mu, so touched drains it with what it marks
 			case updates <- struct{}{}:
 			default:
 			}
+			aw.mu.Unlock()
 		})
 	}()
 	// Watch wakes once as it starts watching; one that cannot push, or fails
