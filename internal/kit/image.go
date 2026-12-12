@@ -4,10 +4,13 @@ import "github.com/egoist/mygo/ui"
 
 // MaxBitmapSide bounds either side of a bitmap decoded from what comes
 // from outside: a page's screenshot, an image uploaded or fetched. A GPU
-// renderer makes one texture of the bitmap, and Metal aborts the process
-// past 16,384 pixels a side, which MyGo does not check: a long mail's
-// page, screenshot under a frosted dialog, was 1,392 × 20,214 pixels
-// (112 MB). Half the Metal limit keeps a margin, and the memory lower.
+// renderer makes one texture of the bitmap: a long mail's page, screenshot
+// under a frosted dialog, was 1,392 × 20,214 pixels (112 MB), and MyGo
+// before 1.0.0-beta.11 gave it to Metal as it was, past its 16,384-pixel
+// limit, which aborted the process. MyGo now scales such a bitmap down to
+// the GPU's limit as it uploads it, but only after all its pixels were
+// decoded and held. 8,192 is within Metal's and D3D11's limits (8,192
+// below feature level 11), and keeps the memory lower.
 const MaxBitmapSide = 8192
 
 // AvatarMaxSide bounds an avatar's or an account icon's pixels. The
