@@ -1,6 +1,7 @@
 package live
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -76,6 +77,41 @@ func TestPageRemakesButNotWhenTyping(t *testing.T) {
 	}
 }
 
+// PageOn reads its key as a Page would be made, never as text is typed
+// beside it, and is made anew only as the key changes.
+func TestPageOnReadsItsKeyOnlyAsAPageIsMade(t *testing.T) {
+	reads, made, draft, key := 0, 0, "", 0
+	var field *ui.Signal[string]
+	tt := ui.NewTester(func() {
+		ui.Column().Children(func() {
+			field = Sig(&draft)
+			ui.TextInput(field)
+			PageOn(func() int { reads++; return key }, func(int) { made++ })
+			ui.Button("same").OnClick(func() { Bump() })
+			ui.Button("next").OnClick(func() { key++; Bump() })
+		})
+	}, 200, 200)
+	tt.Frame()
+	r := reads
+	field.Set("x")
+	tt.Frame()
+	if draft != "x" {
+		t.Fatalf("the text was lost: %q", draft)
+	}
+	if err := tt.Click("same"); err != nil {
+		t.Fatal(err)
+	}
+	if reads != r+1 || made != 1 {
+		t.Errorf("typing, then a Bump, read the key %d times and made it %d times, want 1 (the Bump's) and 1", reads-r, made)
+	}
+	if err := tt.Click("next"); err != nil {
+		t.Fatal(err)
+	}
+	if made != 2 {
+		t.Errorf("a new key made it %d times, want 2", made)
+	}
+}
+
 // A posted function that Typed is not Bumped after: its text reaches the
 // bindings, and the Page stays.
 func TestPostThatTypedKeepsThePage(t *testing.T) {
@@ -126,5 +162,68 @@ func TestSyncInHandlerStillBumps(t *testing.T) {
 	}
 	if _, ok := tt.Find("closed"); !ok || open {
 		t.Fatalf("open %v; the binding did not follow", open)
+	}
+}
+
+// Functions posted into the window, as the app's are, Bump once in the
+// next frame for all that ran before it: a burst of results makes a Page
+// anew once.
+func TestPostsInTheWindowBumpOncePerFrame(t *testing.T) {
+	made, text := 0, ""
+	var c *ui.Context
+	tt := ui.NewTester(func() {
+		c = ui.Current()
+		Page(func() { made++ })
+		ui.Text(F(func() string { return text }))
+	}, 200, 200)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	post := Post(func(f func()) { c.Post(f) })
+	for i := range 5 {
+		post(func() { text = fmt.Sprint("r", i) })
+	}
+	tt.Frame()
+	if made != 2 || !tt.HasText("r4") {
+		t.Fatalf("five posts made the page %d times, want 2; texts %q", made, tt.Texts())
+	}
+	// A typed post after one that changed the shape still remakes it.
+	post(func() { text = "shape" })
+	post(func() { text = "typed"; Typed() })
+	tt.Frame()
+	if made != 3 || !tt.HasText("typed") {
+		t.Fatalf("made %d times, want 3; texts %q", made, tt.Texts())
+	}
+	// Unchanged: no Bump at all.
+	before := Rev()
+	post(func() { Unchanged() })
+	tt.Frame()
+	if made != 3 || Rev() != before {
+		t.Fatalf("an unchanged post made the page (%d) or bumped (%d → %d)", made, before, Rev())
+	}
+	// No frames come while the window is hidden: a post Bumps at once.
+	tt.SetWindowHidden(true)
+	tt.Frame()
+	post(func() { text = "hidden" })
+	tt.Frame()
+	if made != 4 {
+		t.Fatalf("a post in a hidden window made the page %d times, want 4", made)
+	}
+}
+
+// A Topic's Bump runs its readers and makes no Page anew.
+func TestTopicWakesOnlyItsReaders(t *testing.T) {
+	made, status := 0, "idle"
+	topic := NewTopic()
+	tt := ui.NewTester(func() {
+		Page(func() { made++ })
+		ui.Text(F(func() string { topic.Get(); return status }))
+	}, 200, 200)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	status = "syncing"
+	topic.Bump() // outside the window, as a test's own code: it runs in it
+	tt.Frame()
+	if made != 1 || !tt.HasText("syncing") {
+		t.Fatalf("made %d, texts %q", made, tt.Texts())
 	}
 }
