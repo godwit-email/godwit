@@ -172,7 +172,7 @@ func (p *mailPage) draftPane() {
 	info := p.draftView[d.ID]
 	col.Children(func() {
 		p.draftBar(d, info)
-		ui.ScrollView().Style(style.Grow(1)).Children(func() {
+		p.draftScroll.Track(ui.ScrollView().Style(style.Grow(1)), d.ID).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(th.Space(5), th.Space(7))).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.MaxWidth(p.a.readerMaxWidth()), style.AlignSelf(style.Center), style.Gap(th.Space(4))).Children(func() { // the reader's column
 					kit.Text(cmp.Or(d.Subject, i18n.T("mail.no_subject")), t.Text.Xl).Style(style.FontWeight(600))

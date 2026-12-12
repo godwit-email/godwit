@@ -1461,7 +1461,7 @@ func (p *settingsPage) uploadAccountIcon() {
 		if data, err = os.ReadFile(path); err != nil {
 			return err
 		}
-		ct := "image/png" // any bitmap: DecodeBitmap sniffs
+		ct := "image/png" // any bitmap: decoding sniffs
 		if strings.EqualFold(filepath.Ext(path), ".svg") {
 			ct = "image/svg+xml"
 		}

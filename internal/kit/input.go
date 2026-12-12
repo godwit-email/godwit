@@ -304,6 +304,11 @@ func keepFocus(el ui.Element, value any) { keepFocusAt(el, FieldOf(value), caret
 // with the focus: typing goes on where it was, not at the end.
 func keepText(el ui.Element, value any, c caret) { keepFocusAt(el, FieldOf(value), c) }
 
+// handover is how a control made anew takes the focus over: the focus was
+// there already, so no scroll container moves to show it, as the user may have
+// scrolled away from the control that has it.
+var handover = ui.FocusOptions{PreventScroll: true}
+
 // KeepFocus gives el the focus if the control that had it as el was made
 // stood for the same field, and follows the focus from then on: a control
 // made anew, as its page is, takes the focus over. field is any comparable
@@ -324,7 +329,7 @@ func keepFocusAt(el ui.Element, field any, cr caret) {
 		}
 		c.Post(func() { // once mounted: focusing while made moves the focus mid-build
 			if focused.gen == gen { // no control took the focus meanwhile
-				el.Focus()
+				el.Focus(handover)
 				if had {
 					cr.set(start, end)
 				}

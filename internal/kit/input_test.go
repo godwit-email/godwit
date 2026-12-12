@@ -390,3 +390,87 @@ func TestInputKeepsCaretWhenMadeAnew(t *testing.T) {
 		t.Fatalf("typed after the field was made anew: %q", got)
 	}
 }
+
+// The control made in place of the one with the focus takes it over as its
+// page is made anew without scrolling to it: the user scrolled away from the
+// control, and a page made anew in the background must not bring them back.
+func TestKeepFocusDoesNotScroll(t *testing.T) {
+	rev := ui.NewSignal(0)
+	tt := ui.NewTester(themed(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.DynamicOn(rev.Get, func(int) {
+				ui.ScrollView().Style(s.Height(200)).Children(func() {
+					ui.Text("first").Style(s.NoShrink(true))
+					ui.Box().Style(s.Height(400), s.NoShrink(true))
+					row := ui.Box().Focusable().Label("row").Style(s.Width(100), s.Height(20), s.NoShrink(true))
+					KeepFocus(row, "the row")
+					ui.Box().Style(s.Height(100), s.NoShrink(true))
+				})
+			})
+		})
+	}), 300, 220)
+	if err := tt.Focus("row"); err != nil { // scrolls it into view
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Scroll(ui.Point{X: 100, Y: 100}, 0, -100000) // back to the top: the row is out of view
+	tt.Frame()
+	first, _ := tt.Find("first")
+	for r := 1; r <= 3; r++ {
+		rev.Set(r)
+		tt.Frame()
+		if got, _ := tt.Find("first"); got.Y != first.Y {
+			t.Fatalf("made anew %d times: the page scrolled to its focused control, the top text moved from %v to %v", r, first.Y, got.Y)
+		}
+		if !tt.Focused("row") {
+			t.Fatalf("made anew %d times: the row lost the focus", r)
+		}
+	}
+}
+
+// A text field made anew takes the caret over with the focus, and the page
+// stays where the user scrolled it, away from the field: setting the caret
+// scrolls no container around the field either.
+func TestInputKeepsCaretWithoutScrolling(t *testing.T) {
+	was := FieldOf
+	FieldOf = func(any) any { return "the field" }
+	t.Cleanup(func() { FieldOf = was })
+	rev := ui.NewSignal(0)
+	value := ui.NewSignal("hello world")
+	var in *ui.TextInputElement
+	tt := ui.NewTester(themed(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.DynamicOn(rev.Get, func(int) {
+				ui.ScrollView().Style(s.Height(200)).Children(func() {
+					ui.Text("first").Style(s.NoShrink(true))
+					ui.Box().Style(s.Height(400), s.NoShrink(true))
+					in = Input(value, InputOpts{})
+					in.Label("name")
+					ui.Box().Style(s.Height(100), s.NoShrink(true))
+				})
+			})
+		})
+	}), 300, 220)
+	if err := tt.Focus("name"); err != nil { // scrolls it into view
+		t.Fatal(err)
+	}
+	tt.Frame()
+	in.SetTextSelection(5, 5)
+	tt.Frame()
+	tt.Scroll(ui.Point{X: 100, Y: 100}, 0, -100000) // back to the top: the field is out of view
+	tt.Frame()
+	first, _ := tt.Find("first")
+	for r := 1; r <= 3; r++ {
+		rev.Set(r)
+		tt.Frame()
+		tt.Frame()
+		if got, _ := tt.Find("first"); got.Y != first.Y {
+			t.Fatalf("made anew %d times: the page scrolled to its focused field, the top text moved from %v to %v", r, first.Y, got.Y)
+		}
+	}
+	tt.Type("X")
+	tt.Frame()
+	if got := value.Peek(); got != "helloX world" {
+		t.Fatalf("typed after the field was made anew: %q", got)
+	}
+}

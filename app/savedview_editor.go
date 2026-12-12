@@ -34,6 +34,8 @@ type viewEditor struct {
 	templates  []core.ViewTemplate
 	iconOpen   bool
 
+	scroll kit.ScrollKeeper // the form's scrolling, as the editor is made anew
+
 	prev       *core.ViewContents
 	prevKey    string
 	prevStop   func()
@@ -278,7 +280,7 @@ func (e *viewEditor) view() {
 	live.Prepare(e.schedulePreview) // typing too: the preview follows as it pauses
 	problem := live.F(e.problem)
 	ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Stretch)).Children(func() {
-		ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)).Children(func() {
+		e.scroll.Track(ui.ScrollView().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0)), e.box.ID).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(theme.ContentMaxWidth), style.Padding(th.Space(8)), style.Gap(th.Space(6))).Children(func() {
 				pageHeading(title, sub, func() {
 					ui.Row().Style(style.Align(style.Center), style.Gap(th.Space(2))).Children(func() {
