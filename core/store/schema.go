@@ -1130,6 +1130,9 @@ var Migrations = [][]string{{
 	// From menu lists the aliases used last.
 	`CREATE TABLE simplelogin_sent (alias TEXT PRIMARY KEY, at INTEGER NOT NULL)`,
 }, {
+	// The sending server's own username; '' signs in with username.
+	`ALTER TABLE accounts ADD COLUMN send_username TEXT NOT NULL DEFAULT ''`,
+}, {
 	`ALTER TABLE accounts ADD COLUMN imap_poll_minutes INTEGER NOT NULL DEFAULT 0 CHECK (imap_poll_minutes IN (0, 1, 5, 15))`,
 }}
 

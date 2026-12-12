@@ -303,10 +303,10 @@ func gui(ctx context.Context, dataDir, open string) int {
 	}
 	mygo.Bind(webui.NewSignaturePage(sig))
 	var cas cascade
-	composeView := func(f *app.ComposeFrame) func(*ui.Context) {
-		return func(c *ui.Context) {
+	composeView := func(f *app.ComposeFrame) func() {
+		return func() {
 			if a != nil { // a compose window opens from the App, which is there by then
-				a.ComposeView(f)(c)
+				a.ComposeView(f)()
 			}
 		}
 	}
@@ -443,7 +443,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 					plat.win, plat.makeBody = win, plat.newReaderShell
 					// The Wit page is registered before it loads (loadAfterSetup):
 					// its first call finds its role.
-					if v, err := win.NewWebView(mygo.WebViewOptions{Transparent: true}); err != nil {
+					if v, err := win.NewWebView(pageViewOptions(runtime.GOOS)); err != nil {
 						log.Printf("the Wit page: %v", err) // the Ask page shows no content
 					} else if err := loadAfterSetup(func() {
 						lockPage(v.Page())
@@ -504,12 +504,25 @@ func gui(ctx context.Context, dataDir, open string) int {
 					})
 
 					compose := func(*mygo.MenuItem, *mygo.Window) { a.Compose() }
+					mail := &mailMenus{focused: win.IsFocused()}
+					runMenu := func(cmd app.MenuCommand) { a.OnUI(func() { a.RunMenuCommand(cmd) }) }
+					if runtime.GOOS == "darwin" { // only the macOS menu bar follows the window
+						a.OnMenuState(mail.update)
+						win.OnFocus(func() { mail.focus(true) })
+						win.OnBlur(func() { mail.focus(false) })
+					}
 					updateMenu := func() {
 						openSettings := func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.OpenSettings() }
+						shortcuts := &mygo.MenuItem{Label: i18n.T("settings.shortcuts"), Click: func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.OpenShortcuts() }}
 						if runtime.GOOS == "darwin" {
-							// The Mail menu stands in for File, which on macOS holds Close (⌘W).
-							mailMenu := []*mygo.MenuItem{{Label: i18n.T("mail.compose"), Accelerator: "CmdOrCtrl+N", Click: compose},
-								mygo.Separator(), {Role: mygo.RoleClose}}
+							// The commands that act on the main window follow what it shows
+							// (mailMenus); Compose and Close act anywhere.
+							mail.menu, mail.cmds, mail.shown = nil, nil, nil
+							fileMenu := append([]*mygo.MenuItem{{Label: i18n.T("mail.compose"), Accelerator: "CmdOrCtrl+N", Click: compose}},
+								mail.items(fileCmds, runMenu)...)
+							fileMenu = append(fileMenu, mygo.Separator(), &mygo.MenuItem{Role: mygo.RoleClose})
+							mailboxMenu := append([]*mygo.MenuItem{{Label: i18n.T("shell.sync.all"), Accelerator: "CmdOrCtrl+Shift+N", Click: func(*mygo.MenuItem, *mygo.Window) { a.SyncAll() }},
+								mygo.Separator()}, mail.items(mailboxCmds, runMenu)...)
 							appMenu := []*mygo.MenuItem{
 								{Role: mygo.RoleAbout},
 								mygo.Separator(),
@@ -526,12 +539,20 @@ func gui(ctx context.Context, dataDir, open string) int {
 							if !packaged() { // the Store updates the MSIX
 								appMenu = slices.Insert(appMenu, 3, updater.MenuItem())
 							}
-							mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+							viewMenu := append(mail.items(viewCmds, runMenu), mygo.Separator(), &mygo.MenuItem{Role: mygo.RoleToggleFullScreen})
+							bar := mygo.NewMenu([]*mygo.MenuItem{
 								{Label: "Godwit", Submenu: appMenu}, // the first menu is the app's, named by the bundle
-								{Label: i18n.T("shell.nav.mail"), Submenu: mailMenu},
+								{Label: i18n.T("menu.file"), Submenu: fileMenu},
 								{Role: mygo.RoleEditMenu},
-								{Role: mygo.RoleWindowMenu},
-							}))
+								{Label: i18n.T("menu.view"), Submenu: viewMenu},
+								{Label: i18n.T("menu.mailbox"), Submenu: mailboxMenu},
+								{Label: i18n.T("menu.message"), Submenu: mail.items(messageCmds, runMenu)},
+								{Label: i18n.T("menu.go"), Submenu: mail.items(goCmds, runMenu)},
+								{Role: mygo.RoleWindowMenu, Submenu: windowMenu(plat.ShowWindow)},
+								{Role: mygo.RoleHelp, Submenu: []*mygo.MenuItem{shortcuts}}, // AppKit adds its search field
+							})
+							mail.menu = bar
+							mygo.App.SetMenu(bar)
 						} else {
 							// Windows and Linux (invoked via Alt / F10): standard File / Edit / View / Godwit menu.
 							fileMenu := []*mygo.MenuItem{
@@ -549,6 +570,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 								{Role: mygo.RoleToggleFullScreen},
 							}
 							aboutMenu := []*mygo.MenuItem{
+								shortcuts,
 								{Label: i18n.T("settings.about"), Click: func(*mygo.MenuItem, *mygo.Window) { plat.ShowWindow(); a.OpenAbout() }},
 							}
 							if !packaged() {

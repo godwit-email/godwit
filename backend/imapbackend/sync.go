@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -58,7 +59,8 @@ type syncer struct {
 }
 
 // Sync runs one sync round: the folder list, then each folder's new mail,
-// backfill and flags snapshot, in LIST order. A folder the server refuses is
+// backfill and flags snapshot (RoleInbox first on non-Gmail accounts, then the
+// rest in LIST order). A folder the server refuses is
 // skipped, so it cannot hold back the others' arrivals round after round; its
 // refusal comes back as a backend.FolderError, and a broken connection still
 // stops the round.
@@ -76,14 +78,44 @@ func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit fun
 	if req.Older > 0 {
 		return s.older(ctx)
 	}
-	folders, err := s.folders(ctx)
-	if err != nil {
-		return false, err
+	var folders []*folder
+	if req.Only != nil && !s.gmail && allKnown(req.Only, req.Folders) {
+		folders = make([]*folder, 0, len(req.Only))
+		seen := make(map[backend.FolderRef]bool, len(req.Only))
+		for _, ref := range req.Only {
+			if seen[ref] {
+				continue
+			}
+			seen[ref] = true
+			var role backend.Role
+			if strings.EqualFold(string(ref), "INBOX") {
+				role = backend.RoleInbox
+			}
+			folders = append(folders, newFolder(string(ref), role, req.Folders[ref]))
+		}
+	} else {
+		folders, err = s.folders(ctx)
+		if err != nil {
+			return false, err
+		}
 	}
 	if s.gmail {
 		if err := s.identify(ctx, folders); err != nil {
 			return false, err
 		}
+	} else {
+		// Sync the inbox before other folders so new inbox arrivals appear
+		// immediately instead of waiting behind every other folder.
+		slices.SortStableFunc(folders, func(a, b *folder) int {
+			ai, bi := a.role == backend.RoleInbox, b.role == backend.RoleInbox
+			if ai == bi {
+				return 0
+			}
+			if ai {
+				return -1
+			}
+			return 1
+		})
 	}
 	var refused error
 	for _, f := range folders {
@@ -106,6 +138,18 @@ func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit fun
 		return s.more, s.keepInAllMail(ctx, folders)
 	}
 	return s.more, nil
+}
+
+func allKnown(only []backend.FolderRef, known map[backend.FolderRef]backend.FolderState) bool {
+	if len(only) == 0 {
+		return false
+	}
+	for _, ref := range only {
+		if _, ok := known[ref]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // folders reports the server's selectable folders and those gone, in one
@@ -164,7 +208,7 @@ func (s *syncer) folder(ctx context.Context, f *folder) error {
 	if err := s.backfill(ctx, f, sel.NumMessages); err != nil {
 		return err
 	}
-	return s.snapshot(f)
+	return s.snapshot(ctx, f)
 }
 
 // put commits changes and, when not nil, the folder's state.
@@ -505,11 +549,12 @@ func (s *syncer) backfillRange(ctx context.Context, f *folder) error {
 
 // snapshot reports the flags of 1:last UID, which local storage diffs for
 // changed flags and expunged locations. Nothing unless the FETCH completed:
-// a missing UID might only mean a dropped connection.
+// a missing UID might only mean a dropped connection. A UID the FETCH
+// returned that local storage lacks is imported (fillGaps).
 // shortcut: refetches every FLAGS each round, a cost that grows with the
 // folder; switch to CONDSTORE/QRESYNC (FlagsChanged, MessageGone) when large
 // folders make rounds slow or the traffic shows up in error reports.
-func (s *syncer) snapshot(f *folder) error {
+func (s *syncer) snapshot(ctx context.Context, f *folder) error {
 	if f.last == 0 {
 		return nil
 	}
@@ -523,7 +568,16 @@ func (s *syncer) snapshot(f *folder) error {
 	for _, b := range bufs {
 		snap.Messages[f.ref(uint32(b.UID))] = flagsOf(b.Flags)
 	}
-	return s.put(f, []backend.Change{snap}, false)
+	if err := s.put(f, []backend.Change{snap}, false); err != nil {
+		return err
+	}
+	var on []imap.UID
+	for _, b := range bufs {
+		if !slices.Contains(b.Flags, imap.FlagDeleted) {
+			on = append(on, b.UID)
+		}
+	}
+	return s.fillGaps(ctx, f, on)
 }
 
 // identify gives Gmail X-GM-MSGIDs to the locations local storage holds

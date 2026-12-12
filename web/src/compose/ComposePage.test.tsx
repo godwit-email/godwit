@@ -151,6 +151,56 @@ async function pickAccount(email: string) {
   await userEvent.click(screen.getByRole("button", { name: "发件账户" }));
 }
 
+test("shows the sanitized quoted HTML and embedded images in an isolated preview", async () => {
+  const quoteHtml = '<p style="color:red">Receipt</p><img src="data:image/png;base64,AAAA">';
+  vi.mocked(api.load).mockResolvedValue({ ...state, quoteHtml });
+  render(<ComposePage />);
+  await body();
+  await userEvent.click(screen.getByRole("button", { name: "显示引用的原邮件（助手只读）" }));
+  const preview = screen.getByTitle("显示引用的原邮件（助手只读）");
+  expect(preview.tagName).toBe("IFRAME");
+  expect(preview).toHaveAttribute("sandbox", "");
+  expect(preview.getAttribute("srcdoc")).toContain(quoteHtml);
+  expect(preview.getAttribute("srcdoc")).toContain(
+    "default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+  );
+  expect(document.querySelector('img[src^="data:"]')).toBeNull();
+});
+
+test("the quote preview follows the page's appearance", async () => {
+  vi.mocked(api.load).mockResolvedValue({ ...state, quoteHtml: "<p>Receipt</p>" });
+  render(<ComposePage />);
+  await body();
+  await userEvent.click(screen.getByRole("button", { name: "显示引用的原邮件（助手只读）" }));
+  const preview = screen.getByTitle("显示引用的原邮件（助手只读）");
+  expect(preview.getAttribute("srcdoc")).toContain("color-scheme:light");
+  act(() => h.theme?.({ ...theme, mode: "dark", dark: { "--foreground": "oklch(0.985 0 0)" } }));
+  await waitFor(() =>
+    expect(preview.getAttribute("srcdoc")).toContain(
+      "color-scheme:dark;color:oklch(0.985 0 0);background:transparent",
+    ),
+  );
+  expect(preview.style.colorScheme).toBe("dark");
+});
+
+test("a dark page shows a quote with its own colours on a light canvas", async () => {
+  vi.mocked(api.load).mockResolvedValue({
+    ...state,
+    quoteHtml: '<table style="background:#ffffff"><tr><td><p>Total</p></td></tr></table>',
+  });
+  render(<ComposePage />);
+  await body();
+  await userEvent.click(screen.getByRole("button", { name: "显示引用的原邮件（助手只读）" }));
+  const preview = screen.getByTitle("显示引用的原邮件（助手只读）");
+  act(() => h.theme?.({ ...theme, mode: "dark", dark: { "--foreground": "oklch(0.985 0 0)" } }));
+  await waitFor(() =>
+    expect(preview.getAttribute("srcdoc")).toContain(
+      "color-scheme:light;color:#000;background:#fff",
+    ),
+  );
+  expect(preview.style.colorScheme).toBe("light");
+});
+
 test("loads the draft", async () => {
   render(<ComposePage />);
   expect(await body()).toHaveValue("正文");

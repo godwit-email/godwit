@@ -318,6 +318,43 @@ function AdjustInput({
   );
 }
 
+/**
+ * The page's colour scheme and text colour as applyTheme set them, following them: the quote's
+ * iframe inherits neither, so its srcdoc gets them (a value goes in only if it can't leave its
+ * declaration).
+ */
+const pageColors = () => {
+  const root = document.documentElement;
+  const fg = getComputedStyle(root).getPropertyValue("--foreground").trim();
+  return {
+    scheme: root.classList.contains("dark") ? ("dark" as const) : ("light" as const),
+    fg: /^[#\w\s(),.%/+-]+$/.test(fg) ? fg : "CanvasText",
+  };
+};
+
+/**
+ * Whether the sanitized quote sets its own text or background colours. A dark page's light text
+ * would meet those unadapted (white on a receipt's white table), and the sandboxed frame can't be
+ * adapted like the reader's, so such a quote is shown on a light canvas instead.
+ */
+const authoredColors = (html: string) =>
+  /\bbgcolor\s*=|\b(?:color|background(?:-color|-image)?)\s*:/i.test(html);
+
+function usePageColors(): { scheme: "light" | "dark"; fg: string } {
+  const [colors, setColors] = useState(pageColors);
+  useEffect(() => {
+    const mo = new MutationObserver(() =>
+      setColors((c) => {
+        const n = pageColors();
+        return n.scheme === c.scheme && n.fg === c.fg ? c : n;
+      }),
+    );
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "style"] });
+    return () => mo.disconnect();
+  }, []);
+  return colors;
+}
+
 function Compose({
   state,
   saver,
@@ -349,7 +386,13 @@ function Compose({
   const [fromProgram, setFromProgram] = useState(state.fromProgram); // ADR 0043: check before sending
   const [signature, setSignature] = useState(sigOf(state));
   const [quote, setQuote] = useState(state.quote);
+  const [quoteHtml, setQuoteHtml] = useState(state.quoteHtml ?? "");
   const [showQuote, setShowQuote] = useState(false);
+  const quoteColors = usePageColors();
+  const quoteCanvas =
+    quoteColors.scheme === "dark" && authoredColors(quoteHtml)
+      ? { scheme: "light", fg: "#000", bg: "#fff" }
+      : { ...quoteColors, bg: "transparent" };
   const [attachments, setAttachments] = useState<Attachment[]>(state.attachments);
   const [tooLarge, setTooLarge] = useState<string[]>([]);
   const [failed, setFailed] = useState<string[]>([]);
@@ -480,6 +523,7 @@ function Compose({
       setFromProgram(l.fromProgram);
       setSignature(sigOf(l));
       setQuote(l.quote);
+      setQuoteHtml(l.quoteHtml ?? "");
       setAttachments(l.attachments);
       if ("images" in l) addImages(l.images);
       setSavedAt(fmt(new Date(l.updatedAt)));
@@ -915,6 +959,7 @@ function Compose({
         setFromProgram(l.fromProgram);
         setSignature(sigOf(l));
         setQuote(l.quote);
+        setQuoteHtml(l.quoteHtml ?? "");
         setAttachments(l.attachments);
         addImages(l.images);
       });
@@ -997,7 +1042,18 @@ function Compose({
             />
             {t("compose.quote.show")}
           </Button>
-          {showQuote && <div className="mt-2 whitespace-pre-wrap border-l-2 pl-3">{quote}</div>}
+          {showQuote &&
+            (quoteHtml ? (
+              <iframe
+                title={t("compose.quote.show")}
+                sandbox=""
+                className="mt-2 h-80 w-full border-l-2 pl-3"
+                style={{ colorScheme: quoteCanvas.scheme }} // as the srcdoc's, else the canvas is opaque
+                srcDoc={`<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="referrer" content="no-referrer"><style>html{color-scheme:${quoteCanvas.scheme};color:${quoteCanvas.fg};background:${quoteCanvas.bg}}</style></head><body>${quoteHtml}</body></html>`}
+              />
+            ) : (
+              <div className="mt-2 whitespace-pre-wrap border-l-2 pl-3">{quote}</div>
+            ))}
         </div>
       )}
     </>
