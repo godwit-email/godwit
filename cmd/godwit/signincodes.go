@@ -434,7 +434,7 @@ func signInAvatar(ctx context.Context, svc backendService, id int64) ui.ImageSou
 	if av.Format == "svg" {
 		img, err = ui.ParseSVG(av.Data)
 	} else {
-		img, err = ui.DecodeBitmap(av.Data)
+		img, err = kit.DecodeBitmap(av.Data, kit.AvatarMaxSide)
 	}
 	if err != nil {
 		log.Printf("sign-in code avatar: %v", err)

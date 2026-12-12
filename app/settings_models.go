@@ -1266,7 +1266,7 @@ func avatarImage(av core.Avatar) (ui.ImageSource, error) {
 	if av.Format == "svg" {
 		return ui.ParseSVG(av.Data)
 	}
-	return ui.DecodeBitmap(av.Data)
+	return kit.DecodeBitmap(av.Data, kit.AvatarMaxSide)
 }
 
 // listRow is a clickable row of a bordered list; i > 0 draws a divider above it.

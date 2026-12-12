@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/internal/i18n"
+	"github.com/godwit-email/godwit/internal/kit"
 	"github.com/godwit-email/godwit/internal/theme"
 )
 
@@ -273,6 +274,23 @@ func TestSignInAvatarUsesInterface(t *testing.T) {
 	}
 	if gotID != 42 || gotRemote {
 		t.Fatalf("SenderAvatar(%d, %v), want (42, false)", gotID, gotRemote)
+	}
+}
+
+func TestSignInAvatarBitmapWithinAvatarSize(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewNRGBA(image.Rect(0, 0, 1024, 1024))); err != nil {
+		t.Fatal(err)
+	}
+	svc := fakePlatformSvc{avatar: func(context.Context, int64, bool) (core.Avatar, error) {
+		return core.Avatar{Format: "png", Data: b.Bytes()}, nil
+	}}
+	img := signInAvatar(context.Background(), svc, 42)
+	if img == nil {
+		t.Fatal("expected decoded PNG avatar")
+	}
+	if w, h := ui.ImageSize(img); int(w) != kit.AvatarMaxSide || int(h) != kit.AvatarMaxSide {
+		t.Fatalf("a 1,024-pixel avatar shows at %.0f × %.0f, want %d a side", w, h, kit.AvatarMaxSide)
 	}
 }
 
