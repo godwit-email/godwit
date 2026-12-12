@@ -15,6 +15,7 @@ import (
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/mail"
 	"github.com/godwit-email/godwit/internal/i18n"
+	"github.com/godwit-email/godwit/internal/imagefetch"
 )
 
 var (
@@ -298,10 +299,28 @@ func (p *ComposePage) Load(ctx context.Context) (ComposeState, error) {
 	if !d.ScheduledFor.IsZero() {
 		out.ScheduledFor = d.ScheduledFor.UnixMilli()
 	}
-	if out.Images, err = draftImageURLs(ctx, svc, d.ID, mail.CIDs(editable)); err != nil {
+	if out.Images, err = draftImageURLs(ctx, svc, d.ID, append(mail.CIDs(editable), mail.CIDs(s.quote)...)); err != nil {
 		return ComposeState{}, err
 	}
+	// Render the quote with draft-scoped local images only. The reader
+	// sanitizer makes links inert and validates raster data URLs; it never
+	// loads remote resources. The stored quote remains CID-based.
+	out.QuoteHTML = quoteShown(s.quote, out.Images)
 	return out, nil
+}
+
+func quoteShown(quote string, images map[string]string) string {
+	// The sanitizer's image budget, taken before expanding: one stored image
+	// referenced thousands of times must not become thousands of data URLs.
+	budget := imagefetch.NewBudget()
+	local := mail.ReplaceImages(quote, func(src string) string {
+		if u := images[strings.TrimPrefix(src, "cid:")]; strings.HasPrefix(src, "cid:") && u != "" && budget.TakeInline(int64(len(u))*3/4, 0) == nil {
+			return u
+		}
+		return ""
+	})
+	safe, _, _ := mail.Sanitize(mail.StripMarkers(local), nil, false)
+	return safe
 }
 
 func draftImageURLs(ctx context.Context, svc Service, draftID int64, cids []string) (map[string]string, error) {

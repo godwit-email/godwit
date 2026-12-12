@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.45.1](https://github.com/godwit-email/godwit/compare/v1.45.0...v1.45.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **ai:** send model service requests through the user's proxy ([#1022](https://github.com/godwit-email/godwit/issues/1022)) ([74a18fd](https://github.com/godwit-email/godwit/commit/74a18fd948687c597305a13047449696ec2bbcf0))
+* **linux:** draw the compose and wit pages in an opaque web view ([#1025](https://github.com/godwit-email/godwit/issues/1025)) ([70d05cd](https://github.com/godwit-email/godwit/commit/70d05cd03056f2ab0dc1c0a0cafdcdd364c96dcb))
+* **reader:** keep a laid-out body's opening text off the top corner ([#1028](https://github.com/godwit-email/godwit/issues/1028)) ([ecd1aec](https://github.com/godwit-email/godwit/commit/ecd1aeca948d1efc27082b1855c4b7e6386696f7)), closes [#1026](https://github.com/godwit-email/godwit/issues/1026)
+
+
+### Performance Improvements
+
+* **sync:** sync inbox first and publish inbox arrivals progressively ([#1024](https://github.com/godwit-email/godwit/issues/1024)) ([3e9582b](https://github.com/godwit-email/godwit/commit/3e9582ba231a44d46b24bbbb3b3726c63c03fe54))
+
+## [1.45.0](https://github.com/godwit-email/godwit/compare/v1.44.0...v1.45.0) (2026-12-07)
+
+
+### Features
+
+* **app:** open mailto: links as Godwit's system mail app ([#1012](https://github.com/godwit-email/godwit/issues/1012)) ([58f8167](https://github.com/godwit-email/godwit/commit/58f81679f94a85ee2be393a3fceab24db736731f)), closes [#935](https://github.com/godwit-email/godwit/issues/935)
+* **app:** show times in the system's 12- or 24-hour clock ([#1014](https://github.com/godwit-email/godwit/issues/1014)) ([139bec2](https://github.com/godwit-email/godwit/commit/139bec2d0a6c531fc75175b8696b395d1faa5d7c))
+* **mail:** add unsubscribe to mail list context menu ([#1006](https://github.com/godwit-email/godwit/issues/1006)) ([b48c241](https://github.com/godwit-email/godwit/commit/b48c241429c490984fed0df3ee4511fa402f6e0e))
+* **notifications:** allow muting new mail per account ([#1000](https://github.com/godwit-email/godwit/issues/1000)) ([876328f](https://github.com/godwit-email/godwit/commit/876328fff5f7c564344c39e705129c26ea5d365a))
+
+
+### Bug Fixes
+
+* **compose:** preserve quoted formatting and embedded images ([#1020](https://github.com/godwit-email/godwit/issues/1020)) ([b392f0f](https://github.com/godwit-email/godwit/commit/b392f0f29766efd23553ea2b434cc6cf1d84c02a))
+* **reader:** keep a text body's first and last lines off the rounded corners ([#1011](https://github.com/godwit-email/godwit/issues/1011)) ([a280d71](https://github.com/godwit-email/godwit/commit/a280d71d71158b4ab5f5fee32c07d3aee99d4840)), closes [#993](https://github.com/godwit-email/godwit/issues/993)
+
 ## [1.44.0](https://github.com/godwit-email/godwit/compare/v1.43.0...v1.44.0) (2026-12-03)
 
 

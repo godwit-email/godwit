@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/godwit-email/godwit/core"
+	"github.com/godwit-email/godwit/internal/live"
 )
 
 // noteDedupe is how long a taken click hides the same one given again.
@@ -22,6 +23,7 @@ const noteDedupe = 5 * time.Second
 // before the first load waits for it. A click taken already is dropped: the
 // backend and the interface may both be given it.
 func (a *App) NotificationClicked(id string) {
+	defer live.Bump()                                      // called from the platform, outside the view's handlers
 	if num, ok := strings.CutPrefix(id, "mcp_send:"); ok { // its card shows over the page, which stays
 		a.plat.ShowWindow()
 		if req, err := strconv.ParseInt(num, 10, 64); err == nil {
@@ -111,26 +113,33 @@ func (a *App) showUnread(inbox int) {
 // new compose window.
 const OpenWindow, OpenCompose = "window", "compose"
 
-// Open shows what a launch (godwit --open) or the backend's tray asks for:
-// OpenWindow, OpenCompose, or else a notification id (NotificationClicked).
+// Open shows what a launch (godwit --open, or a mailto: link the system
+// hands Godwit as its mail app) or the backend's tray asks for: OpenWindow,
+// OpenCompose, a mailto: link (a draft it fills, from the default account),
+// or else a notification id (NotificationClicked).
 func (a *App) Open(what string) {
-	switch what {
-	case OpenWindow:
+	defer live.Bump() // called from the platform, outside the view's handlers
+	mailto := IsMailto(what)
+	switch {
+	case what == OpenWindow:
 		a.plat.ShowWindow()
-	case OpenCompose:
-		if !a.loaded { // no account to write from yet: after the first load, as a click waits
-			a.plat.ShowWindow()
-			a.noteFirst = what
-			return
-		}
+	case !a.loaded && (what == OpenCompose || mailto): // no account to write from yet: after the first load, as a click waits
+		a.plat.ShowWindow()
+		a.noteFirst = what
+	case what == OpenCompose:
 		a.Compose()
+	case mailto:
+		a.mailto(what, 0)
 	default:
 		a.NotificationClicked(what)
 	}
 }
 
 // Compose starts a new draft in a compose window, as the sidebar's button does.
-func (a *App) Compose() { a.mail.compose() }
+func (a *App) Compose() {
+	defer live.Bump()
+	a.mail.compose()
+}
 
 // syncNow syncs the account now. Until it returns the account is busy
 // (syncBusy), so the click shows at once, before the backend takes the
@@ -156,6 +165,7 @@ func (a *App) syncBusy(id int64) bool {
 // SyncAll syncs every account now. The status shows syncing until the last one
 // returns; a click while that batch is in flight starts nothing more.
 func (a *App) SyncAll() {
+	defer live.Bump() // called from the platform, outside the view's handlers
 	if a.syncBatch != nil || len(a.accounts) == 0 {
 		return
 	}

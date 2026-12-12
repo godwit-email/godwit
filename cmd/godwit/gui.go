@@ -150,6 +150,18 @@ func gui(ctx context.Context, dataDir, open string) int {
 		}
 		a.Open(openArg(args))
 	})
+	// A mailto: link, Godwit being the system's mail app: macOS sends it, Windows and
+	// Linux pass it as an argument, at launch or to the first Godwit (urlSchemes).
+	mygo.App.OnOpenURL(func(link string) {
+		if !app.IsMailto(link) {
+			return
+		}
+		if a == nil {
+			launched = append(launched, link)
+			return
+		}
+		a.Open(link)
+	})
 	mygo.App.OnNotificationClick(func(id string) { // before Run, to get that one
 		if a == nil {
 			clicked = append(clicked, id)
@@ -291,10 +303,10 @@ func gui(ctx context.Context, dataDir, open string) int {
 	}
 	mygo.Bind(webui.NewSignaturePage(sig))
 	var cas cascade
-	composeView := func(f *app.ComposeFrame) func(*ui.Context) {
-		return func(c *ui.Context) {
+	composeView := func(f *app.ComposeFrame) func() {
+		return func() {
 			if a != nil { // a compose window opens from the App, which is there by then
-				a.ComposeView(f)(c)
+				a.ComposeView(f)()
 			}
 		}
 	}
@@ -365,6 +377,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 					}
 					setLanguage(uiLang)
 					i18n.SetLanguage(mygo.App.Locale())
+					i18n.SetRegion(mygo.App.Region())
 
 					opts := windowOptions(runtime.GOOS, windowsBuild())
 					bench.configureWindow(&opts)
@@ -430,7 +443,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 					plat.win, plat.makeBody = win, plat.newReaderShell
 					// The Wit page is registered before it loads (loadAfterSetup):
 					// its first call finds its role.
-					if v, err := win.NewWebView(mygo.WebViewOptions{Transparent: true}); err != nil {
+					if v, err := win.NewWebView(pageViewOptions(runtime.GOOS)); err != nil {
 						log.Printf("the Wit page: %v", err) // the Ask page shows no content
 					} else if err := loadAfterSetup(func() {
 						lockPage(v.Page())
@@ -558,6 +571,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 						i18n.SetLanguage(locale)
 						updateMenu()
 					})
+					mygo.App.OnRegionChanged(i18n.SetRegion) // before the frame it redraws
 
 					// Closing the window while the App keeps running in the background
 					// hides it; hidden for hiddenExitAfter, the interface exits, the
