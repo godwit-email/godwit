@@ -112,6 +112,7 @@ func (s *gapServer) session(c net.Conn) {
 		case "LOGIN":
 			fmt.Fprintf(c, "%s OK [CAPABILITY %s] logged in\r\n", tag, caps)
 		case "LIST":
+			s.commands = append(s.commands, "LIST")
 			fmt.Fprintf(c, "* LIST () \"/\" INBOX\r\n%s OK list done\r\n", tag)
 		case "SELECT", "EXAMINE":
 			fmt.Fprintf(c, "* %d EXISTS\r\n* OK [UIDVALIDITY 1] ok\r\n* OK [UIDNEXT %d] ok\r\n", len(uids), highest+1)
@@ -187,6 +188,7 @@ type gapRun struct {
 	account  backend.Cursor
 	appeared map[uint32]backend.MessageAppeared
 	stated   map[uint32]bool // appeared in a page with INBOX's state
+	only     []backend.FolderRef
 }
 
 func newGapRun(held []uint32, last uint32) *gapRun {
@@ -222,7 +224,7 @@ func (g *gapRun) Lost(context.Context) ([]string, error) { return nil, nil }
 func (g *gapRun) round(t *testing.T, r *Receiver, w backend.Window) {
 	t.Helper()
 	req := backend.SyncRequest{Folders: map[backend.FolderRef]backend.FolderState{"INBOX": g.state},
-		Account: g.account, Window: w, Local: g}
+		Account: g.account, Window: w, Local: g, Only: g.only}
 	if _, err := r.Sync(t.Context(), req, func(p backend.Page) error {
 		st, stated := p.Folders["INBOX"]
 		for _, c := range p.Changes {
@@ -330,6 +332,26 @@ func TestSyncImportsUIDsBelowCursor(t *testing.T) {
 		if strings.Contains(c, "BODYSTRUCTURE") {
 			t.Fatalf("settled round fetched messages: %q", c)
 		}
+	}
+}
+
+// A targeted round (an IDLE wake) skips LIST for the known INBOX and still
+// fills the gaps below its cursor.
+func TestTargetedSyncFillsGapsWithoutList(t *testing.T) {
+	now := time.Now()
+	s := &gapServer{msgs: map[uint32]gapMsg{1: {date: now.Add(-time.Hour)}, 5: {date: now.Add(-time.Hour)}}}
+	r := gapReceiver(t, s)
+	g := newGapRun([]uint32{1, 5}, 5)
+	g.only = []backend.FolderRef{"INBOX"}
+	s.mu.Lock()
+	s.msgs[4] = gapMsg{date: now.Add(-time.Minute)} // new mail at a lower UID than 5
+	s.mu.Unlock()
+	g.round(t, r, backend.Window{})
+	if got := g.got(); !slices.Equal(got, []uint32{4}) {
+		t.Fatalf("imported %v, want 4", got)
+	}
+	if slices.Contains(s.took(), "LIST") {
+		t.Fatal("targeted round listed folders")
 	}
 }
 
