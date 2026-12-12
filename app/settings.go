@@ -658,7 +658,7 @@ func (a *App) localAPIPath() string {
 func (p *settingsPage) localAPIView() {
 	c := ui.Current()
 	a := p.a
-	live.Prepare(p.syncSettings) // what the controls change
+	live.Prepare(func() { p.syncMCPHTTPPort(); p.syncSettings() }) // what the controls change
 	copied := func(text string) {
 		c.WriteClipboard(text)
 		a.toastAs(kit.ToastSuccess, i18n.T("settings.local_api.copied"))
@@ -687,6 +687,7 @@ func (p *settingsPage) localAPIView() {
 	}, func() {
 		p.scopeLink(i18n.T("settings.mcp_scope"), i18n.T("settings.mcp_scope.help"), scopeSummary(p.a.mcpScope))
 	}}
+	rows = append(rows, p.mcpHTTPRows(copied)...)
 	path := a.localAPIPath()
 	if path != "" {
 		rows = append(rows, func() {
