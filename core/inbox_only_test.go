@@ -335,7 +335,8 @@ func fullRound(rounds <-chan []backend.FolderRef, d time.Duration) bool {
 // per focusCatchUp. New mail still comes through the inbox's watch meanwhile.
 func TestFocusCatchUpOncePerWindow(t *testing.T) {
 	rounds := focusRounds(t)
-	e, _ := newWorkerEnv(t) // its first round was full
+	setFor(t, &focusCatchUp, focusCatchUp) // restored after the service closes: the UI session's teardown reads it
+	e, _ := newWorkerEnv(t)                // its first round was full
 	ui := WithUISession(t.Context(), e.s)
 	require.NoError(t, e.s.SetUIForeground(ui, false))
 	require.True(t, e.s.InboxOnly())
@@ -356,7 +357,7 @@ func TestFocusCatchUpOncePerWindow(t *testing.T) {
 		5*time.Second, 20*time.Millisecond, "new mail waits for no catch-up")
 
 	// The last full sync is older than focusCatchUp: the next focus catches up.
-	setFor(t, &focusCatchUp, 100*time.Millisecond)
+	focusCatchUp = 100 * time.Millisecond
 	time.Sleep(150 * time.Millisecond)
 	require.NoError(t, e.s.SetUIForeground(ui, false))
 	require.NoError(t, e.s.SetUIForeground(ui, true))
@@ -368,17 +369,17 @@ func TestFocusCatchUpOncePerWindow(t *testing.T) {
 // full sync: a focus right after it does not sync every folder again.
 func TestSyncNowIgnoresFocusCatchUp(t *testing.T) {
 	rounds := focusRounds(t)
+	setFor(t, &focusCatchUp, time.Hour) // restored after the service closes: the UI session's teardown reads it
 	e, _ := newWorkerEnv(t)
 	ui := WithUISession(t.Context(), e.s)
 	require.NoError(t, e.s.SetUIForeground(ui, true))
-	setFor(t, &focusCatchUp, time.Hour)
 	for i := range 2 { // within focusCatchUp of the last full sync, and of the one before
 		e.put(t, "Archive", msg(fmt.Sprintf("now%d@x", i)))
 		require.NoError(t, e.s.SyncNow(bg, e.acc.ID))
 		assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE message_id = ?", fmt.Sprintf("now%d@x", i)))
 	}
 
-	setFor(t, &focusCatchUp, 300*time.Millisecond)
+	focusCatchUp = 300 * time.Millisecond
 	time.Sleep(350 * time.Millisecond) // the worker's first full round is old now
 	require.NoError(t, e.s.SyncNow(bg, e.acc.ID))
 	for range len(rounds) {

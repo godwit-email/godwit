@@ -15,8 +15,8 @@ import (
 )
 
 // An APPEND whose upload outlasts StallTimeout is not cut: the literal goes
-// out in one Write, which notes no traffic until it ends, and go-imap's own
-// write timeout bounds it.
+// out in one Write, which notes no traffic until it ends (and on Windows ends
+// before the server has read it), so the watchdog sits out the APPEND.
 func TestApplyAppendOutlastsStallTimeout(t *testing.T) {
 	old := StallTimeout
 	StallTimeout = 100 * time.Millisecond
@@ -51,7 +51,7 @@ func TestApplyAppendOutlastsStallTimeout(t *testing.T) {
 			case "APPEND":
 				n, _ := strconv.ParseInt(strings.Trim(f[len(f)-1], "{}"), 10, 64)
 				c.Write([]byte("+ go ahead\r\n"))
-				time.Sleep(4 * StallTimeout) // a slow uplink: the client's Write blocks meanwhile
+				time.Sleep(4 * StallTimeout) // a slow uplink: the client's Write, or on Windows its wait for the reply, blocks meanwhile
 				if _, err := io.CopyN(io.Discard, r, n); err != nil {
 					return
 				}

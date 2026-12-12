@@ -152,14 +152,14 @@ func appendTo(c *imapclient.Client, wd *watchdog, op backend.Append) (backend.Re
 			return backend.Result{Outcome: backend.Done, Ref: found[0]}, nil
 		}
 	}
+	// The upload is one Write that notes traffic only once it ends, and the OS
+	// may take it whole and still be sending it while we wait for the reply
+	// (Windows does), so the watchdog sits out the APPEND; go-imap's
+	// literalWriteTimeout bounds the upload instead.
+	defer wd.hold()()
 	opts := &imap.AppendOptions{Flags: imapFlags(op.Flags), Time: op.Date}
 	cmd := c.Append(string(op.To), int64(len(op.Raw)), opts)
-	// The upload is one Write that notes traffic only once it ends, so the
-	// watchdog waits it out; go-imap's literalWriteTimeout bounds it instead.
-	uploading := wd.hold()
-	_, err := cmd.Write(op.Raw)
-	uploading()
-	if err != nil {
+	if _, err := cmd.Write(op.Raw); err != nil {
 		cmd.Close()
 		return backend.Result{}, err
 	}
