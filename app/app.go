@@ -233,6 +233,7 @@ type App struct {
 	signatures    []core.Signature       // oldest first, as the last load read them
 	identities    []core.Identity        // every account's 发件身份, as the last load read them
 	sl            simpleLoginUI          // the SimpleLogin integration (ADR 0053), as the last load read it
+	appleRelay    core.AppleRelayState   // how Apple's relayed mail shows (ADR 0058), as the last load read it
 	addressBooks  []core.AddressBook     // in priority order, as the last load read them
 	trusted       []string               // the senders whose remote images load at once, as the last load read them
 	blocked       []string               // the blocked senders, as the last load read them or a block changed them
@@ -467,6 +468,8 @@ func (a *App) load() {
 	var idents []core.Identity
 	identsRead := false
 	var slState core.SimpleLoginState
+	var arState core.AppleRelayState
+	arRead := false
 	var slAliases []core.SimpleLoginAlias
 	slRead := false
 	var addressBooks []core.AddressBook
@@ -494,6 +497,9 @@ func (a *App) load() {
 			idents, identsRead = ids, true
 		}
 		slState, slAliases, slRead = loadSimpleLogin(ctx, a.svc)
+		if st, err := a.svc.AppleRelay(ctx); err == nil {
+			arState, arRead = st, true
+		}
 		if ab, abErr := a.svc.ListAddressBooks(ctx); abErr == nil {
 			addressBooks, booksRead = ab, true
 		}
@@ -583,6 +589,9 @@ func (a *App) load() {
 		}
 		if slRead {
 			a.sl.state, a.sl.aliases = slState, slAliases
+		}
+		if arRead {
+			a.appleRelay = arState
 		}
 		if booksRead {
 			a.addressBooks = addressBooks
