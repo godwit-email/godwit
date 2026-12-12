@@ -591,3 +591,40 @@ func TestReaderLongSubjectWrapsAndSlimTooltip(t *testing.T) {
 		t.Fatalf("expected hover tooltip on truncated slim bar at centered x=%d (occurrences before=%d, after=%d)", slimInkX+40, before, after)
 	}
 }
+
+// A collapsed long subject is split at the pane's width: narrowing the window
+// while it is collapsed splits it again rather than keeping the wider line.
+func TestReaderCollapsedSubjectFollowsWidth(t *testing.T) {
+	h, acc, _ := aiHarness(t, false, noAuto)
+	h.tt.Resize(1600, 820)
+	longSubj := "Quarterly engineering architecture review and cross-team release readiness checklist with extended deployment milestones and post-launch follow-up action items"
+	m := h.deliverOne(acc, coretest.Msg("carol@example.com", acc.Email, longSubj, "body"))
+	h.openThread(m.ThreadID)
+	v := h.seeBody(m.ID)
+	h.app.BodyHeight(v, m.ID, 2000)
+	live.Bump()
+	h.tt.Frame()
+	r := h.app.mail.reader
+	r.scroll.ScrollTo(0, 300)
+	h.tt.Frame()
+	h.tt.Frame()
+	line1 := func() string { // the longest proper prefix of the subject on screen
+		best := ""
+		for _, s := range h.tt.Texts() {
+			if s != longSubj && strings.HasPrefix(longSubj, s) && len(s) > len(best) {
+				best = s
+			}
+		}
+		return best
+	}
+	wide := line1()
+	if wide == "" {
+		t.Fatal("collapsed subject shows no first line")
+	}
+	h.tt.Resize(1000, 820)
+	h.until("first line split anew", func() bool {
+		h.tt.Frame()
+		got := line1()
+		return got != "" && len(got) < len(wide)
+	})
+}

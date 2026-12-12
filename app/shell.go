@@ -397,19 +397,20 @@ func (a *App) reportButton(err error, tone kit.Tone) {
 
 // View builds the window: the title bar, then the page's sidebar on the
 // window material beside its content. First run shows only the onboarding
-// page. It is made anew as the appearance's sizes or the window controls'
-// room change (theme.Of's sizes are read as it is made).
+// page. It is made anew as the appearance's sizes, the window controls'
+// room or the interface language change (theme.Of's sizes and i18n.T's
+// strings are read as it is made).
 func (a *App) View() {
 	c := ui.Current()
 	kit.ToastClock(a.clock.Now)
 	type look struct {
-		theme, density string
-		font, body     int
-		bar            ui.TitleBar
+		theme, density, lang string
+		font, body           int
+		bar                  ui.TitleBar
 	}
 	live.On(func() look {
 		st := a.settings
-		return look{st.Theme, st.Density, st.FontSize, st.BodyFontSize, c.TitleBar().Get()}
+		return look{st.Theme, st.Density, i18n.Language(), st.FontSize, st.BodyFontSize, c.TitleBar().Get()}
 	}, func(look) {
 		theme.ApplySettings(a.settings)
 		a.view()

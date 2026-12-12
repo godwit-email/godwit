@@ -1669,12 +1669,17 @@ func (r *reader) readerHeader(p, curH func() float32) ui.Element {
 	}
 	type shape struct {
 		multi, moving, tags, thread bool
+		line1                       string // the collapsed split, which the pane's width moves
 	}
 	return bar.Children(func() {
 		r.column().Style(style.Padding(0, th.Space(3)), style.Gap(th.Space(2))).Children(func() {
 			live.On(func() shape {
 				tt := shaped.Get()
-				return shape{tt.line1 != "" && tt.rest != "", p() > 0, r.hasTags(), len(r.msgs) > 1}
+				k := shape{multi: tt.line1 != "" && tt.rest != "", moving: p() > 0, tags: r.hasTags(), thread: len(r.msgs) > 1}
+				if k.multi && k.moving { // expanded, the title wraps by itself: keep it, and its selection, across resizes
+					k.line1 = tt.line1
+				}
+				return k
 			}, func(k shape) {
 				tt := shaped.Peek()
 				row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(th.Space(1.5)))

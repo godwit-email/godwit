@@ -1164,3 +1164,23 @@ func TestSyncTroubleWithSidebarFolded(t *testing.T) {
 	h.click(title)
 	h.see("会自动重试，一般不用处理")
 }
+
+// TestSplitChromeFollowsLanguage: the title bar is made once and kept, so a
+// language picked in Settings must remake it, not leave its search caption
+// and buttons in the old language beside translated pages.
+func TestSplitChromeFollowsLanguage(t *testing.T) {
+	old := goos
+	goos = "windows"
+	t.Cleanup(func() { goos = old; i18n.SetLanguage("zh-CN") })
+	h, _ := withAccount(t)
+	h.openSettings("general")
+	zh := i18n.T("mail.search")
+	h.see(zh)
+	h.click(i18n.Tf("settings.ui_language.system", langName(h.app.sysLang)))
+	h.click("English")
+	h.see("General")
+	h.until("title bar in English", func() bool {
+		h.tt.Frame()
+		return h.tt.HasText("Search") && !h.tt.HasText(zh)
+	})
+}
