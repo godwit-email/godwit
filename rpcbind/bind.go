@@ -288,7 +288,8 @@ var uiOnly = map[string]bool{
 	// Send later (ADR 0042): a send that leaves unattended, scheduled only by the user in the
 	// interface. Programs of the full role can Send at the time they choose; mcp sends through
 	// RequestMCPSend.
-	"SendLater": true,
+	"SendLater":         true,
+	"SetDraftFromAlias": true,
 	// The interface's user cancelled a quit the tray's 退出并停止收信 began.
 	"CancelTrayQuit": true,
 	// A development build's preview of the backend tray's sign-in code card.

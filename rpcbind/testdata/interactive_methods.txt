@@ -54,6 +54,7 @@ SaveDraft
 Search
 SetDraftAccount
 SetDraftFrom
+SetDraftFromAlias
 SetDraftSimpleLoginAlias
 SetFlags
 SetLabel
