@@ -31,7 +31,7 @@ type ExportedAccount struct {
 	Receiving       ExportedServer     `json:"receiving"`
 	Sending         ExportedServer     `json:"sending"`
 	Sync            ExportedSyncRange  `json:"sync"`
-	IMAPPollMinutes int                `json:"imap_poll_minutes,omitempty"`
+	IMAPPollMinutes int                `json:"imap_poll_minutes,omitempty"` // older versions refuse a file with one
 	LabelKeywords   bool               `json:"label_keywords,omitempty"`
 	AIInstructions  string             `json:"ai_instructions,omitempty"`
 	Signature       *ExportedSignature `json:"signature,omitempty"`

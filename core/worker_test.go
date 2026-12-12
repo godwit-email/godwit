@@ -741,6 +741,28 @@ func TestWorkerIMAPPollingKeepsManualSyncImmediate(t *testing.T) {
 	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
 }
 
+// Choosing a polling interval closes the open IDLE session (the worker keeps
+// Watch across rounds), and going back to Automatic dials a new one, so
+// arriving mail is pushed again.
+func TestWorkerIMAPPollingClosesWatch(t *testing.T) {
+	e, ch := newWorkerEnv(t)
+	id := e.acc.ID
+	set := func(minutes int) {
+		t.Helper()
+		collect(ch)
+		_, err := e.s.UpdateAccount(bg, id, AccountPatch{IMAPPollMinutes: &minutes})
+		require.NoError(t, err)
+		waitEvent(t, ch, events.SyncFinished, 5*time.Second)
+	}
+	set(15)
+	base := e.im.Logins()
+	set(0)
+	// A lingering Watch would be reused: only the sync's login.
+	assert.Equal(t, int64(2), e.im.Logins()-base, "Automatic should dial a new Watch and sync")
+	e.put(t, "INBOX", msg("pushed@x"))
+	waitEvent(t, ch, events.MessageReceived, 5*time.Second)
+}
+
 func TestIMAPPollRetryDelay(t *testing.T) {
 	for _, tc := range []struct {
 		interval time.Duration
