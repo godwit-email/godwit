@@ -276,7 +276,9 @@ func TestSessionEndTellsInterface(t *testing.T) {
 // A backend that keeps an interface waiting past stopNoticeWait still goes:
 // a logout is never held up for long. The interface, still saving (its own
 // quit has not begun), has had the notice by then and does not take the
-// connection's end for the backend lost.
+// connection's end for the backend lost at once; one that never begins its
+// quit (its prompt kept it open) is lost after lostGrace, not left running on
+// no backend.
 func TestSessionEndDoesNotWaitLong(t *testing.T) {
 	q := withQuitLoop(t)
 	dir := shortDir(t)
@@ -299,6 +301,11 @@ func TestSessionEndDoesNotWaitLong(t *testing.T) {
 	case <-lost:
 		t.Fatal("the interface took the backend, gone after its notice, for lost")
 	case <-time.After(300 * time.Millisecond):
+	}
+	select {
+	case <-lost:
+	case <-time.After(lostGrace + 5*time.Second):
+		t.Fatal("an interface kept open after the backend went was never told")
 	}
 }
 
