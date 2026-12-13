@@ -32,6 +32,14 @@ func TestBodyTranslationUsesTextNodes(t *testing.T) {
 	assert.Len(t, e.srv.Requests(), 1)
 }
 
+func TestBodyTranslationIncludesSubject(t *testing.T) {
+	e := newSkillEnv(t)
+	e.srv.Script(testllm.Turn{Text: []string{`{"texts":["计划","你好"],"source":"en"}`}})
+	evs := e.run(t, "translate", Target{Kind: "message", ID: e.msg, PreserveHTML: true})
+	require.Equal(t, "done", evs[len(evs)-1].Kind)
+	assert.Equal(t, "计划", evs[1].Translations["Plans"])
+}
+
 func TestBodyTranslationBatchesWithoutTruncation(t *testing.T) {
 	original := "  " + strings.Repeat("Hello 世界\n", 6000) + "  "
 	calls := 0
