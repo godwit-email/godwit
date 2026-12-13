@@ -14,6 +14,7 @@ import (
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/godwit-email/godwit/backend"
+	"github.com/godwit-email/godwit/backend/imapbackend"
 	"github.com/godwit-email/godwit/core/events"
 	"github.com/godwit-email/godwit/core/internal/testmail"
 	gomail "github.com/godwit-email/godwit/core/mail"
@@ -935,6 +936,17 @@ func TestFetchAttachmentsCancelRemovesTemp(t *testing.T) {
 	assert.Error(t, <-done)
 	assert.Empty(t, tmpFiles(t, e))
 	assert.Zero(t, e.count(t, "SELECT count(*) FROM attachments WHERE cache_path IS NOT NULL"))
+}
+
+// Only IMAP hands a part over as it arrives; the other receivers read it
+// whole into memory first, so a download from them keeps attachLimit.
+func TestPartLimitByReceiver(t *testing.T) {
+	var _ backend.PartStreamer = (*imapbackend.Receiver)(nil)
+	var imapRecv backend.Receiver = &imapbackend.Receiver{}
+	assert.Equal(t, downloadLimit, partLimit(imapRecv, downloadLimit))
+	type buffered struct{ backend.Receiver }
+	assert.Equal(t, attachLimit, partLimit(buffered{}, downloadLimit))
+	assert.Equal(t, int64(10), partLimit(buffered{}, 10))
 }
 
 func TestReadSectionNilLiteral(t *testing.T) {

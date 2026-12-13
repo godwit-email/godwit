@@ -38,6 +38,7 @@ status: proposed
     - **待定**：通过承诺写出的文件，「来自互联网」标记由谁来加。macOS 上文件由 mygo 写，`app` 不知道路径。可以让 mygo 在 `DragOptions.Done` 里交回写出的路径，也可以在 Info.plist 里打开 `LSFileQuarantineEnabled`。落地前要定下来。
 - **附件大小：下载走流式，不再受 25 MiB 限制**（#1102）。取件边从服务器读边解传输编码，写进缓存目录里的 `.tmp-*` 临时文件，写完 fsync，再在 `cacheMu` 下改名为缓存文件并记进 `attachments`；失败或取消时删掉临时文件，进程中途退出留下的由启动时的孤儿清理收走。内存占用因此与附件大小无关。
   - 两种上限按读法分开：`FetchAttachmentsStream`（打开、保存、全部保存、拖出都走它，调用方只复制文件）用 `MaxDownloadBytes`，等于缓存预算 2 GiB，超过整个缓存的附件存不下；其余把附件整个读进内存的路径（正文内联图片、Wit 读附件、转发带附件、引用图片、规则存附件）仍用 `attachLimit`（25 MiB）。已经下载进缓存的大文件，这些路径照样按实际文件大小拒绝。
+  - 只有 IMAP 的 `Fetch` 是边收边交（`backend.PartStreamer`）。JMAP、Graph、EWS、Gmail API、POP3 的接收端先把整个部分读进内存再交出，所以从这些账户下载仍按 `attachLimit` 限制，等它们的取件也改成流式再放开。
   - 文本附件的字符集转换要整个读进来，所以超过 `attachLimit` 的文本附件保留原字节，不转码。
   - 大附件可能下载好几分钟，chip 上只有转圈。字节进度留作后续：给 `FetchAttachmentsStream` 加进度事件。
 - **服务面**：第一阶段只新增 `CachedAttachments`，放进 `rpcbind` 的 `uiOnly`，钉在 `rpcbind/testdata/ui_methods.txt`。它返回的是数据目录里的文件路径，只对同机的界面有用；`full` 要附件已经有 `GetAttachment`。

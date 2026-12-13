@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -237,6 +238,9 @@ type attachmentFetcher struct {
 	// limit is the largest file get returns, downloaded or cached; 0 means
 	// attachLimit, for a caller that reads the file into memory.
 	limit int64
+	// fetchLimit is what the last fetch could take: limit, or attachLimit
+	// from a receiver that is not a backend.PartStreamer.
+	fetchLimit int64
 }
 
 func (f *attachmentFetcher) max() int64 {
@@ -335,6 +339,7 @@ func (f *attachmentFetcher) get(id int64) (string, AttachmentInfo, error) {
 		return p, a.info, err
 	}
 	info := a.info
+	f.fetchLimit = 0
 	if int64(info.Size) > f.max() {
 		return "", info, ErrTooLarge
 	}
@@ -348,7 +353,9 @@ func (f *attachmentFetcher) get(id int64) (string, AttachmentInfo, error) {
 	}
 	if errors.Is(err, ErrTooLarge) {
 		// The row understated it: the next open need not download up to the limit again.
-		s.db.Execute(f.ctx, "UPDATE attachments SET size = ? WHERE id = ?", f.max()+1, id)
+		if limit := cmp.Or(f.fetchLimit, f.max()); int64(info.Size) <= limit {
+			s.db.Execute(f.ctx, "UPDATE attachments SET size = ? WHERE id = ?", limit+1, id)
+		}
 		return "", info, err
 	}
 	if err != nil {
@@ -393,7 +400,22 @@ func (f *attachmentFetcher) fetchOnce(a attRow) (string, int64, error) {
 		}
 		f.conn, f.dialFails = &downloadConn{owner: f, recv: recv, release: release}, 0
 	}
-	return fetchPartFile(f.ctx, f.conn.recv, a, f.s.cacheDir(a.accountID), f.max())
+	f.fetchLimit = partLimit(f.conn.recv, f.max())
+	if int64(a.info.Size) > f.fetchLimit {
+		return "", 0, ErrTooLarge
+	}
+	return fetchPartFile(f.ctx, f.conn.recv, a, f.s.cacheDir(a.accountID), f.fetchLimit)
+}
+
+// partLimit is the largest part to fetch from recv for a caller that takes
+// up to limit: a receiver that reads the part whole before handing it over
+// (JMAP, Graph, EWS, Gmail API, POP3) holds it in memory however the caller
+// saves it, so it keeps attachLimit.
+func partLimit(recv backend.Receiver, limit int64) int64 {
+	if _, ok := recv.(backend.PartStreamer); ok {
+		return limit
+	}
+	return min(limit, attachLimit)
 }
 
 func (f *attachmentFetcher) hangUp() {
