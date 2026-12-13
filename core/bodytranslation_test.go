@@ -16,12 +16,13 @@ func TestBodyTranslationUsesTextNodes(t *testing.T) {
 	_, err := e.s.db.Execute(t.Context(), `UPDATE messages SET body_html = ? WHERE id = ?`,
 		`<table><tr><td><img src="https://images.test/logo.png"><a href="https://example.com">Hello <strong>world</strong></a></td></tr></table><code>go test ./...</code><pre>export TOKEN=example</pre>`, e.msg)
 	require.NoError(t, err)
-	e.srv.Script(testllm.Turn{Text: []string{`{"texts":["你好","世界"],"source":"en"}`}})
+	e.srv.Script(testllm.Turn{Text: []string{`{"texts":["计划","你好","世界"],"source":"en"}`}})
 	tg := Target{Kind: "message", ID: e.msg, PreserveHTML: true}
 	evs := e.run(t, "translate", tg)
 	require.Equal(t, "done", evs[len(evs)-1].Kind)
 	require.Len(t, evs, 3)
-	assert.Equal(t, map[string]string{"Hello ": "你好 ", "world": "世界"}, evs[1].Translations)
+	assert.Equal(t, map[string]string{"Plans": "计划", "Hello ": "你好 ", "world": "世界"}, evs[1].Translations)
+	assert.Equal(t, "计划", evs[1].Subject)
 	prompt := promptOf(t, e.srv.Requests()[0])
 	assert.Contains(t, prompt, `"Hello"`)
 	assert.NotContains(t, prompt, "https://images.test")
@@ -115,7 +116,7 @@ func TestBodyTranslationRestoresAfterParsing(t *testing.T) {
 	require.NoError(t, err)
 	p, err := mk.Text(pem)
 	require.NoError(t, err)
-	e.srv.Script(testllm.Turn{Text: []string{`{"texts":["Clé ` + p + `"],"source":"en"}`}})
+	e.srv.Script(testllm.Turn{Text: []string{`{"texts":["Plans","Clé ` + p + `"],"source":"en"}`}})
 	evs := e.run(t, "translate", Target{Kind: "message", ID: e.msg, PreserveHTML: true})
 	require.Equal(t, "done", evs[len(evs)-1].Kind, "%+v", evs)
 	assert.Equal(t, map[string]string{"Key " + pem: "Clé " + pem}, evs[1].Translations)
@@ -128,7 +129,7 @@ func TestBodyTranslationMasksAcrossACut(t *testing.T) {
 	e := newSkillEnv(t)
 	text := strings.Repeat("a", 8<<10-10) + " " + card + " b" // splitText cuts at the last space before the limit: inside the card
 	setBody(t, e, text, "")
-	e.srv.Script(testllm.Turn{Text: []string{`{"texts":["x","y"],"source":"en"}`}})
+	e.srv.Script(testllm.Turn{Text: []string{`{"texts":["s","x","y"],"source":"en"}`}})
 	evs := e.run(t, "translate", Target{Kind: "message", ID: e.msg, PreserveHTML: true})
 	require.Equal(t, "done", evs[len(evs)-1].Kind, "%+v", evs)
 	body := string(e.srv.Requests()[0].Body)
@@ -148,7 +149,7 @@ func TestBodyTranslationMasksASecretCutFromItsLabel(t *testing.T) {
 			e := newSkillEnv(t)
 			text := strings.Repeat("a", c.lead) + " " + label + ": " + value
 			setBody(t, e, text, "")
-			e.srv.Script(testllm.Turn{Text: []string{`{"texts":["x","y"],"source":"en"}`}})
+			e.srv.Script(testllm.Turn{Text: []string{`{"texts":["s","x","y"],"source":"en"}`}})
 			evs := e.run(t, "translate", Target{Kind: "message", ID: e.msg, PreserveHTML: true})
 			require.Equal(t, "done", evs[len(evs)-1].Kind, "%+v", evs)
 			for _, r := range e.srv.Requests() {
@@ -177,7 +178,7 @@ func TestBodyTranslationMasksACodeAcrossTextNodes(t *testing.T) {
 			setBody(t, e, "", c.html)
 			_, err := e.s.db.Execute(t.Context(), "UPDATE messages SET subject = ? WHERE id = ?", c.subject, e.msg)
 			require.NoError(t, err)
-			e.srv.Script(testllm.Turn{Text: []string{`{"texts":["x","y","z","w"],"source":"en"}`}})
+			e.srv.Script(testllm.Turn{Text: []string{`{"texts":["s","x","y","z","w"],"source":"en"}`}})
 			evs := e.run(t, "translate", Target{Kind: "message", ID: e.msg, PreserveHTML: true})
 			require.NotEmpty(t, e.srv.Requests(), "%+v", evs)
 			body := string(e.srv.Requests()[0].Body)

@@ -99,18 +99,7 @@ func (s *Service) runBodyTranslation(ctx context.Context, end func(), sk skills.
 			return res, nil
 		}
 	}
-	// Older translators may return only the body entries even though the
-	// subject is now included in the request. Keep that response compatible by
-	// retaining the original subject in the first slot.
-	rawCall := call
-	call = func(ctx context.Context, req translateRequest) (translateResult, error) {
-		res, err := rawCall(ctx, req)
-		if err == nil && len(req.Texts) > 0 && req.Texts[0] == m.Subject && len(res.Texts) == len(req.Texts)-1 {
-			res.Texts = append([]string{m.Subject}, res.Texts...)
-		}
-		return res, err
-	}
-	key := cacheKey("body-translate-v1", sk.Version, members, ref, version, lang, keep)
+	key := cacheKey("body-translate-v2", sk.Version, members, ref, version, lang, keep)
 	cached, hit, err := s.cacheGet(ctx, key)
 	if err != nil {
 		return nil, err

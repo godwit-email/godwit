@@ -805,8 +805,7 @@ func (r *reader) translationState(m core.MessageSummary) {
 	if b != nil && b.view != nil && b.translation != shown {
 		var texts map[string]string
 		if shown != nil {
-			texts = maps.Clone(shown.translations)
-			delete(texts, m.Subject)
+			texts = shown.translations
 		}
 		b.translation = shown
 		r.p.a.plat.TranslateBody(m.ID, texts)
