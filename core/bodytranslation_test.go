@@ -159,8 +159,9 @@ func TestBodyTranslationMasksASecretCutFromItsLabel(t *testing.T) {
 }
 
 // A code whose label is in another text node, or that markup cuts in
-// two, or whose label is only in the subject, is masked in every node it
-// stands in (#855): no piece of it goes to the model.
+// two, or whose label is only in the subject, or that stands in the
+// subject itself, is masked in every node it stands in (#855): no piece
+// of it goes to the model. The subject is translated too, so it is sent.
 func TestBodyTranslationMasksACodeAcrossTextNodes(t *testing.T) {
 	for _, c := range []struct {
 		name, subject, html string
@@ -169,6 +170,7 @@ func TestBodyTranslationMasksACodeAcrossTextNodes(t *testing.T) {
 		{"cells", "Plans", "<table><tr><td>验证码</td><td>482913</td></tr></table>", []string{"482913"}},
 		{"inline", "Plans", "<p>验证码 <b>482</b>913</p><p>Call 913 later</p>", []string{"482", "913"}},
 		{"subject", "Your verification code", "<p>482913</p>", []string{"482913"}},
+		{"in subject", "Your verification code is 482913", "<p>Welcome</p>", []string{"482913"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			e := newSkillEnv(t)
@@ -183,7 +185,7 @@ func TestBodyTranslationMasksACodeAcrossTextNodes(t *testing.T) {
 			for _, p := range c.pieces {
 				assert.NotContains(t, body, p)
 			}
-			assert.NotContains(t, body, c.subject, "the subject only helps find the code")
+			assert.Contains(t, body, strings.Fields(c.subject)[0], "the subject is translated with the body")
 		})
 	}
 }
