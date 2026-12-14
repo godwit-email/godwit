@@ -40,18 +40,18 @@ func TestDraftFromAliasAtomic(t *testing.T) {
 		{env.acc.ID, 99999, draft.Revision, ErrSimpleLoginAliasNotFound},
 		{env.acc.ID, shop, draft.Revision - 1, ErrStaleDraft},
 	} {
-		_, err := env.s.SetDraftFromAlias(bg, draft.ID, bad.account, bad.alias, bad.revision)
+		_, err := env.s.SetDraftFromSimpleLoginAlias(bg, draft.ID, bad.account, bad.alias, bad.revision)
 		require.ErrorIs(t, err, bad.want)
 		unchanged()
 	}
 	_, err = env.s.db.Execute(bg, `CREATE TRIGGER reject_alias BEFORE INSERT ON simplelogin_drafts BEGIN SELECT RAISE(ABORT, 'alias failed'); END`)
 	require.NoError(t, err)
-	_, err = env.s.SetDraftFromAlias(bg, draft.ID, env.acc.ID, shop, draft.Revision)
+	_, err = env.s.SetDraftFromSimpleLoginAlias(bg, draft.ID, env.acc.ID, shop, draft.Revision)
 	require.ErrorContains(t, err, "alias failed")
 	unchanged()
 	_, err = env.s.db.Execute(bg, "DROP TRIGGER reject_alias")
 	require.NoError(t, err)
-	got, err := env.s.SetDraftFromAlias(bg, draft.ID, env.acc.ID, shop, draft.Revision)
+	got, err := env.s.SetDraftFromSimpleLoginAlias(bg, draft.ID, env.acc.ID, shop, draft.Revision)
 	require.NoError(t, err)
 	assert.Equal(t, draft.Revision+1, got.Revision)
 	assert.True(t, got.FromProgram)
@@ -100,12 +100,12 @@ func TestDraftFromAliasReply(t *testing.T) {
 		require.Contains(t, before.Cc, group.Email)
 		require.NotEmpty(t, before.ReplyTo)
 		require.Contains(t, before.HTML, "Team signature")
-		_, err = env.s.SetDraftFromAlias(bg, before.ID, env.acc.ID, 99999, before.Revision)
+		_, err = env.s.SetDraftFromSimpleLoginAlias(bg, before.ID, env.acc.ID, 99999, before.Revision)
 		require.ErrorIs(t, err, ErrSimpleLoginAliasNotFound)
 		stored, err := env.s.GetDraft(bg, before.ID)
 		require.NoError(t, err)
 		require.Equal(t, before, stored)
-		after, err := env.s.SetDraftFromAlias(bg, before.ID, env.acc.ID, shop, before.Revision)
+		after, err := env.s.SetDraftFromSimpleLoginAlias(bg, before.ID, env.acc.ID, shop, before.Revision)
 		require.NoError(t, err)
 		assert.Equal(t, before.Revision+1, after.Revision)
 		assert.Zero(t, after.IdentityID)
@@ -129,12 +129,12 @@ func TestDraftFromAliasKeepsSignatureAndReplacesRelay(t *testing.T) {
 	require.NoError(t, err)
 	_, err = env.s.db.Execute(bg, "INSERT INTO apple_relay_drafts(draft_id, alias) VALUES (?, ?)", draft.ID, "relay@icloud.com")
 	require.NoError(t, err)
-	_, err = env.s.SetDraftFromAlias(bg, draft.ID, env.acc.ID, shop, draft.Revision-1)
+	_, err = env.s.SetDraftFromSimpleLoginAlias(bg, draft.ID, env.acc.ID, shop, draft.Revision-1)
 	require.ErrorIs(t, err, ErrStaleDraft)
 	before, err := env.s.GetDraft(bg, draft.ID)
 	require.NoError(t, err)
 	require.True(t, before.AppleRelay)
-	got, err := env.s.SetDraftFromAlias(bg, draft.ID, env.acc.ID, shop, draft.Revision)
+	got, err := env.s.SetDraftFromSimpleLoginAlias(bg, draft.ID, env.acc.ID, shop, draft.Revision)
 	require.NoError(t, err)
 	assert.Equal(t, draft.HTML, got.HTML)
 	assert.Equal(t, draft.Revision+1, got.Revision)
@@ -258,4 +258,37 @@ func TestSimpleLoginPeopleMergesFields(t *testing.T) {
 	got, err := e.s.simpleLoginPeople(bg, []string{ra})
 	require.NoError(t, err)
 	assert.Equal(t, slPerson{name: "Bob Smith", email: "bob@example.org"}, got[ra])
+}
+
+// A send of a revision the draft has left behind makes no SimpleLogin
+// contact for the later revision's recipients: it is ErrStaleDraft before
+// anything reaches SimpleLogin (#1083).
+func TestSimpleLoginStaleSendMakesNoContact(t *testing.T) {
+	e, sl, shop := simpleLoginEnv(t)
+	e.enableSimpleLogin(t, sl)
+
+	d, err := e.s.NewDraft(bg, e.acc.ID, "new", 0)
+	require.NoError(t, err)
+	d.To, d.Subject, d.HTML = []string{"bob@example.org"}, "hello", "<p>hi</p>"
+	d, err = e.s.SaveDraft(bg, d)
+	require.NoError(t, err)
+	d, err = e.s.SetDraftSimpleLoginAlias(bg, d.ID, shop, d.Revision)
+	require.NoError(t, err)
+	stale := d.Revision
+	d.To = []string{"carol@example.org"}
+	d, err = e.s.SaveDraft(bg, d)
+	require.NoError(t, err)
+	require.NotEqual(t, stale, d.Revision)
+
+	before := countRequests(sl, "POST /api/aliases/")
+	cached := e.count(t, "SELECT count(*) FROM simplelogin_contacts")
+	assert.ErrorIs(t, e.s.SendRevision(bg, d.ID, stale), ErrStaleDraft)
+	assert.Equal(t, before, countRequests(sl, "POST /api/aliases/"), "no contact for the later revision's recipient")
+	assert.Equal(t, cached, e.count(t, "SELECT count(*) FROM simplelogin_contacts"), "nothing cached")
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM outbox WHERE draft_id = ?", d.ID), "nothing queued")
+
+	// The current revision still makes its missing contact and is queued.
+	require.NoError(t, e.s.SendRevision(bg, d.ID, d.Revision))
+	assert.Equal(t, before+1, countRequests(sl, "POST /api/aliases/"))
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM outbox WHERE draft_id = ?", d.ID))
 }

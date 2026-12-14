@@ -37,7 +37,6 @@ RotateMCPHTTPToken
 SendLater
 SenderAvatar
 SetComposeOpen
-SetDraftFromAlias
 SetInboxOnly
 SetTimeZone
 SetUIForeground

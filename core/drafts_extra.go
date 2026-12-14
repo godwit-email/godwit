@@ -144,7 +144,8 @@ func (s *Service) SetDraftSignature(ctx context.Context, id, signatureID, revisi
 }
 
 // draftSender is the account a draft moves to and the 发件身份 it sends as
-// there (nil: the account's own address).
+// there (nil: the account's own address), and the SimpleLogin alias it is
+// sent from through that address ("" for none).
 type draftSender struct {
 	accountID int64
 	identity  *Identity
