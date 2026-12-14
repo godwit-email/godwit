@@ -20,8 +20,10 @@ import (
 
 // eventPopover opens ev's card by el, an event's element, on a click, on
 // side of it (or the other, short of room); Escape or a press outside
-// closes it. openEv (nil: none) opens it too once it names ev, then goes
-// back to 0: the tray's event, shown on the calendar page.
+// closes it. openEv (nil: none) opens it too while it names ev, and goes
+// back to 0 once that card closes: the tray's event, shown on the calendar
+// page. It stays set while the card shows because the chips are made again
+// as the page's events land, and the new chip must open the card again.
 func (a *App) eventPopover(el ui.Element, ev core.CalendarEvent, side ui.Side, openEv *ui.Signal[int64]) {
 	open := ui.NewSignal(false)
 	el.OnClick(func() { open.Set(true) })
@@ -31,8 +33,12 @@ func (a *App) eventPopover(el ui.Element, ev core.CalendarEvent, side ui.Side, o
 	if openEv != nil {
 		ui.Watch(openEv.Get, func(id, _ int64) {
 			if id == ev.ID {
-				openEv.Set(0)
 				open.Set(true)
+			}
+		})
+		ui.Watch(open.Get, func(v, prev bool) {
+			if prev && !v && openEv.Peek() == ev.ID {
+				openEv.Set(0)
 			}
 		})
 	}
