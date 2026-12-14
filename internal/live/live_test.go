@@ -227,3 +227,30 @@ func TestTopicWakesOnlyItsReaders(t *testing.T) {
 		t.Fatalf("made %d, texts %q", made, tt.Texts())
 	}
 }
+
+// A window hidden after a post asked for its frame, before that frame came,
+// draws no frames (the host holds them; a Tester draws them anyway): the
+// posts that run while it is hidden still Bump.
+func TestPostBumpsInAWindowHiddenBeforeItsFrame(t *testing.T) {
+	var c *ui.Context
+	tt := ui.NewTester(func() {
+		c = ui.Current()
+		Page(func() {})
+	}, 200, 200)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	tt.SetWindowHidden(true)
+	tt.Frame()
+	soon = true // asked for the frame the host now holds
+	t.Cleanup(func() { soon = false })
+	before := Rev()
+	ran := false
+	c.Post(func() {
+		Post(func(f func()) { f() })(func() {})
+		ran = Rev() != before
+	})
+	tt.Frame()
+	if !ran {
+		t.Fatal("a post in the window hidden before its frame did not Bump")
+	}
+}

@@ -69,18 +69,16 @@ func Bump() {
 // frame make the Pages anew once, not once each. Outside the window, or
 // while it is hidden and draws no frames, it is Bump.
 func bumpSoon() {
+	// Checked before soon: a window hidden since it asked for the frame
+	// draws none until it shows, which would leave soon set till then.
+	if win == nil || !inWindow() || ui.Current().WindowHidden().Peek() {
+		Bump()
+		return
+	}
 	if soon {
 		return
 	}
-	if win == nil || !inWindow() {
-		Bump()
-		return
-	}
 	c := ui.Current()
-	if c.WindowHidden().Peek() {
-		Bump()
-		return
-	}
 	soon = true
 	if soonLoop != nil && soonIn == c {
 		if soonLoop.Start(); soonLoop.Running() {
