@@ -135,6 +135,9 @@ func TestSettingsCalendarDotInsideRow(t *testing.T) {
 	srv := h.env.StartCalDAV(t, "alice")
 	srv.PutCalendar(coretest.CalDAVCalendar{ID: "home", Name: "Home", Color: "#FF2968FF", Order: 1})
 	core.SetCalendarPresetURLForTest(t, core.PresetICloud, srv.URL())
+	// Tall enough that the row is on screen whatever the fonts: Linux CI lays
+	// the page out lower than macOS, which put it below an 820-high window.
+	h.resize(1280, 1200)
 	h.openSettings(accountRoute(acc.ID))
 	h.click("同步 iCloud 日历")
 	h.until("linked", func() bool { srcs := h.calendarSources(); return len(srcs) == 1 && len(srcs[0].Calendars) == 1 })
