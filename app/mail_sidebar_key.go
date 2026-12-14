@@ -89,6 +89,12 @@ func (p *mailPage) sidebarKey() uint64 {
 		h.str(b.Name)
 		h.int(int64(b.Unread))
 	}
+	h.int(int64(len(p.appleRelay)))
+	for _, b := range p.appleRelay {
+		h.int(b.AccountID)
+		h.str(b.Alias)
+		h.int(int64(b.Unread))
+	}
 	h.labels(a.labels)
 	h.int(int64(len(p.views)))
 	for _, v := range p.views {

@@ -144,6 +144,11 @@ func TestSidebarKeyFollowsWhatItShows(t *testing.T) {
 			p.simpleLogin = append(slices.Clone(sl), core.SimpleLoginBox{AccountID: acc, Unread: 1})
 			return set(func() { p.simpleLogin = sl })
 		}, true},
+		{"the Apple relay mailbox", func() func() {
+			ar := p.appleRelay
+			p.appleRelay = append(slices.Clone(ar), core.AppleRelayBox{AccountID: acc, Unread: 1})
+			return set(func() { p.appleRelay = ar })
+		}, true},
 		{"the accounts' fold", func() func() {
 			p.accountsOpen = !p.accountsOpen
 			return set(func() { p.accountsOpen = !p.accountsOpen })
