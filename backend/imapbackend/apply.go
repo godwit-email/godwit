@@ -222,13 +222,19 @@ func storeFlags(c *imapclient.Client, uid imap.UID, op imap.StoreFlagsOp, flags 
 // in flags can be stored permanently (RFC 3501 §7.1, RFC 9051 §7.1). System
 // flags must appear explicitly; \* permits creating new keywords (not already
 // advertised in sel.Flags), whereas an existing keyword listed in sel.Flags
-// without appearing in sel.PermanentFlags is non-permanent.
+// without appearing in sel.PermanentFlags is non-permanent. A server that sends
+// no PERMANENTFLAGS lets the client assume every flag is permanent; go-imap
+// parses an explicit empty "PERMANENTFLAGS ()" to the same nil slice, so that
+// rare reply is read as the RFC default too. A read-only mailbox keeps nothing.
 func flagsPermanent(sel *imap.SelectData, flags []imap.Flag) bool {
 	if len(flags) == 0 {
 		return true
 	}
-	if sel.ReadOnly || len(sel.PermanentFlags) == 0 {
+	if sel.ReadOnly {
 		return false
+	}
+	if len(sel.PermanentFlags) == 0 {
+		return true
 	}
 	hasWildcard := slices.Contains(sel.PermanentFlags, imap.FlagWildcard)
 	for _, want := range flags {

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-imap/v2"
+
 	"github.com/godwit-email/godwit/backend"
 	"github.com/godwit-email/godwit/backend/conn"
 )
@@ -918,5 +920,23 @@ func TestCondStoreUnexpungedDeletedDoesNotLoopSnapshots(t *testing.T) {
 	if len(srv.selects) != 0 || srv.searches != 0 || len(srv.fetches) != 0 {
 		t.Fatalf("round 2 looped instead of skipping via LIST-STATUS: selects=%v searches=%d fetches=%v",
 			srv.selects, srv.searches, srv.fetches)
+	}
+}
+
+func TestFlagsPermanent(t *testing.T) {
+	seen := []imap.Flag{imap.FlagSeen}
+	for _, tc := range []struct {
+		name string
+		sel  imap.SelectData
+		want bool
+	}{
+		{"no PERMANENTFLAGS: all permanent", imap.SelectData{}, true},
+		{"read-only keeps nothing", imap.SelectData{ReadOnly: true}, false},
+		{"listed", imap.SelectData{PermanentFlags: []imap.Flag{imap.FlagSeen}}, true},
+		{"not listed", imap.SelectData{PermanentFlags: []imap.Flag{imap.FlagFlagged}}, false},
+	} {
+		if got := flagsPermanent(&tc.sel, seen); got != tc.want {
+			t.Errorf("%s: flagsPermanent = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
