@@ -116,7 +116,7 @@ func TestPreviewThemeInSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != string(want) {
+	if strings.ReplaceAll(string(got), "\r\n", "\n") != string(want) { // a Windows checkout has CRLF
 		t.Errorf("%s is not ThemeOf's for the default settings: run UPDATE_PREVIEW_THEME=1 go test ./webui -run TestPreviewThemeInSync", file)
 	}
 }
