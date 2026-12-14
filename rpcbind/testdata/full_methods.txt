@@ -112,6 +112,7 @@ ListCalendarSources
 ListCalendars
 ListConversations
 ListDrafts
+ListDraftsPage
 ListFolders
 ListIdentities
 ListLabels
@@ -230,6 +231,7 @@ SetCalendarShown
 SetConversationModel
 SetDraftAccount
 SetDraftFrom
+SetDraftFromSimpleLoginAlias
 SetDraftModel
 SetDraftSignature
 SetDraftSimpleLoginAlias

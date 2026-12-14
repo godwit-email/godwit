@@ -76,6 +76,8 @@ var toPreBackendSchema = []string{
 	`DROP TABLE calendar_objects`,
 	`DROP TABLE calendars`,
 	`DROP TABLE calendar_sources`,
+	`DROP INDEX ops_pending_flags`,
+	`ALTER TABLE folders DROP COLUMN snapshot_needed`,
 	`ALTER TABLE accounts DROP COLUMN imap_poll_minutes`,
 	`DROP TABLE apple_relay_drafts`,
 	`DROP TABLE apple_relay_mail`,

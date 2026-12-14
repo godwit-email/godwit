@@ -31,7 +31,7 @@ var interactiveMethods = map[string]bool{
 	"NewDraft": true, "NewMailtoDraft": true, "GetDraft": true, "SaveDraft": true,
 	"DeleteDraftIfEmpty": true, "AddAttachment": true, "AddAttachmentAt": true, "RemoveAttachment": true,
 	"RemoveAttachmentAt": true, "SetDraftAccount": true, "SetDraftFrom": true, "ListIdentities": true,
-	"SimpleLogin": true, "ListSimpleLoginAliases": true, "SetDraftSimpleLoginAlias": true, "ListOutbox": true, "DraftAttachmentFiles": true,
+	"SimpleLogin": true, "ListSimpleLoginAliases": true, "SetDraftSimpleLoginAlias": true, "SetDraftFromSimpleLoginAlias": true, "ListOutbox": true, "DraftAttachmentFiles": true,
 	"Find": true, "SignatureShown": true,
 	// The calendar page: its list of calendars, the days it shows and an event's popover.
 	"ListCalendars": true, "CalendarEvents": true, "GetCalendarEvent": true,
