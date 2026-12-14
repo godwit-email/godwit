@@ -1,6 +1,8 @@
 package main
 
 import (
+	"sync/atomic"
+
 	"github.com/egoist/mygo"
 	"github.com/godwit-email/godwit/internal/i18n"
 )
@@ -49,9 +51,16 @@ func menuQuit(toMenuBar func() bool, hide, quit func()) func() {
 // (mainClose): hidden, off the Dock, the interface and the backend staying.
 // Hiding the compose windows instead would leave their drafts in pages
 // nothing shows. onUI runs closeMain on the UI thread, which CloseAll's done may not be on.
-func quitToMenuBar(windows interface{ CloseAll(done func(ok bool)) }, onUI func(func()), closeMain func()) {
+// quitAsked is set by every quit (OnBeforeQuit): a quit that came while the
+// windows closed joined this CloseAll, so its done is lost, and this one
+// repeats that quit instead of hiding: a logout, ⌥⌘Q or the tray's Quit still quits.
+func quitToMenuBar(windows interface{ CloseAll(done func(ok bool)) }, quitAsked *atomic.Bool, onUI func(func()), closeMain func()) {
+	quitAsked.Store(false)
 	windows.CloseAll(func(ok bool) {
-		if ok {
+		switch {
+		case quitAsked.Load():
+			quitApp()
+		case ok:
 			onUI(closeMain)
 		}
 	})

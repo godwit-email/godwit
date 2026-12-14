@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"sync/atomic"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -71,23 +72,66 @@ func TestQuitToMenuBar(t *testing.T) {
 	onUI := func(f func()) { log = append(log, "ui"); f() }
 	closeMain := func() { log = append(log, "main") }
 
-	quitToMenuBar(&fakeWindows{n: 0, ok: true}, onUI, closeMain)
+	quitToMenuBar(&fakeWindows{n: 0, ok: true}, new(atomic.Bool), onUI, closeMain)
 	if !slices.Equal(log, []string{"ui", "main"}) {
 		t.Errorf("no compose window: %v", log)
 	}
 
 	log = nil
 	ws := &fakeWindows{n: 2, ok: true}
-	quitToMenuBar(ws, onUI, closeMain)
+	quitToMenuBar(ws, new(atomic.Bool), onUI, closeMain)
 	if ws.n != 0 || !slices.Equal(log, []string{"ui", "main"}) {
 		t.Errorf("windows saved and closed: %d left, %v", ws.n, log)
 	}
 
 	log = nil
 	ws = &fakeWindows{n: 2, ok: false} // a draft that would not save, and the user went back to it
-	quitToMenuBar(ws, onUI, closeMain)
+	quitToMenuBar(ws, new(atomic.Bool), onUI, closeMain)
 	if ws.n != 2 || len(log) != 0 {
 		t.Errorf("a window kept: %d left, %v; Godwit must stay as it was", ws.n, log)
+	}
+}
+
+// heldWindows is webui.Windows' CloseAll: it waits until finish, and a
+// CloseAll while one waits joins it, its done never running.
+type heldWindows struct{ done func(bool) }
+
+func (w *heldWindows) Count() int { return 1 }
+func (w *heldWindows) CloseAll(done func(bool)) {
+	if w.done == nil {
+		w.done = done
+	}
+}
+func (w *heldWindows) finish(ok bool) { d := w.done; w.done = nil; d(ok) }
+
+// A real quit (⌥⌘Q, the tray's Quit, a logout) that comes while Quit to Menu
+// Bar waits for a compose window's draft still quits, whichever came first.
+func TestQuitDuringQuitToMenuBar(t *testing.T) {
+	quits := 0
+	old := quitApp
+	quitApp = func() { quits++ }
+	t.Cleanup(func() { quitApp = old })
+	for _, menuFirst := range []bool{true, false} {
+		quits = 0
+		hid := 0
+		var asked atomic.Bool
+		ws := &heldWindows{}
+		toBar := func() { quitToMenuBar(ws, &asked, func(f func()) { f() }, func() { hid++ }) }
+		quit := func() { // OnBeforeQuit
+			asked.Store(true)
+			quitHook(ws, func(*mygo.QuitEvent) {}, func() {}, func() {})(&mygo.QuitEvent{SessionEnding: true})
+		}
+		if menuFirst {
+			toBar()
+			quit()
+		} else {
+			quit()
+			toBar()
+		}
+		ws.finish(true)
+		if quits != 1 || hid != 0 {
+			t.Errorf("menu first %v: quit %d, hid %d; want one quit, no hide", menuFirst, quits, hid)
+		}
 	}
 }
 
@@ -127,7 +171,7 @@ func TestMenuBarHideAndRestore(t *testing.T) {
 	var away []bool
 	h.m.onAway = func(a bool) { away = append(away, a) }
 
-	quitToMenuBar(&fakeWindows{ok: true}, func(f func()) { f() }, h.m.close)
+	quitToMenuBar(&fakeWindows{ok: true}, new(atomic.Bool), func(f func()) { f() }, h.m.close)
 	if h.last() != closeHide || !slices.Equal(h.docked, []bool{false}) || !slices.Equal(away, []bool{true}) {
 		t.Fatalf("⌘Q: did %v, Dock %v, away %v; want a hide, the Dock tile gone, one away", h.did, h.docked, away)
 	}

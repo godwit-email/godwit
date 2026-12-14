@@ -517,7 +517,8 @@ func gui(ctx context.Context, dataDir, open string) int {
 					compose := func(*mygo.MenuItem, *mygo.Window) { a.Compose() }
 					// 按 ⌘Q 保留在菜单栏: the app menu's Quit entry holds the quit back (quitmenu.go).
 					quitsToBar := app.QuitsToMenuBar(st)
-					menuQuitClick := menuQuit(a.QuitToMenuBar, func() { quitToMenuBar(windows, a.OnUI, mc.close) }, mygo.App.Quit)
+					var quitWhileToBar atomic.Bool // set by every quit; quitToMenuBar clears it
+					menuQuitClick := menuQuit(a.QuitToMenuBar, func() { quitToMenuBar(windows, &quitWhileToBar, a.OnUI, mc.close) }, mygo.App.Quit)
 					mail := &mailMenus{focused: win.IsFocused()}
 					runMenu := func(cmd app.MenuCommand) { a.OnUI(func() { a.RunMenuCommand(cmd) }) }
 					if runtime.GOOS == "darwin" { // only the macOS menu bar follows the windows
@@ -654,6 +655,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 					hook := quitHook(windows, nq.onQuit, nq.reset, func() { a.OnUI(func() { quitAsked = false; a.QuitCancelled() }) })
 					mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 						quitAsked = true
+						quitWhileToBar.Store(true)
 						if e.SessionEnding { // no second, flushed quit when the OS ends the session
 							plat.closeBodyViews()
 						}
