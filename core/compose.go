@@ -331,10 +331,23 @@ func (s *Service) copyAttachments(ctx context.Context, draftID, messageID int64)
 	if err != nil {
 		return err
 	}
+	ids := make([]int64, 0, len(rows.Values))
+	for _, r := range rows.Values {
+		ids = append(ids, store.Int(r[0]))
+	}
+	return s.copyAttachmentIDs(ctx, draftID, ids)
+}
+
+// copyAttachmentIDs fetches each attachment id (downloading from the mail server
+// if not cached) and adds a copy to draftID.
+func (s *Service) copyAttachmentIDs(ctx context.Context, draftID int64, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
 	fetcher := s.newAttachmentFetcher(ctx)
 	defer fetcher.close()
-	for _, r := range rows.Values {
-		path, info, err := fetcher.get(store.Int(r[0]))
+	for _, id := range ids {
+		path, info, err := fetcher.get(id)
 		if err != nil {
 			return err
 		}

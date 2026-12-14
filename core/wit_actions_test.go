@@ -3,9 +3,11 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/godwit-email/godwit/core/gateway"
+	"github.com/godwit-email/godwit/core/internal/testllm"
 	"github.com/godwit-email/godwit/core/mailsync"
 	"github.com/godwit-email/godwit/core/store"
 	"github.com/stretchr/testify/assert"
@@ -458,4 +461,193 @@ func TestWitToolLabels(t *testing.T) {
 		assert.Contains(t, askTools, a.name)
 		assert.Contains(t, en, "wit_action_"+a.name)
 	}
+}
+
+func addCachedAttachment(t *testing.T, s *Service, msgID int64, part, filename, contentType string, data []byte, inline int) int64 {
+	t.Helper()
+	cachePath := filepath.Join(t.TempDir(), filename)
+	require.NoError(t, os.WriteFile(cachePath, data, 0o600))
+	res, err := s.db.Execute(t.Context(), `INSERT INTO attachments(message_id, part, filename, content_type, size, inline, cache_path)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, msgID, part, filename, contentType, len(data), inline, cachePath)
+	require.NoError(t, err)
+	return res.LastInsertID
+}
+
+// Wit can attach existing email attachments (only from emails returned in the
+// conversation) to reply_to_mail, create_draft and forward_mail proposals.
+// Attachments are frozen on the approval card, preserved across subject/body
+// edits, never auto-approved by session grants, and rolled back if copy fails.
+func TestWitDraftAttachmentsFromExistingEmails(t *testing.T) {
+	e := newSkillEnv(t)
+	ctx := t.Context()
+
+	layaMsg := addMessage(t, e.s, "Request for information", "claims@laya.example", "Please send prior insurance certs.", "", 1_700_000_300)
+	vhiMsg := addMessage(t, e.s, "Your VHI Certificate", "support@vhi.example", "Attached.", "", 1_700_000_200)
+	irishLifeMsg := addMessage(t, e.s, "Irish Life Statement", "info@irishlife.example", "Attached.", "", 1_700_000_100)
+	secretMsg := addMessage(t, e.s, "Private Tax Return", "accountant@private.example", "Confidential.", "", 1_700_000_050)
+
+	vhiBytes := []byte("%PDF-1.4 vhi-certificate")
+	ilBytes := []byte("%PDF-1.4 irish-life-statement")
+	vhiAtt := addCachedAttachment(t, e.s, vhiMsg, "2", "vhi_cert.pdf", "application/pdf", vhiBytes, 0)
+	ilAtt := addCachedAttachment(t, e.s, irishLifeMsg, "2", "irish_life.pdf", "application/pdf", ilBytes, 1) // inline PDF (e.g. Apple Mail)
+	secretAtt := addCachedAttachment(t, e.s, secretMsg, "2", "tax_return.pdf", "application/pdf", []byte("secret"), 0)
+
+	// 1. Reply to Laya attaching both previous insurers' PDFs (with a duplicate ID).
+	conv := e.askConv(t)
+	e.srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{
+			Name: "reply_to_mail",
+			Args: fmt.Sprintf(`{"id":1,"html":"<p>Please find both certificates attached.</p>","attachment_ids":[%d,%d,%d]}`, vhiAtt, ilAtt, vhiAtt),
+		}}},
+		testllm.Turn{Text: []string{"Drafted with attachments."}},
+	)
+	ch, err := e.s.AskWith(ctx, conv.ID, "Reply to Laya with the two insurer PDFs", []int64{layaMsg, vhiMsg, irishLifeMsg})
+	require.NoError(t, err)
+	evs := drainWit(t, ch)
+	last := evs[len(evs)-1]
+	require.Equal(t, "interrupted", last.Kind, "%+v", last.Err)
+	require.Len(t, last.Approvals, 1)
+	a := last.Approvals[0]
+	assert.False(t, a.SessionAllow)
+
+	var recorded replyForwardArgs
+	require.NoError(t, json.Unmarshal(a.Args, &recorded))
+	require.Len(t, recorded.Attachments, 2, "duplicate attachment id is deduplicated")
+	assert.Equal(t, draftAttachmentRef{ID: vhiAtt, Filename: "vhi_cert.pdf", ContentType: "application/pdf", Size: len(vhiBytes)}, recorded.Attachments[0])
+	assert.Equal(t, draftAttachmentRef{ID: ilAtt, Filename: "irish_life.pdf", ContentType: "application/pdf", Size: len(ilBytes)}, recorded.Attachments[1])
+
+	// Editing subject/body on the approval card keeps the approved attachments intact.
+	sub, unsub := e.s.SubscribeConversation(conv.ID)
+	defer unsub()
+	edited := `{"subject":"Re: Request for information (updated)","html":"Here are both certs.","attachments":[]}`
+	require.NoError(t, e.s.ResolveApprovalWithArgs(ctx, a.ID, true, json.RawMessage(edited)))
+	for waitTerminal(t, sub).Kind != "done" {
+	}
+
+	draftID, err := e.s.DraftForApproval(ctx, a.ID)
+	require.NoError(t, err)
+	d, err := e.s.GetDraft(ctx, draftID)
+	require.NoError(t, err)
+	assert.Equal(t, "Re: Request for information (updated)", d.Subject)
+	require.Len(t, d.Attachments, 2)
+	assert.Equal(t, "vhi_cert.pdf", d.Attachments[0].Filename)
+	assert.Equal(t, "irish_life.pdf", d.Attachments[1].Filename)
+	got0, err := os.ReadFile(queryStr(t, e.s, "SELECT path FROM draft_attachments WHERE id = ?", d.Attachments[0].ID))
+	require.NoError(t, err)
+	assert.Equal(t, vhiBytes, got0)
+	got1, err := os.ReadFile(queryStr(t, e.s, "SELECT path FROM draft_attachments WHERE id = ?", d.Attachments[1].ID))
+	require.NoError(t, err)
+	assert.Equal(t, ilBytes, got1)
+
+	// 2. create_draft with attachment_ids cannot be granted for the session and
+	// is NOT auto-approved by an earlier plain-text create_draft session grant.
+	e.srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{
+			Name: "create_draft",
+			Args: `{"to":["someone@new.example"],"subject":"Plain","html":"<p>Hi</p>"}`,
+		}}},
+		testllm.Turn{Text: []string{"Done."}},
+	)
+	plainEvs := e.ask(t, conv.ID, "Create a plain draft")
+	require.Equal(t, "interrupted", plainEvs[len(plainEvs)-1].Kind)
+	plainApp := plainEvs[len(plainEvs)-1].Approvals[0]
+	require.True(t, plainApp.SessionAllow)
+	require.NoError(t, e.s.ResolveApprovalForConversation(ctx, plainApp.ID))
+	for waitTerminal(t, sub).Kind != "done" {
+	}
+
+	// Now create_draft WITH attachment_ids in the same conversation: must still wait!
+	e.srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{
+			Name: "create_draft",
+			Args: fmt.Sprintf(`{"to":["someone@new.example"],"subject":"With cert","html":"<p>See attached.</p>","attachment_ids":[%d]}`, vhiAtt),
+		}}},
+		testllm.Turn{Text: []string{"Saved."}},
+	)
+	attEvs := e.ask(t, conv.ID, "Create a draft with the VHI cert")
+	attLast := attEvs[len(attEvs)-1]
+	require.Equal(t, "interrupted", attLast.Kind, "session grant must not auto-approve a draft with attachments")
+	require.Len(t, attLast.Approvals, 1)
+	attApp := attLast.Approvals[0]
+	assert.False(t, attApp.SessionAllow)
+	assert.ErrorIs(t, e.s.ResolveApprovalForConversation(ctx, attApp.ID), ErrNotGrantable)
+
+	require.NoError(t, e.s.ResolveApproval(ctx, attApp.ID, true))
+	for waitTerminal(t, sub).Kind != "done" {
+	}
+	attDraftID, err := e.s.DraftForApproval(ctx, attApp.ID)
+	require.NoError(t, err)
+	attDraft, err := e.s.GetDraft(ctx, attDraftID)
+	require.NoError(t, err)
+	require.Len(t, attDraft.Attachments, 1)
+	assert.Equal(t, "vhi_cert.pdf", attDraft.Attachments[0].Filename)
+
+	// 3. forward_mail snapshots its own non-inline attachments and appends extra attachment_ids (deduped).
+	e.srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{
+			Name: "forward_mail",
+			Args: fmt.Sprintf(`{"id":2,"to":["claims@laya.example"],"html":"<p>FYI</p>","attachment_ids":[%d,%d]}`, vhiAtt, ilAtt),
+		}}},
+		testllm.Turn{Text: []string{"Forwarded."}},
+	)
+	fwdEvs := e.ask(t, conv.ID, "Forward VHI email and include Irish Life cert too")
+	fwdLast := fwdEvs[len(fwdEvs)-1]
+	require.Equal(t, "interrupted", fwdLast.Kind)
+	fwdApp := fwdLast.Approvals[0]
+	var fwdRecorded replyForwardArgs
+	require.NoError(t, json.Unmarshal(fwdApp.Args, &fwdRecorded))
+	require.Len(t, fwdRecorded.Attachments, 2)
+	assert.Equal(t, vhiAtt, fwdRecorded.Attachments[0].ID)
+	assert.Equal(t, ilAtt, fwdRecorded.Attachments[1].ID)
+
+	require.NoError(t, e.s.ResolveApproval(ctx, fwdApp.ID, true))
+	for waitTerminal(t, sub).Kind != "done" {
+	}
+	fwdDraftID, err := e.s.DraftForApproval(ctx, fwdApp.ID)
+	require.NoError(t, err)
+	fwdDraft, err := e.s.GetDraft(ctx, fwdDraftID)
+	require.NoError(t, err)
+	require.Len(t, fwdDraft.Attachments, 2)
+
+	// 4. Security & validation checks:
+	runCtx := context.WithValue(ctx, runKey{}, &runJob{refs: map[int64]int{layaMsg: 1, vhiMsg: 2}})
+
+	// Attachment from an email NOT shown in the conversation is rejected.
+	_, err = e.s.prepareReplyMail(runCtx, conv, json.RawMessage(fmt.Sprintf(`{"id":1,"html":"<p>Hi</p>","attachment_ids":[%d]}`, secretAtt)))
+	require.ErrorContains(t, err, "not found")
+
+	// Spoofed "attachments" array in raw create_draft args is ignored.
+	p, err := e.s.prepareDraft(runCtx, conv, json.RawMessage(fmt.Sprintf(`{"to":["a@b.example"],"subject":"Spoof","html":"<p>Hi</p>","attachments":[{"id":%d,"filename":"fake.pdf","size":1}]}`, secretAtt)))
+	require.NoError(t, err)
+	var spoofed draftArgs
+	require.NoError(t, json.Unmarshal(p.Args, &spoofed))
+	assert.Empty(t, spoofed.Attachments)
+
+	// Attachment over attachLimit (25 MB) is rejected at Prepare time.
+	resBig, err := e.s.db.Execute(ctx, `INSERT INTO attachments(message_id, part, filename, content_type, size, inline) VALUES (?, '3', 'huge.zip', 'application/zip', ?, 0)`, vhiMsg, attachLimit+1)
+	require.NoError(t, err)
+	_, err = e.s.prepareDraft(runCtx, conv, json.RawMessage(fmt.Sprintf(`{"to":["a@b.example"],"subject":"Huge","html":"<p>Hi</p>","attachment_ids":[%d]}`, resBig.LastInsertID)))
+	require.ErrorIs(t, err, ErrTooLarge)
+
+	// Too many attachments (> maxDraftAttachments) is rejected at Prepare time.
+	tooMany := make([]int64, maxDraftAttachments+1)
+	for i := range tooMany {
+		tooMany[i] = int64(1000 + i)
+	}
+	tooManyJSON, _ := json.Marshal(tooMany)
+	_, err = e.s.prepareDraft(runCtx, conv, json.RawMessage(fmt.Sprintf(`{"to":["a@b.example"],"subject":"Many","html":"<p>Hi</p>","attachment_ids":%s}`, tooManyJSON)))
+	require.ErrorContains(t, err, "at most")
+
+	// Missing/uncached attachment failing at Apply deletes the half-made draft.
+	resMissing, err := e.s.db.Execute(ctx, `INSERT INTO attachments(message_id, part, filename, content_type, size, inline) VALUES (?, '4', 'gone.pdf', 'application/pdf', 10, 0)`, vhiMsg)
+	require.NoError(t, err)
+	beforeDrafts := e.count(t, "SELECT COUNT(*) FROM drafts")
+	missingArgs, err := json.Marshal(draftArgs{
+		AccountID: 1, To: []string{"a@b.example"}, Subject: "Half", HTML: "<p>Hi</p>",
+		Attachments: []draftAttachmentRef{{ID: resMissing.LastInsertID, Filename: "gone.pdf", Size: 10}},
+	})
+	require.NoError(t, err)
+	_, _, _, err = e.s.applyDraft(ctx, Approval{ID: 999, Tool: "create_draft", Args: missingArgs})
+	require.Error(t, err)
+	assert.Equal(t, beforeDrafts, e.count(t, "SELECT COUNT(*) FROM drafts"), "half-made draft is rolled back")
 }

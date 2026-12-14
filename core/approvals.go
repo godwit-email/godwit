@@ -99,7 +99,19 @@ type grantKey struct {
 }
 
 func sessionGrantable(a approvalRow) bool {
-	return slices.Contains(sessionTools, a.Tool) && a.source == gateway.SourceWit && len(a.Destinations) == 0
+	if !slices.Contains(sessionTools, a.Tool) || a.source != gateway.SourceWit || len(a.Destinations) != 0 {
+		return false
+	}
+	// A draft that copies attachments from other emails always asks the user
+	// explicitly so every filename is confirmed before copying.
+	return a.Tool != "create_draft" || !draftArgsHasAttachments(a.Args)
+}
+
+func draftArgsHasAttachments(raw json.RawMessage) bool {
+	var in struct {
+		Attachments []json.RawMessage `json:"attachments"`
+	}
+	return json.Unmarshal(raw, &in) == nil && len(in.Attachments) > 0
 }
 
 func (a approvalRow) grant() grantKey {
