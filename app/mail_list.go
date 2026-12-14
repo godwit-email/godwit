@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/mail"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,7 +80,7 @@ func messageItem(m core.MessageSummary) mailItem {
 }
 
 func displayName(from string) string {
-	if a, err := mail.ParseAddress(from); err == nil {
+	if a, err := gomail.ParseAddress(from); err == nil {
 		if a.Name != "" {
 			return a.Name
 		}
@@ -260,6 +259,16 @@ func (l *listSel) reset() {
 		l.scroll.ScrollTo(0, 0) // another view starts at its top
 	}
 	l.topKey = ""
+}
+
+func (selection *listSel) deselect(rows []mailItem) {
+	for _, row := range rows {
+		key := row.key()
+		selection.sel.Delete(key)
+		if selection.key.Peek() == key {
+			selection.key.Set("")
+		}
+	}
 }
 
 // key is the row's identity in the list and its choice: thread and message
@@ -572,11 +581,9 @@ func (p *mailPage) reloadList(cached bool) {
 				ids = sendable
 			}
 			for _, id := range ids {
-				var ds []core.Draft
-				if ds, err = a.svc.ListDrafts(ctx, id); err != nil {
+				if drafts, err = listDrafts(ctx, a.svc, id, drafts); err != nil {
 					break
 				}
-				drafts = append(drafts, ds...)
 			}
 			slices.SortStableFunc(drafts, func(x, y core.Draft) int { // as ListDrafts orders one account's
 				return cmp.Or(y.UpdatedAt.Compare(x.UpdatedAt), cmp.Compare(y.ID, x.ID))
@@ -1062,7 +1069,6 @@ func (p *mailPage) currentFolderRole() string {
 	return ""
 }
 
-// removes reports whether op takes the messages out of the view.
 // doAct does a row action to target, as a menu item or a key asks.
 func (p *mailPage) doAct(act string, target []mailItem) {
 	p.batch(act, target)
@@ -2965,8 +2971,7 @@ func (p *mailPage) batchScoped(act string, rows []mailItem, anywhere bool) {
 }
 
 // batchView runs act on rows from view v; targetFolder is the destination
-// folder for "move" (or an explicit "archive" drop), and clearSel removes the
-// acted rows from the list selection once finished.
+// folder for "move" (or an explicit "archive" drop).
 func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere, saved bool, targetFolder int64, clearSel bool) {
 	if len(rows) == 0 {
 		return
@@ -2974,6 +2979,9 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 	if act == "delete" && p.currentFolderRole() == "trash" {
 		p.purgeAsk, p.purgeRows = true, rows
 		return
+	}
+	if clearSel {
+		p.ls().deselect(rows)
 	}
 	a := p.a
 	acctOf, role, archive, inbox, junk := map[int64]int64{}, map[int64]string{}, map[int64]int64{}, map[int64]int64{}, map[int64]bool{}
@@ -2995,7 +3003,7 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 		names[acc.ID] = acc.Email
 	}
 	search := anywhere
-	l, exec := p.ls(), p.exec
+	exec := p.exec
 	startSeq, leavingGen := p.activeSeq(), p.leavingGen
 	var leavingKeys []string
 	leavingSet := map[string]bool{}
@@ -3003,7 +3011,6 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 		leavingKeys = p.markLeaving(rows)
 		for _, k := range leavingKeys {
 			leavingSet[k] = true
-			l.sel.Delete(k)
 		}
 	}
 	var labeled map[int64][]core.AppliedLabel // a label view's messages' labels
@@ -3113,7 +3120,7 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 			}
 		}
 		return nil
-	}, func(error) {
+	}, func(err error) {
 		sameLeaving := func() bool { return p.leavingGen == leavingGen }
 		if len(leavingKeys) > 0 && sameLeaving() {
 			var unclaimed []string
@@ -3123,6 +3130,10 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 				}
 			}
 			p.finishLeaving(unclaimed, false, startSeq)
+		}
+		if err != nil {
+			a.toastErr(err)
+			return
 		}
 		var skipped []string
 		pending := 0
@@ -3134,11 +3145,6 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 			}
 			if len(skipped) > 0 {
 				a.toastAs(kit.ToastWarning, i18n.Tf("mail.no_"+op, strings.Join(skipped, i18n.T("mail.list_sep"))))
-			}
-			if clearSel {
-				for _, it := range rows { // not the row advance chose meanwhile
-					l.sel.Delete(it.key())
-				}
 			}
 			if op == "purge" && len(purged) > 0 {
 				p.offerUndoPurge(i18n.Tf("mail.purge.toast", len(purged)), purged, start)
@@ -3331,4 +3337,20 @@ func (p *mailPage) devHTML(it mailItem) {
 		}
 		p.devPath = path
 	})
+}
+
+// listDrafts appends the account's drafts to ds, a page at a time: in one
+// Local API result, big drafts together fail as too large (#1088).
+func listDrafts(ctx context.Context, svc Service, accountID int64, ds []core.Draft) ([]core.Draft, error) {
+	cursor := ""
+	for {
+		page, err := svc.ListDraftsPage(ctx, accountID, cursor, 0)
+		if err != nil {
+			return ds, err
+		}
+		ds = append(ds, page.Drafts...)
+		if cursor = page.NextCursor; cursor == "" {
+			return ds, nil
+		}
+	}
 }
