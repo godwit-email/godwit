@@ -743,16 +743,19 @@ func TestWitDraftAttachmentsUncachedAndOutsideLedgerLock(t *testing.T) {
 	a := last.Approvals[0]
 
 	// Hold the account lock so the uncached IMAP download blocks on acquireAccount,
-	// then confirm runLedger.mu is NOT held (another conversation / ledger op proceeds).
+	// confirm runLedger.mu is NOT held, and cancel the caller's context after claim
+	// to verify the approved download still finishes (matching decideExternal).
 	releaseAcc, err := e.s.acquireAccount(ctx, e.acc.ID)
 	require.NoError(t, err)
+	callCtx, callCancel := context.WithCancel(ctx)
 	doneResolve := make(chan error, 1)
 	go func() {
-		doneResolve <- e.s.ResolveApproval(ctx, a.ID, true)
+		doneResolve <- e.s.ResolveApproval(callCtx, a.ID, true)
 	}()
 	require.Eventually(t, func() bool {
 		return queryStr(t, e.s, "SELECT state FROM approvals WHERE id = ?", a.ID) == "executing"
 	}, 5*time.Second, 10*time.Millisecond)
+	callCancel()
 	require.True(t, e.s.ledger.mu.TryLock(), "runLedger.mu must not be held while downloading attachments")
 	e.s.ledger.mu.Unlock()
 	releaseAcc()
@@ -771,7 +774,7 @@ func TestWitDraftAttachmentsUncachedAndOutsideLedgerLock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "%PDF-1.4\n", string(got))
 
-	// A pre-cancelled context aborts the download cleanly without creating a draft.
+	// A fetch that exceeds draftAttachTimeout fails cleanly without creating a draft.
 	e.put(t, "INBOX", withAttachments("f2@x", "hi", 1))
 	e.sync(t)
 	msg2 := e.idOf(t, "f2@x")
@@ -779,7 +782,7 @@ func TestWitDraftAttachmentsUncachedAndOutsideLedgerLock(t *testing.T) {
 	srv.Script(
 		testllm.Turn{Calls: []testllm.Call{{
 			Name: "create_draft",
-			Args: fmt.Sprintf(`{"to":["dest@example.com"],"subject":"Cancelled","html":"<p>Hi</p>","attachment_ids":[%d]}`, att2),
+			Args: fmt.Sprintf(`{"to":["dest@example.com"],"subject":"TimedOut","html":"<p>Hi</p>","attachment_ids":[%d]}`, att2),
 		}}},
 		testllm.Turn{Text: []string{"Failed."}},
 	)
@@ -788,11 +791,16 @@ func TestWitDraftAttachmentsUncachedAndOutsideLedgerLock(t *testing.T) {
 	evs2 := drainWit(t, ch2)
 	a2 := evs2[len(evs2)-1].Approvals[0]
 
-	cctx, cancel := context.WithCancel(ctx)
-	cancel()
+	setFor(t, &draftAttachTimeout, 80*time.Millisecond)
+	releaseAcc2, err := e.s.acquireAccount(ctx, e.acc.ID)
+	require.NoError(t, err)
 	beforeDrafts := store.Int(e.rows(t, "SELECT COUNT(*) FROM drafts")[0][0])
-	require.Error(t, e.s.ResolveApproval(cctx, a2.ID, true))
+	require.ErrorIs(t, e.s.ResolveApproval(ctx, a2.ID, true), context.DeadlineExceeded)
+	releaseAcc2()
+	for waitTerminal(t, sub).Kind != "done" {
+	}
 	assert.Equal(t, beforeDrafts, store.Int(e.rows(t, "SELECT COUNT(*) FROM drafts")[0][0]))
+	assert.Equal(t, "failed", queryStr(t, e.s, "SELECT state FROM approvals WHERE id = ?", a2.ID))
 }
 
 // Plain create_draft keeps its atomic tx commit (exec_mode = 'tx'); a cut-off

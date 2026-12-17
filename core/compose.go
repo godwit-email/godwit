@@ -327,8 +327,7 @@ func (s *Service) sourceMessage(ctx context.Context, accountID, id int64) (*mail
 }
 
 type fetchedAttachment struct {
-	filename, contentType string
-	data                  []byte
+	filename, contentType, path string
 }
 
 func (s *Service) copyAttachments(ctx context.Context, draftID, messageID int64) error {
@@ -351,8 +350,9 @@ func (s *Service) messageAttachmentIDs(ctx context.Context, messageID int64) ([]
 	return ids, nil
 }
 
-// fetchDraftAttachments downloads (if needed) and reads each attachment id into
-// memory, enforcing attachLimit before any draft row is created.
+// fetchDraftAttachments downloads (if needed) each attachment id into the
+// local cache and checks attachLimit before any draft row is created. Files
+// stay on disk until addFetchedAttachments copies them one at a time.
 func (s *Service) fetchDraftAttachments(ctx context.Context, ids []int64) ([]fetchedAttachment, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -365,22 +365,35 @@ func (s *Service) fetchDraftAttachments(ctx context.Context, ids []int64) ([]fet
 		if err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(path)
+		st, err := os.Stat(path)
 		if err != nil {
 			return nil, err
 		}
-		if int64(len(data)) > attachLimit {
+		if st.Size() > attachLimit {
 			return nil, ErrTooLarge
 		}
-		out = append(out, fetchedAttachment{filename: info.Filename, contentType: info.ContentType, data: data})
+		out = append(out, fetchedAttachment{filename: info.Filename, contentType: info.ContentType, path: path})
 	}
 	return out, nil
 }
 
-// addFetchedAttachments writes already-fetched attachments into draftID.
+// addFetchedAttachments copies already-fetched attachments into draftID one
+// file at a time.
 func (s *Service) addFetchedAttachments(ctx context.Context, draftID int64, files []fetchedAttachment) error {
 	for _, f := range files {
-		if _, _, err := s.addAttachment(ctx, draftID, -1, f.filename, f.contentType, "", f.data); err != nil {
+		file, err := os.Open(f.path)
+		if err != nil {
+			return err
+		}
+		data, err := io.ReadAll(io.LimitReader(file, attachLimit+1))
+		file.Close()
+		if err != nil {
+			return err
+		}
+		if int64(len(data)) > attachLimit {
+			return ErrTooLarge
+		}
+		if _, _, err := s.addAttachment(ctx, draftID, -1, f.filename, f.contentType, "", data); err != nil {
 			return err
 		}
 	}

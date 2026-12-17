@@ -504,7 +504,7 @@ func (s *Service) decideAs(ctx context.Context, id int64, accept bool, args json
 // cancellable, bounded context (never blocking other Wit runs or taking an
 // account lock under the ledger lock).
 func (s *Service) decideDraftWithAttachments(ctx context.Context, a approvalRow, ex *executor, args json.RawMessage, resume bool, decision string) error {
-	rctx, end, err := s.begin(ctx, 0)
+	rctx, end, err := s.begin(context.Background(), 0) // Close cancels fetch and waits for its outcome
 	if err != nil {
 		return err
 	}
