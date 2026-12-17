@@ -52,6 +52,26 @@ func TestOnboardingGraph(t *testing.T) {
 	})
 }
 
+func TestMicrosoft365GraphOnly(t *testing.T) {
+	h := newHarness(t)
+	h.app.oauth = &fakeOAuth{flows: map[string]chan flowResult{}}
+	live.Bump()
+	o := h.firstRun()
+	h.click("Microsoft 365")
+	h.see("在浏览器中登录")
+	if _, tab := h.tt.Find("IMAP"); tab || o.manual {
+		t.Fatal("work accounts must use Graph only")
+	}
+	in := o.input()
+	if in.Provider != "microsoft365" || in.Receiving.Protocol != auth.Graph || in.Sending.Protocol != auth.Graph {
+		t.Fatalf("Microsoft 365 input = %+v", in)
+	}
+	h.click("在浏览器中登录")
+	h.until("browser sign-in", func() bool {
+		return slices.Contains(h.plat.Calls(), "OpenURL https://login.example/authorize?n=1")
+	})
+}
+
 // Labs no longer lists Microsoft Graph: it is offered to every Outlook account.
 func TestSettingsLabsHasNoGraph(t *testing.T) {
 	h, _ := withAccount(t)
