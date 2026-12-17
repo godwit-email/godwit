@@ -23,6 +23,14 @@ type folder struct {
 	snapshotNeeded bool   // next sync must emit a full FolderSnapshot
 }
 
+// FolderRole lets a receiver prioritize known folders on resumed syncs.
+func (s *syncRun) FolderRole(ref backend.FolderRef) backend.Role {
+	if f := s.folders[ref]; f != nil {
+		return backend.Role(f.role)
+	}
+	return ""
+}
+
 func (f *folder) state() backend.FolderState {
 	st := backend.FolderState{Cursor: backend.Cursor(f.cursor), Synced: f.synced, SnapshotNeeded: f.snapshotNeeded}
 	if f.filled != nil {

@@ -1166,6 +1166,11 @@ var Migrations = [][]string{{
 	// A cursor commit checks for flags hidden by pending writes. Keep this
 	// proportional to the queue still to push, independent of op history.
 	`CREATE INDEX ops_pending_flags ON ops(account_id, message_id) WHERE kind = 'flags' AND state = 'pending'`,
+}, {
+	// Older builds must not treat a Graph preview as a complete draft source
+	// after the folder cursor has advanced beyond it.
+	`CREATE TABLE IF NOT EXISTS graph_pending (
+		message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE)`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

@@ -841,7 +841,21 @@ func (s *Graph) handleMessagesDelta(w http.ResponseWriter, r *http.Request, f *g
 	var entries []map[string]any
 	for _, it := range live {
 		partial := since > 0 && s.partialFlag && it.readOnlyMod
-		entries = append(entries, s.messageJSON(it, immut, partial))
+		entry := s.messageJSON(it, immut, partial)
+		if !partial && strings.Contains(q.Get("$select"), "bodyPreview") {
+			if msg, err := mail.ReadMessage(bytes.NewReader(it.raw)); err == nil {
+				entry["subject"] = msg.Header.Get("Subject")
+				entry["bodyPreview"] = "preview only"
+				var headers []map[string]string
+				for k, vals := range msg.Header {
+					for _, v := range vals {
+						headers = append(headers, map[string]string{"name": k, "value": v})
+					}
+				}
+				entry["internetMessageHeaders"] = headers
+			}
+		}
+		entries = append(entries, entry)
 	}
 	if since > 0 {
 		var goneIDs []string

@@ -612,8 +612,8 @@ func (s *Service) GetMessage(ctx context.Context, id int64, loadRemoteImages boo
 	return s.readMessage(ctx, id, loadRemoteImages, false)
 }
 
-// GetMessageLazyImages is GetMessage without touching the network: an inline
-// image keeps its src as cid:<id>, for InlineImages to fill in, so the reader
+// GetMessageLazyImages loads pending Graph text on demand but leaves each inline
+// image's src as cid:<id>, for InlineImages to fill in, so the reader
 // shows the body before its images have downloaded.
 func (s *Service) GetMessageLazyImages(ctx context.Context, id int64, loadRemoteImages bool) (Message, error) {
 	return s.readMessage(ctx, id, loadRemoteImages, true)
@@ -752,6 +752,13 @@ func inlineCID(raw, cid, contentType string, refs func() []string, ids map[strin
 func (s *Service) readMessage(ctx context.Context, id int64, loadRemoteImages, lazy bool) (Message, error) {
 	id, err := s.resolveID(ctx, id)
 	if err != nil {
+		return Message{}, err
+	}
+	action := "GetMessage"
+	if lazy {
+		action = "GetMessageLazyImages"
+	}
+	if err := s.ensureGraphBody(ctx, id, 0, action); err != nil {
 		return Message{}, err
 	}
 	rows, err := s.db.Query(ctx, "SELECT "+msgCols+", m.reply_to, "+bodyText("m")+", "+bodyHTML("m")+", m.body_truncated, "+msgInJunk+" FROM messages m WHERE m.id = ?", id)

@@ -148,6 +148,11 @@ func (s *Service) NewDraft(ctx context.Context, accountID int64, mode string, so
 	if err := s.auditMCPDraft(ctx, "NewDraft", sourceMessageID, s.newDraftFound(ctx), accountID, sourceMessageID, sourceMessageID); err != nil {
 		return Draft{}, err
 	}
+	if sourceMessageID != 0 && draftModes[mode] {
+		if err := s.ensureGraphBody(ctx, sourceMessageID, accountID, "NewDraft"); err != nil {
+			return Draft{}, err
+		}
+	}
 	// From reading the signature to storing the draft, no signature change
 	// can clean up the images the draft is about to show.
 	s.sigMu.Lock()
@@ -312,7 +317,8 @@ func signatureHTML(sig string, cids map[string]bool, delim bool) string {
 
 // sourceMessage rebuilds what replying and forwarding need from the stored message.
 func (s *Service) sourceMessage(ctx context.Context, accountID, id int64) (*mail.Parsed, error) {
-	rows, err := s.db.Query(ctx, `SELECT m.message_id, m.subject, m.from_addr, m.reply_to, m.to_addrs, m.cc_addrs, m.date, `+bodyText("m")+`, `+bodyHTML("m")+`, COALESCE(m.list_id, '')
+	rows, err := s.db.Query(ctx, `SELECT m.message_id, m.subject, m.from_addr, m.reply_to, m.to_addrs, m.cc_addrs, m.date, `+bodyText("m")+`, `+bodyHTML("m")+`, COALESCE(m.list_id, ''),
+		EXISTS (SELECT 1 FROM graph_pending WHERE message_id = m.id)
 		FROM messages m WHERE id = ? AND (account_id = ? OR account_id IN (SELECT id FROM accounts WHERE kind = ?)) AND `+s.accessScope(ctx).messages("m"), id, accountID, KindLocalArchive) // a local archive's mail is answered from another account (ADR 0036)
 	if err != nil {
 		return nil, err
@@ -321,6 +327,11 @@ func (s *Service) sourceMessage(ctx context.Context, accountID, id int64) (*mail
 		return nil, fmt.Errorf("message %d not found in account %d", id, accountID)
 	}
 	r := rows.Values[0]
+	// Wit also builds drafts directly, before approval. Never bind a draft
+	// to incomplete recipients, a preview quote or a missing attachment list.
+	if store.Int(r[10]) != 0 {
+		return nil, errors.New("message body is still syncing")
+	}
 	return &mail.Parsed{MessageID: store.Str(r[0]), Subject: store.Str(r[1]), From: store.Str(r[2]), ReplyTo: store.Str(r[3]),
 		To: jsonList(store.Str(r[4])), Cc: jsonList(store.Str(r[5])), Date: time.Unix(store.Int(r[6]), 0),
 		Text: store.BodyString(r[7]), HTML: store.BodyString(r[8]), ListID: store.Str(r[9])}, nil // ListID: the group it came through, for replyIdentity (ADR 0052)

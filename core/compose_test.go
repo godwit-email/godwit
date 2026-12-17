@@ -331,6 +331,26 @@ func TestResolveOnlyUncertainOrFailed(t *testing.T) {
 	assert.Equal(t, "sent", e.state(t))
 }
 
+func TestGraphPreviewDoesNotConfirmUncertainSend(t *testing.T) {
+	e := newSendEnv(t, false)
+	e.smtp.FailAfterData(1)
+	mid := e.sendNew(t)
+	e.sync(t)
+	require.Equal(t, "send_uncertain", e.state(t))
+	// The preview's provisional Message-ID matches, but the server has no
+	// matching Sent copy. Leave the uncertain item for the user to decide.
+	e.put(t, "Sent", eml("other@x", "alice@example.com", "bob@example.com", "hello", day, "unrelated"))
+	e.sync(t)
+	id := e.idOf(t, "other@x")
+	_, err := e.s.db.Execute(bg, "UPDATE messages SET message_id = ? WHERE id = ?", mid, id)
+	require.NoError(t, err)
+	_, err = e.s.db.Execute(bg, "INSERT INTO graph_pending(message_id) VALUES (?)", id)
+	require.NoError(t, err)
+	e.sync(t)
+	require.Equal(t, "send_uncertain", e.state(t))
+	require.Len(t, e.smtp.Messages(), 1)
+}
+
 func TestUncertainSendIsNotResent(t *testing.T) {
 	e := newSendEnv(t, false)
 	e.smtp.FailAfterData(1)

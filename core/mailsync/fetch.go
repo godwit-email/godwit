@@ -159,11 +159,12 @@ func run(ctx context.Context, db *store.DB, recv backend.Receiver, accountID int
 	for ref, f := range s.folders {
 		states[ref] = f.state()
 	}
-	more, err = recv.Sync(ctx, backend.SyncRequest{
-		Account: backend.Cursor(a.cursor), Folders: states, Only: only, Older: older,
-		Window: backend.Window{Newest: a.limit, Since: a.since(time.Now())}, Pages: BackfillPages, PageSize: BackfillPage,
-		HeaderFields: headerFields, TextBytes: PartFetchBytes, TextParts: textRefs, Local: s,
-	}, s.commit)
+	req := ContentRequest()
+	req.PreviewFirst = older == 0 && r.core != nil
+	req.Account, req.Folders, req.Only, req.Older = backend.Cursor(a.cursor), states, only, older
+	req.Window = backend.Window{Newest: a.limit, Since: a.since(time.Now())}
+	req.Pages, req.PageSize, req.Local = BackfillPages, BackfillPage, s
+	more, err = recv.Sync(ctx, req, s.commit)
 	// A folder the server refused was skipped; the others completed.
 	var refused *backend.FolderError
 	if err != nil && !errors.As(err, &refused) {
@@ -949,6 +950,11 @@ func twinKey(messageID string, size int64) string {
 	return messageID + "\x00" + strconv.FormatInt(size, 10)
 }
 
+// ContentRequest selects the same headers and text parts for sync and hydration.
+func ContentRequest() backend.SyncRequest {
+	return backend.SyncRequest{HeaderFields: slices.Clone(headerFields), TextBytes: PartFetchBytes, TextParts: textRefs}
+}
+
 // textRefs picks the text parts of a structure that a sync downloads: in
 // order, until the message used enough for MaxBodyBytes of both text and
 // HTML. Each is fetched up to PartFetchBytes; toParsed marks what was left
@@ -979,6 +985,13 @@ func partCost(p mail.Attachment) int64 {
 // text parts. It reads no ENVELOPE: go-imap fails the whole FETCH on a server's
 // malformed one, so one bad message would stop the folder's sync.
 func toParsed(c *backend.Content) *mail.Parsed {
+	if v := c.Preview; v != nil {
+		return &mail.Parsed{
+			MessageID: v.MessageID, InReplyTo: v.InReplyTo, References: v.References,
+			Subject: v.Subject, From: v.From, To: v.To, Cc: v.Cc, ReplyTo: v.ReplyTo,
+			Date: c.Date, Text: v.Snippet, Truncated: true,
+		}
+	}
 	if c.Structure == nil && c.Raw != nil { // a backend with no structure gives the whole message
 		if p, err := mail.Parse(c.Raw); err == nil {
 			for i := range p.Attachments {
