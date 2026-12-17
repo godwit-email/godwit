@@ -1514,7 +1514,13 @@ func TestEmptyFolderLoadingOlder(t *testing.T) {
 		o := &h.app.mail.older
 		return !o.read.loading && (o.done[f.ID] || o.err != nil || o.notYet == f.ID)
 	})
-	h.post(func() { h.app.mail.older.read.loading = true })
+	h.post(func() { h.app.mail.list.loading = true })
+	h.advance(refreshEvery)
+	h.see(i18n.T("mail.empty")) // a background refresh keeps the settled empty state
+	h.post(func() {
+		h.app.mail.list.loading = false
+		h.app.mail.older.read.loading = true
+	})
 	h.advance(refreshEvery)
 	for _, s := range h.tt.Texts() {
 		if s == "没有邮件" || strings.HasPrefix(s, "正在加载更早") {

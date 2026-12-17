@@ -1959,9 +1959,14 @@ func (p *mailPage) mailList(ls *listSel) {
 			d := data.Get()
 			// An empty folder still fetching older mail is loading, not empty: its placeholders, not 没有邮件 above a spinner.
 			// The unread filter is not: its list is short or empty because the read mail is hidden, so its empty state stays put while the list reads.
-			loading := p.list.loading || p.older.read.loading
+			loading := (p.list.loading && !p.listLanded) || p.older.read.loading
 			if len(d.rows) > 0 {
 				return ""
+			}
+			if !p.searched && p.filter == 0 && len(p.leaving) == 0 {
+				if f, ok := p.folder(p.view.FolderID); ok && p.a.syncBusy(f.AccountID) {
+					return "syncing"
+				}
 			}
 			switch {
 			case len(p.leaving) == 0 && (loading && p.filter == 0 || p.pagingUnread()):
@@ -1976,10 +1981,14 @@ func (p *mailPage) mailList(ls *listSel) {
 			return "empty"
 		}, func(state string) {
 			switch state {
+			case "syncing":
+				listEmpty(kit.EmptyOpts{Icon: "refresh-cw", Title: i18n.T("shell.sync.syncing")})
 			case "placeholder":
-				for range 6 {
-					p.skeletonRow()
-				}
+				ui.Column().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).Children(func() {
+					for range 6 {
+						p.skeletonRow()
+					}
+				})
 			case "results":
 				p.noResults()
 			case "view":
