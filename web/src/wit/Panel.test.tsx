@@ -3677,4 +3677,83 @@ describe("draft approval attachments", () => {
     });
     expect(screen.getByText("草稿 · 还没发送 · 2 个附件")).toBeInTheDocument();
   });
+
+  it("shows unnamed attachments with a content-type placeholder, hover title, and includes them in the saved count", async () => {
+    const pending: Approval = {
+      id: 43,
+      run: 8,
+      callId: "c2",
+      tool: "forward_mail",
+      summary: "Forward to claims@laya.example: Fwd: Documents",
+      state: "pending",
+      error: "",
+      destinations: [],
+      sessionAllow: false,
+      draft: 0,
+      draftEdit: false,
+      args: JSON.stringify({
+        to: ["claims@laya.example"],
+        subject: "Fwd: Documents",
+        html: "<p>FYI</p>",
+        attachments: [
+          {
+            id: 20,
+            filename: "very_long_certificate_2024_final.pdf",
+            content_type: "application/pdf",
+            size: 2048,
+          },
+          { id: 21, filename: "", content_type: "application/pdf", size: 1024 },
+        ],
+      }),
+    };
+    const { unmount } = await setup({
+      history: hist({
+        messages: [
+          {
+            id: "a1",
+            role: "assistant",
+            text: "",
+            reasoning: "",
+            quoted: [],
+            calls: [{ id: "c2", name: "forward_mail", args: pending.args }],
+            results: [],
+            citations: [],
+            runs: [8],
+            elapsed: 0,
+          },
+        ],
+        approvals: [pending],
+      }),
+    });
+    const named = screen.getByText("very_long_certificate_2024_final.pdf");
+    expect(named.closest("[title]")).toHaveAttribute(
+      "title",
+      "very_long_certificate_2024_final.pdf",
+    );
+    const unnamed = screen.getByText("附件 (application/pdf)");
+    expect(unnamed.closest("[title]")).toHaveAttribute("title", "附件 (application/pdf)");
+    expect(screen.getByText("1 KB")).toBeInTheDocument();
+    unmount();
+
+    await setup({
+      history: hist({
+        messages: [
+          {
+            id: "a1",
+            role: "assistant",
+            text: "Saved.",
+            reasoning: "",
+            quoted: [],
+            calls: [{ id: "c2", name: "forward_mail", args: pending.args }],
+            results: [],
+            citations: [],
+            runs: [8],
+            elapsed: 0,
+          },
+        ],
+        approvals: [{ ...pending, state: "done", draft: 100 }],
+      }),
+    });
+    expect(screen.getByText("草稿 · 还没发送 · 2 个附件")).toBeInTheDocument();
+  });
 });

@@ -495,7 +495,7 @@ function BatchApprovalCard({
   );
 }
 
-type DraftAttachmentRef = { id?: number; filename: string; size: number };
+type DraftAttachmentRef = { id?: number; filename: string; contentType: string; size: number };
 
 function draftAttachmentsOf(args: Record<string, unknown>): DraftAttachmentRef[] {
   if (!Array.isArray(args.attachments)) return [];
@@ -503,15 +503,19 @@ function draftAttachmentsOf(args: Record<string, unknown>): DraftAttachmentRef[]
   for (const item of args.attachments) {
     if (!item || typeof item !== "object") continue;
     const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === "number" ? rec.id : undefined;
     const filename = typeof rec.filename === "string" ? rec.filename.trim() : "";
-    if (!filename) continue;
-    out.push({
-      id: typeof rec.id === "number" ? rec.id : undefined,
-      filename,
-      size: typeof rec.size === "number" && rec.size > 0 ? rec.size : 0,
-    });
+    const contentType = typeof rec.content_type === "string" ? rec.content_type.trim() : "";
+    const size = typeof rec.size === "number" && rec.size > 0 ? rec.size : 0;
+    if (id === undefined && !filename && !contentType && size === 0) continue;
+    out.push({ id, filename, contentType, size });
   }
   return out;
+}
+
+function draftAttachmentLabel(att: DraftAttachmentRef, t: T): string {
+  if (att.filename) return att.filename;
+  return att.contentType ? `${t("mail.attachment")} (${att.contentType})` : t("mail.attachment");
 }
 
 /**
@@ -729,15 +733,23 @@ function ToolCard({
           <div className="flex items-start gap-3.5">
             <span className="shrink-0 text-muted-foreground">{t("mail.attachment")}</span>
             <span className="flex min-w-0 flex-wrap gap-1.5">
-              {attachments.map((att, i) => (
-                <Badge key={att.id ?? `${att.filename}-${i}`} tone="outline" className="max-w-full">
-                  <RiAttachment2 className="size-3 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{att.filename}</span>
-                  {att.size > 0 && (
-                    <span className="shrink-0 text-muted-foreground">{byteSize(att.size)}</span>
-                  )}
-                </Badge>
-              ))}
+              {attachments.map((att, i) => {
+                const displayName = draftAttachmentLabel(att, t);
+                return (
+                  <Badge
+                    key={att.id ?? `${displayName}-${i}`}
+                    tone="outline"
+                    className="max-w-full"
+                    title={displayName}
+                  >
+                    <RiAttachment2 className="size-3 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{displayName}</span>
+                    {att.size > 0 && (
+                      <span className="shrink-0 text-muted-foreground">{byteSize(att.size)}</span>
+                    )}
+                  </Badge>
+                );
+              })}
             </span>
           </div>
         )}

@@ -465,7 +465,11 @@ func TestWitToolLabels(t *testing.T) {
 
 func addCachedAttachment(t *testing.T, s *Service, msgID int64, part, filename, contentType string, data []byte, inline int) int64 {
 	t.Helper()
-	cachePath := filepath.Join(t.TempDir(), filename)
+	diskName := filename
+	if diskName == "" {
+		diskName = "part-" + part
+	}
+	cachePath := filepath.Join(t.TempDir(), diskName)
 	require.NoError(t, os.WriteFile(cachePath, data, 0o600))
 	res, err := s.db.Execute(t.Context(), `INSERT INTO attachments(message_id, part, filename, content_type, size, inline, cache_path)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`, msgID, part, filename, contentType, len(data), inline, cachePath)
@@ -623,11 +627,14 @@ func TestWitDraftAttachmentsFromExistingEmails(t *testing.T) {
 	require.NoError(t, json.Unmarshal(p.Args, &spoofed))
 	assert.Empty(t, spoofed.Attachments)
 
-	// Attachment over attachLimit (25 MB) is rejected at Prepare time.
-	resBig, err := e.s.db.Execute(ctx, `INSERT INTO attachments(message_id, part, filename, content_type, size, inline) VALUES (?, '3', 'huge.zip', 'application/zip', ?, 0)`, vhiMsg, attachLimit+1)
+	// Attachment over attachLimit (25 MB) is rejected at Prepare time, without
+	// echoing the raw sender-supplied filename back outside an untrusted block.
+	resBig, err := e.s.db.Execute(ctx, `INSERT INTO attachments(message_id, part, filename, content_type, size, inline) VALUES (?, '3', 'huge_evil_name.zip', 'application/zip', ?, 0)`, vhiMsg, attachLimit+1)
 	require.NoError(t, err)
 	_, err = e.s.prepareDraft(runCtx, conv, json.RawMessage(fmt.Sprintf(`{"to":["a@b.example"],"subject":"Huge","html":"<p>Hi</p>","attachment_ids":[%d]}`, resBig.LastInsertID)))
 	require.ErrorIs(t, err, ErrTooLarge)
+	assert.NotContains(t, err.Error(), "huge_evil_name.zip")
+	assert.Contains(t, err.Error(), fmt.Sprintf("attachment %d", resBig.LastInsertID))
 
 	// Too many attachments (> maxDraftAttachments) is rejected at Prepare time.
 	tooMany := make([]int64, maxDraftAttachments+1)
@@ -638,7 +645,8 @@ func TestWitDraftAttachmentsFromExistingEmails(t *testing.T) {
 	_, err = e.s.prepareDraft(runCtx, conv, json.RawMessage(fmt.Sprintf(`{"to":["a@b.example"],"subject":"Many","html":"<p>Hi</p>","attachment_ids":%s}`, tooManyJSON)))
 	require.ErrorContains(t, err, "at most")
 
-	// Missing/uncached attachment failing at Apply deletes the half-made draft.
+	// Missing/uncached attachment failing at Apply leaves no half-made draft
+	// for either create_draft or reply_to_mail.
 	resMissing, err := e.s.db.Execute(ctx, `INSERT INTO attachments(message_id, part, filename, content_type, size, inline) VALUES (?, '4', 'gone.pdf', 'application/pdf', 10, 0)`, vhiMsg)
 	require.NoError(t, err)
 	beforeDrafts := e.count(t, "SELECT COUNT(*) FROM drafts")
@@ -649,5 +657,265 @@ func TestWitDraftAttachmentsFromExistingEmails(t *testing.T) {
 	require.NoError(t, err)
 	_, _, _, err = e.s.applyDraft(ctx, Approval{ID: 999, Tool: "create_draft", Args: missingArgs})
 	require.Error(t, err)
-	assert.Equal(t, beforeDrafts, e.count(t, "SELECT COUNT(*) FROM drafts"), "half-made draft is rolled back")
+	assert.Equal(t, beforeDrafts, e.count(t, "SELECT COUNT(*) FROM drafts"), "create_draft rollback")
+
+	missingReplyArgs, err := json.Marshal(replyForwardArgs{
+		AccountID: 1, Mode: "reply", SourceMessageID: layaMsg, To: []string{"claims@laya.example"},
+		Subject: "Re: Half", HTML: "<p>Hi</p>",
+		Attachments: []draftAttachmentRef{{ID: resMissing.LastInsertID, Filename: "gone.pdf", Size: 10}},
+	})
+	require.NoError(t, err)
+	_, _, _, err = e.s.applyReplyOrForwardDraft(ctx, Approval{ID: 1000, Tool: "reply_to_mail", Args: missingReplyArgs})
+	require.Error(t, err)
+	assert.Equal(t, beforeDrafts, e.count(t, "SELECT COUNT(*) FROM drafts"), "reply_to_mail rollback")
+
+	// Forwarding a mail with an unnamed part freezes and copies it too.
+	unnamedMsg := addMessage(t, e.s, "Unnamed doc", "sender@vhi.example", "Attached.", "", 1_700_000_250)
+	unnamedBytes := []byte("%PDF-1.4 unnamed")
+	unnamedAtt := addCachedAttachment(t, e.s, unnamedMsg, "2", "", "application/pdf", unnamedBytes, 0)
+	unnamedCtx := context.WithValue(ctx, runKey{}, &runJob{refs: map[int64]int{unnamedMsg: 1}})
+	pf, err := e.s.prepareForwardMail(unnamedCtx, conv, json.RawMessage(`{"id":1,"to":["claims@laya.example"],"html":"<p>FYI</p>"}`))
+	require.NoError(t, err)
+	var unnamedRecorded replyForwardArgs
+	require.NoError(t, json.Unmarshal(pf.Args, &unnamedRecorded))
+	require.Len(t, unnamedRecorded.Attachments, 1)
+	assert.Equal(t, unnamedAtt, unnamedRecorded.Attachments[0].ID)
+	assert.Equal(t, "", unnamedRecorded.Attachments[0].Filename)
+	assert.Equal(t, "application/pdf", unnamedRecorded.Attachments[0].ContentType)
+	_, resUnnamed, _, err := e.s.applyReplyOrForwardDraft(ctx, Approval{ID: 1001, Tool: "forward_mail", Args: pf.Args})
+	require.NoError(t, err)
+	dUnnamed, err := e.s.GetDraft(ctx, resUnnamed.(map[string]any)["draft_id"].(int64))
+	require.NoError(t, err)
+	require.Len(t, dUnnamed.Attachments, 1)
+	assert.Equal(t, "application/pdf", dUnnamed.Attachments[0].ContentType)
+
+	// Forwarding a mail with 0 attachments freezes an explicit empty list
+	// ("attachments": []) so Apply does not re-read message attachments.
+	emptyFwdCtx := context.WithValue(ctx, runKey{}, &runJob{refs: map[int64]int{layaMsg: 1}})
+	pe, err := e.s.prepareForwardMail(emptyFwdCtx, conv, json.RawMessage(`{"id":1,"to":["claims@laya.example"],"html":"<p>FYI</p>"}`))
+	require.NoError(t, err)
+	assert.Contains(t, string(pe.Args), `"attachments":[]`)
+	assert.False(t, draftNeedsAttachmentCopy("forward_mail", pe.Args))
+
+	// An MCP access scope excluding the attachment's account rejects it even if cited.
+	require.NoError(t, e.s.SetMCPScope(ctx, MCPScope{Scoped: true}))
+	scopedCtx := WithExternalSource(runCtx, AuditMCP)
+	_, err = e.s.prepareReplyMail(scopedCtx, conv, json.RawMessage(fmt.Sprintf(`{"id":1,"html":"<p>Hi</p>","attachment_ids":[%d]}`, vhiAtt)))
+	require.ErrorContains(t, err, "not found")
+}
+
+// Approving a draft with an uncached IMAP attachment downloads it over the
+// account's server outside runLedger.mu, and a cancelled context aborts before
+// creating a draft.
+func TestWitDraftAttachmentsUncachedAndOutsideLedgerLock(t *testing.T) {
+	e := newSendEnv(t, false)
+	ctx := t.Context()
+	srv := testllm.Start(t, "openai")
+	_, err := e.s.AddModelService(ctx, ModelServiceInput{Name: "x", Kind: "openai", BaseURL: srv.URL, APIKey: "sekret-key-7", Models: []string{"m1"}})
+	require.NoError(t, err)
+	st := defaultSettings()
+	st.DefaultModel = "x/m1"
+	_, err = e.s.SetSettings(ctx, st)
+	require.NoError(t, err)
+
+	e.put(t, "INBOX", withAttachments("f@x", "hi", 1))
+	e.sync(t)
+	msgID := e.idOf(t, "f@x")
+	attID := store.Int(e.rows(t, "SELECT id FROM attachments WHERE message_id = ?", msgID)[0][0])
+
+	conv, err := e.s.NewConversation(ctx, "ask", 0)
+	require.NoError(t, err)
+	sub, unsub := e.s.SubscribeConversation(conv.ID)
+	defer unsub()
+
+	srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{
+			Name: "create_draft",
+			Args: fmt.Sprintf(`{"to":["dest@example.com"],"subject":"Uncached","html":"<p>Attached.</p>","attachment_ids":[%d]}`, attID),
+		}}},
+		testllm.Turn{Text: []string{"Saved."}},
+	)
+	ch, err := e.s.AskWith(ctx, conv.ID, "Draft with attachment", []int64{msgID})
+	require.NoError(t, err)
+	evs := drainWit(t, ch)
+	last := evs[len(evs)-1]
+	require.Equal(t, "interrupted", last.Kind, "%+v", last.Err)
+	a := last.Approvals[0]
+
+	// Hold the account lock so the uncached IMAP download blocks on acquireAccount,
+	// then confirm runLedger.mu is NOT held (another conversation / ledger op proceeds).
+	releaseAcc, err := e.s.acquireAccount(ctx, e.acc.ID)
+	require.NoError(t, err)
+	doneResolve := make(chan error, 1)
+	go func() {
+		doneResolve <- e.s.ResolveApproval(ctx, a.ID, true)
+	}()
+	require.Eventually(t, func() bool {
+		return queryStr(t, e.s, "SELECT state FROM approvals WHERE id = ?", a.ID) == "executing"
+	}, 5*time.Second, 10*time.Millisecond)
+	require.True(t, e.s.ledger.mu.TryLock(), "runLedger.mu must not be held while downloading attachments")
+	e.s.ledger.mu.Unlock()
+	releaseAcc()
+
+	require.NoError(t, <-doneResolve)
+	for waitTerminal(t, sub).Kind != "done" {
+	}
+	assert.Equal(t, "external", queryStr(t, e.s, "SELECT exec_mode FROM approvals WHERE id = ?", a.ID))
+	draftID, err := e.s.DraftForApproval(ctx, a.ID)
+	require.NoError(t, err)
+	d, err := e.s.GetDraft(ctx, draftID)
+	require.NoError(t, err)
+	require.Len(t, d.Attachments, 1)
+	assert.Equal(t, "f0.pdf", d.Attachments[0].Filename)
+	got, err := os.ReadFile(queryStr(t, e.s, "SELECT path FROM draft_attachments WHERE id = ?", d.Attachments[0].ID))
+	require.NoError(t, err)
+	assert.Equal(t, "%PDF-1.4\n", string(got))
+
+	// A pre-cancelled context aborts the download cleanly without creating a draft.
+	e.put(t, "INBOX", withAttachments("f2@x", "hi", 1))
+	e.sync(t)
+	msg2 := e.idOf(t, "f2@x")
+	att2 := store.Int(e.rows(t, "SELECT id FROM attachments WHERE message_id = ?", msg2)[0][0])
+	srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{
+			Name: "create_draft",
+			Args: fmt.Sprintf(`{"to":["dest@example.com"],"subject":"Cancelled","html":"<p>Hi</p>","attachment_ids":[%d]}`, att2),
+		}}},
+		testllm.Turn{Text: []string{"Failed."}},
+	)
+	ch2, err := e.s.AskWith(ctx, conv.ID, "Draft with second attachment", []int64{msg2})
+	require.NoError(t, err)
+	evs2 := drainWit(t, ch2)
+	a2 := evs2[len(evs2)-1].Approvals[0]
+
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	beforeDrafts := store.Int(e.rows(t, "SELECT COUNT(*) FROM drafts")[0][0])
+	require.Error(t, e.s.ResolveApproval(cctx, a2.ID, true))
+	assert.Equal(t, beforeDrafts, store.Int(e.rows(t, "SELECT COUNT(*) FROM drafts")[0][0]))
+}
+
+// Plain create_draft keeps its atomic tx commit (exec_mode = 'tx'); a cut-off
+// create_draft with attachments recovers as uncertain and cleans up any
+// half-made draft and its files on disk.
+func TestWitDraftAttachmentsRecoveryAndPlainAtomic(t *testing.T) {
+	e := newSkillEnv(t)
+	ctx := t.Context()
+
+	vhiMsg := addMessage(t, e.s, "VHI", "support@vhi.example", "Attached.", "", 1_700_000_200)
+	vhiAtt := addCachedAttachment(t, e.s, vhiMsg, "2", "vhi.pdf", "application/pdf", []byte("%PDF-1.4"), 0)
+
+	// 1. Plain create_draft stays transactional (exec_mode = 'tx').
+	conv1 := e.askConv(t)
+	e.srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{Name: "create_draft", Args: `{"to":["a@b.example"],"subject":"Plain","html":"<p>Hi</p>"}`}}},
+		testllm.Turn{Text: []string{"Done."}},
+	)
+	evs1 := e.ask(t, conv1.ID, "plain draft")
+	a1 := evs1[len(evs1)-1].Approvals[0]
+	e.s.ledger.afterApprovalClaim = func() bool { return true }
+	require.Error(t, e.s.ResolveApproval(ctx, a1.ID, true))
+	e.s.ledger.afterApprovalClaim = nil
+	assert.Equal(t, "tx", queryStr(t, e.s, "SELECT exec_mode FROM approvals WHERE id = ?", a1.ID))
+	require.NoError(t, e.s.ledger.recover(ctx))
+	got1, err := e.s.getApproval(ctx, a1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", got1.State)
+	assert.Equal(t, msgQuit, got1.Error)
+	assert.Equal(t, 0, e.count(t, "SELECT COUNT(*) FROM drafts"))
+
+	// 2. Cut-off create_draft with attachments recovers as uncertain and drops
+	// any half-made draft row and its attachment directory on disk.
+	conv2 := e.askConv(t)
+	e.srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{
+			Name: "create_draft",
+			Args: fmt.Sprintf(`{"to":["a@b.example"],"subject":"WithFile","html":"<p>Hi</p>","attachment_ids":[%d]}`, vhiAtt),
+		}}},
+		testllm.Turn{Text: []string{"Done."}},
+	)
+	ch2, err := e.s.AskWith(ctx, conv2.ID, "draft with file", []int64{vhiMsg})
+	require.NoError(t, err)
+	evs2 := drainWit(t, ch2)
+	a2 := evs2[len(evs2)-1].Approvals[0]
+
+	e.s.ledger.afterApprovalClaim = func() bool { return true }
+	require.Error(t, e.s.ResolveApproval(ctx, a2.ID, true))
+	e.s.ledger.afterApprovalClaim = nil
+	assert.Equal(t, "external", queryStr(t, e.s, "SELECT exec_mode FROM approvals WHERE id = ?", a2.ID))
+
+	// Simulate a crash right after the draft row and one attachment file were written.
+	dres, err := e.s.db.Execute(ctx, `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, subject, body_html, updated_at, ai_approval_id, from_program)
+		VALUES (1, 'new', '["a@b.example"]', '[]', '[]', 'WithFile', '<p>Hi</p>', 1, ?, 1)`, a2.ID)
+	require.NoError(t, err)
+	halfDraftID := dres.LastInsertID
+	dir := e.s.draftDir(halfDraftID)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1"), []byte("partial"), 0o600))
+
+	require.NoError(t, e.s.ledger.recover(ctx))
+	got2, err := e.s.getApproval(ctx, a2.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "failed", got2.State)
+	assert.Equal(t, msgUncertain, got2.Error)
+	assert.Equal(t, 0, e.count(t, "SELECT COUNT(*) FROM drafts WHERE id = ?", halfDraftID), "half-made draft deleted on recovery")
+	assert.NoDirExists(t, dir, "half-made draft files removed on recovery")
+}
+
+// Under AskAgain rewind, attachments from messages cited only in the rewound
+// turn are no longer attachable, while ones from kept turns still are.
+func TestWitDraftAttachmentsAskAgainRewind(t *testing.T) {
+	e := newSkillEnv(t)
+	ctx := t.Context()
+
+	keptMsg := addMessage(t, e.s, "Kept mail", "a@vhi.example", "Body.", "", 1_700_000_200)
+	rewoundMsg := addMessage(t, e.s, "Rewound mail", "b@il.example", "Body.", "", 1_700_000_100)
+	keptAtt := addCachedAttachment(t, e.s, keptMsg, "2", "kept.pdf", "application/pdf", []byte("%PDF-kept"), 0)
+	rewoundAtt := addCachedAttachment(t, e.s, rewoundMsg, "2", "rewound.pdf", "application/pdf", []byte("%PDF-rewound"), 0)
+
+	conv := e.askConv(t)
+	// Turn 1 cites keptMsg.
+	e.srv.Script(testllm.Turn{Text: []string{"Read kept."}})
+	ch1, err := e.s.AskWith(ctx, conv.ID, "first", []int64{keptMsg})
+	require.NoError(t, err)
+	drainWit(t, ch1)
+
+	// Turn 2 cites rewoundMsg.
+	e.srv.Script(testllm.Turn{Text: []string{"Read rewound."}})
+	ch2, err := e.s.AskWith(ctx, conv.ID, "second", []int64{rewoundMsg})
+	require.NoError(t, err)
+	drainWit(t, ch2)
+
+	got, err := e.s.GetConversation(ctx, conv.ID)
+	require.NoError(t, err)
+	require.Len(t, got.Turns, 2)
+
+	// Rewind Turn 2: trying to attach rewoundAtt fails, then attaching keptAtt succeeds.
+	e.srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{
+			ID:   "c1",
+			Name: "create_draft",
+			Args: fmt.Sprintf(`{"to":["dest@example.com"],"subject":"Rewind","html":"<p>Hi</p>","attachment_ids":[%d]}`, rewoundAtt),
+		}}},
+		testllm.Turn{Calls: []testllm.Call{{
+			ID:   "c2",
+			Name: "create_draft",
+			Args: fmt.Sprintf(`{"to":["dest@example.com"],"subject":"Kept","html":"<p>Hi</p>","attachment_ids":[%d]}`, keptAtt),
+		}}},
+		testllm.Turn{Text: []string{"Done."}},
+	)
+	ch3, err := e.s.AskAgain(ctx, conv.ID, got.Turns[1].ID, "second edited", nil)
+	require.NoError(t, err)
+	evs := drainWit(t, ch3)
+	last := evs[len(evs)-1]
+	require.Equal(t, "interrupted", last.Kind, "%+v", last.Err)
+	require.Len(t, last.Approvals, 1)
+	var recorded draftArgs
+	require.NoError(t, json.Unmarshal(last.Approvals[0].Args, &recorded))
+	require.Len(t, recorded.Attachments, 1)
+	assert.Equal(t, keptAtt, recorded.Attachments[0].ID)
+
+	// Confirm the first call (rewoundAtt) was rejected as not found.
+	reqs := e.srv.Requests()
+	assert.Contains(t, callOutput(t, reqs[len(reqs)-1], "c1"), "not found")
 }

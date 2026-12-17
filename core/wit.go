@@ -333,7 +333,7 @@ func (s *Service) registerAskTools() {
 			"html":           map[string]any{"type": "string", "description": "Draft body as HTML (paragraphs in <p>, line breaks with <br>)."},
 			"attachment_ids": attIDsProp,
 		}, "to", "subject", "html")},
-		Write: true, Exec: &executor{Prepare: s.prepareDraft, Apply: s.applyDraft, Outside: true}})
+		Write: true, Exec: &executor{Prepare: s.prepareDraft, Apply: s.applyDraft}})
 	s.mustRegister(toolDesc{Spec: ai.ToolSpec{Name: "set_reply_deadline",
 		Description: "Set or clear the date by which the sender wants the user's reply to a conversation that is waiting on them. " +
 			"id is the mail that asks for it, as the tools returned it, from someone else; a quote must appear word for word in that mail. " +
@@ -913,7 +913,7 @@ func (s *Service) prepareDraftAttachments(ctx context.Context, rawIDs []int64, b
 		r := rows.Values[0]
 		size := int(store.Int(r[3]))
 		if int64(size) > attachLimit {
-			return nil, fmt.Errorf("attachment %q: %w", store.Str(r[1]), ErrTooLarge)
+			return nil, fmt.Errorf("attachment %d: %w", id, ErrTooLarge)
 		}
 		out = append(out, draftAttachmentRef{
 			ID:          id,
@@ -1086,14 +1086,29 @@ func (s *Service) mailWith(ctx context.Context, accountID int64, addr string, n 
 	return out, nil
 }
 
-// applyDraft inserts the approved snapshot as it is, linked to its approval,
-// and copies any approved email attachments into the draft.
+// applyDraft inserts the approved snapshot as it is, linked to its approval.
+// Drafts with no attachments return a single SQL statement that commits
+// atomically with the approval's done state; drafts with attachments run
+// outside the ledger lock via decideDraftWithAttachments, fetching every file
+// before creating the draft row.
 func (s *Service) applyDraft(ctx context.Context, a Approval) ([]sqlite.Statement, any, any, error) {
 	var in draftArgs
 	if err := json.Unmarshal(a.Args, &in); err != nil {
 		return nil, nil, nil, err
 	}
-	res, err := s.db.Execute(ctx, `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
+	if len(in.Attachments) == 0 {
+		return []sqlite.Statement{{SQL: `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
+			updated_at, ai_approval_id, from_program) VALUES (?, 'new', ?, ?, '[]', ` + draftIdentitySQL + `, ?, ?, ?, ?, 1)`,
+				Args: []any{in.AccountID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
+					in.Subject, in.HTML, time.Now().Unix(), a.ID}}},
+			map[string]any{"created": true, "subject": in.Subject}, nil, nil
+	}
+	files, err := s.fetchDraftAttachments(ctx, attachmentIDs(in.Attachments))
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("could not copy the attachments: %w", err)
+	}
+	db := context.WithoutCancel(ctx)
+	res, err := s.db.Execute(db, `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
 		updated_at, ai_approval_id, from_program) VALUES (?, 'new', ?, ?, '[]', `+draftIdentitySQL+`, ?, ?, ?, ?, 1)`,
 		in.AccountID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
 		in.Subject, in.HTML, time.Now().Unix(), a.ID)
@@ -1101,17 +1116,11 @@ func (s *Service) applyDraft(ctx context.Context, a Approval) ([]sqlite.Statemen
 		return nil, nil, nil, err
 	}
 	draftID := res.LastInsertID
-	if len(in.Attachments) > 0 {
-		if err := s.copyAttachmentIDs(ctx, draftID, attachmentIDs(in.Attachments)); err != nil {
-			// No half-made draft: the user could send it without its files.
-			return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(context.WithoutCancel(ctx), draftID))
-		}
+	if err := s.addFetchedAttachments(db, draftID, files); err != nil {
+		// No half-made draft: the user could send it without its files.
+		return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(db, draftID))
 	}
-	out := map[string]any{"created": true, "draft_id": draftID, "subject": in.Subject}
-	if len(in.Attachments) > 0 {
-		out["attachments"] = len(in.Attachments)
-	}
-	return nil, out, nil, nil
+	return nil, map[string]any{"created": true, "draft_id": draftID, "subject": in.Subject, "attachments": len(files)}, nil, nil
 }
 
 type batchItem struct {
@@ -1505,17 +1514,20 @@ func (s *Service) applyOpenLink(_ context.Context, a Approval) ([]sqlite.Stateme
 }
 
 type replyForwardArgs struct {
-	ID              int                  `json:"id,omitempty"`
-	ReplyAll        bool                 `json:"reply_all,omitempty"`
-	AccountID       int64                `json:"account_id"`
-	Mode            string               `json:"mode"`
-	SourceMessageID int64                `json:"source_message_id"`
-	To              []string             `json:"to"`
-	Cc              []string             `json:"cc"`
-	Subject         string               `json:"subject"`
-	HTML            string               `json:"html"`
-	IdentityID      int64                `json:"identity_id,omitempty"`
-	Attachments     []draftAttachmentRef `json:"attachments,omitempty"`
+	ID              int      `json:"id,omitempty"`
+	ReplyAll        bool     `json:"reply_all,omitempty"`
+	AccountID       int64    `json:"account_id"`
+	Mode            string   `json:"mode"`
+	SourceMessageID int64    `json:"source_message_id"`
+	To              []string `json:"to"`
+	Cc              []string `json:"cc"`
+	Subject         string   `json:"subject"`
+	HTML            string   `json:"html"`
+	IdentityID      int64    `json:"identity_id,omitempty"`
+	// Attachments is non-nil (even when empty, "attachments": []) for
+	// forward_mail proposals so Apply can distinguish an explicit empty
+	// snapshot from a legacy approval recorded before snapshotting.
+	Attachments []draftAttachmentRef `json:"attachments"`
 }
 
 // draftIdentitySQL is an approved draft's identity_id and reply_to: the
@@ -1629,6 +1641,9 @@ func (s *Service) prepareForwardMail(ctx context.Context, _ Conversation, raw js
 	if err != nil {
 		return prepared{}, err
 	}
+	if atts == nil {
+		atts = []draftAttachmentRef{}
+	}
 	d, err := s.buildDraft(ctx, accID, "forward", msgID)
 	if err != nil {
 		return prepared{}, err
@@ -1667,7 +1682,22 @@ func (s *Service) applyReplyOrForwardDraft(ctx context.Context, a Approval) ([]s
 	if err := json.Unmarshal(a.Args, &in); err != nil {
 		return nil, nil, nil, err
 	}
-	res, err := s.db.Execute(ctx, `INSERT INTO drafts(account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
+	var ids []int64
+	if len(in.Attachments) > 0 {
+		ids = attachmentIDs(in.Attachments)
+	} else if in.Mode == "forward" && in.SourceMessageID > 0 && in.Attachments == nil {
+		// Approvals recorded before attachments were snapshotted in Args.
+		var err error
+		if ids, err = s.messageAttachmentIDs(ctx, in.SourceMessageID); err != nil {
+			return nil, nil, nil, fmt.Errorf("could not copy the attachments: %w", err)
+		}
+	}
+	files, err := s.fetchDraftAttachments(ctx, ids)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("could not copy the attachments: %w", err)
+	}
+	db := context.WithoutCancel(ctx)
+	res, err := s.db.Execute(db, `INSERT INTO drafts(account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs, identity_id, reply_to, subject, body_html,
 		updated_at, ai_approval_id, from_program) VALUES (?, ?, ?, ?, ?, '[]', `+draftIdentitySQL+`, ?, ?, ?, ?, 1)`,
 		in.AccountID, in.Mode, in.SourceMessageID, encodeList(in.To), encodeList(in.Cc), in.IdentityID, in.AccountID, in.IdentityID, in.AccountID,
 		in.Subject, in.HTML, time.Now().Unix(), a.ID)
@@ -1675,21 +1705,15 @@ func (s *Service) applyReplyOrForwardDraft(ctx context.Context, a Approval) ([]s
 		return nil, nil, nil, err
 	}
 	draftID := res.LastInsertID
-	if len(in.Attachments) > 0 {
-		if err := s.copyAttachmentIDs(ctx, draftID, attachmentIDs(in.Attachments)); err != nil {
+	if len(files) > 0 {
+		if err := s.addFetchedAttachments(db, draftID, files); err != nil {
 			// No half-made draft: the user could send it without its files.
-			return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(context.WithoutCancel(ctx), draftID))
-		}
-	} else if in.Mode == "forward" && in.SourceMessageID > 0 && in.Attachments == nil {
-		// Approvals recorded before attachments were snapshotted in Args.
-		if err := s.copyAttachments(ctx, draftID, in.SourceMessageID); err != nil {
-			// No half-made forward: the user could send it without its files.
-			return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(context.WithoutCancel(ctx), draftID))
+			return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(db, draftID))
 		}
 	}
 	out := map[string]any{"created": true, "draft_id": draftID, "subject": in.Subject}
-	if len(in.Attachments) > 0 {
-		out["attachments"] = len(in.Attachments)
+	if len(files) > 0 {
+		out["attachments"] = len(files)
 	}
 	return nil, out, nil, nil
 }
