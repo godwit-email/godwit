@@ -51,6 +51,9 @@ type (
 	POP3           = testmail.POP3
 	CardDAV        = testmail.CardDAV
 	CardDAVRequest = testmail.CardDAVRequest
+	CalDAV         = testmail.CalDAV
+	CalDAVCalendar = testmail.CalDAVCalendar
+	CalDAVRequest  = testmail.CalDAVRequest
 	SMTP           = testmail.Inbox
 	Scale          = testmail.Scale
 	Turn           = testllm.Turn
@@ -462,6 +465,13 @@ func (e *Env) startPOP3(t testing.TB, email string) (core.AccountInput, *mailSer
 func (e *Env) StartCardDAV(t *testing.T) *CardDAV {
 	t.Helper()
 	return testmail.StartCardDAV(t)
+}
+
+// StartCalDAV starts a fake HTTPS CalDAV server, shaped as Google's, for
+// user with Basic credentials user / secret, trusted by the Service.
+func (e *Env) StartCalDAV(t *testing.T, user string) *CalDAV {
+	t.Helper()
+	return testmail.StartCalDAV(t, user)
 }
 
 // StartServers starts fake IMAP and SMTP servers for an account not added

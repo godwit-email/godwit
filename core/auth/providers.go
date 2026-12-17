@@ -201,6 +201,23 @@ func ByID(id string) (Provider, bool) {
 // GoogleCardDAVOAuth returns the OAuth 2.0 configuration for Google's standard
 // CardDAV endpoint (kept out of ListProviders, which lists mail providers only).
 func GoogleCardDAVOAuth() OAuthConfig {
+	return googleDAVOAuth("https://www.googleapis.com/auth/carddav")
+}
+
+// GoogleCalendarScope is the scope Google's CalDAV takes: the full calendar
+// scope. calendar.readonly is refused on REPORT (403), so Godwit asks for this
+// one and only ever reads with it (ADR 0059).
+const GoogleCalendarScope = "https://www.googleapis.com/auth/calendar"
+
+// GoogleCalDAVOAuth returns the OAuth 2.0 configuration for Google's CalDAV
+// endpoint (kept out of ListProviders, which lists mail providers only): its
+// own consent, apart from the mail account's and the contacts'.
+func GoogleCalDAVOAuth() OAuthConfig {
+	return googleDAVOAuth(GoogleCalendarScope)
+}
+
+// googleDAVOAuth is a Google consent for scope, with Gmail's public client.
+func googleDAVOAuth(scope string) OAuthConfig {
 	p, _ := ByID("gmail")
 	var pub *PublicClient
 	if p.OAuth != nil && p.OAuth.Public != nil {
@@ -210,7 +227,7 @@ func GoogleCardDAVOAuth() OAuthConfig {
 	return OAuthConfig{
 		AuthURL:    "https://accounts.google.com/o/oauth2/v2/auth",
 		TokenURL:   "https://oauth2.googleapis.com/token",
-		Scopes:     []string{"openid", "email", "https://www.googleapis.com/auth/carddav"},
+		Scopes:     []string{"openid", "email", scope},
 		AuthParams: map[string]string{"access_type": "offline", "prompt": "select_account consent"},
 		Public:     pub,
 	}

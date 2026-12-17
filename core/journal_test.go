@@ -96,6 +96,8 @@ func covers(d Delta, e events.Event) bool {
 		return d.Signatures && d.AllAccounts
 	case events.AddressBooksChanged:
 		return d.AddressBooks && d.AllAccounts
+	case events.CalendarsChanged:
+		return d.Calendars && d.AllAccounts
 	case events.OutboxChanged:
 		return d.Outbox
 	case events.DraftsChanged:

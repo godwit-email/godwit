@@ -23,7 +23,18 @@ const noteDedupe = 5 * time.Second
 // before the first load waits for it. A click taken already is dropped: the
 // backend and the interface may both be given it.
 func (a *App) NotificationClicked(id string) {
-	defer live.Bump()                                      // called from the platform, outside the view's handlers
+	defer live.Bump()                                       // called from the platform, outside the view's handlers
+	if num, ok := strings.CutPrefix(id, OpenCalendar); ok { // the tray's meeting: the calendar at it
+		a.plat.ShowWindow()
+		if !a.loaded {
+			a.noteFirst = id
+			return
+		}
+		if n, err := strconv.ParseInt(num, 10, 64); err == nil {
+			a.openEvent(n)
+		}
+		return
+	}
 	if num, ok := strings.CutPrefix(id, "mcp_send:"); ok { // its card shows over the page, which stays
 		a.plat.ShowWindow()
 		if req, err := strconv.ParseInt(num, 10, 64); err == nil {
@@ -162,10 +173,13 @@ func (a *App) syncBusy(id int64) bool {
 	return a.syncing[id] || a.syncAsked[id] || a.batchPending(id)
 }
 
-// SyncAll syncs every account now. The status shows syncing until the last one
-// returns; a click while that batch is in flight starts nothing more.
+// SyncAll syncs every account and calendar source now. The status shows
+// syncing until the last account returns; a click while that batch is in
+// flight starts nothing more.
 func (a *App) SyncAll() {
 	defer live.Bump() // called from the platform, outside the view's handlers
+	// The calendars too, those of no mail account as well.
+	a.syncCalendarsAll()
 	if a.syncBatch != nil || len(a.accounts) == 0 {
 		return
 	}

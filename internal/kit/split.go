@@ -29,68 +29,10 @@ type ResizerOpts struct {
 // hovered, dragged or focused, a GripWidth line of the foreground at 20%
 // shows down the gap's middle.
 func Resizer(size func() float32, o ResizerOpts, first, second func()) {
-	c := ui.Current()
-	t, th := theme.Of(), ui.Untrack(c.Theme)
-	gap := o.Gap
 	ui.Row().Style(s.Grow(1), s.Align(s.Stretch)).Children(func() {
 		// ClipX, not Clip: the panes clip a sliding sidebar sideways; clipped below too, they would cut off a panel's ShadowXs.
 		ui.Column().Style(s.Width(size), s.NoShrink(true), s.Overflow(s.ClipX)).Children(first)
-		buildGrip := func() {
-			grip := ui.Box().Group().Style(s.Width(gap), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorResizeEW)).Focusable().Role(ui.RoleSplitter).Label(o.Label)
-			if o.Over {
-				grip.Style(s.Position(s.Absolute), s.Left(func() float32 { return size() - gap/2 }), s.Top(0), s.Bottom(0))
-			}
-			move := func(d float32) {
-				if d != 0 && o.OnMove != nil {
-					o.OnMove(d)
-				}
-			}
-			end := func() {
-				if o.OnEnd != nil {
-					o.OnEnd()
-				}
-			}
-			var last float32
-			moved := false
-			grip.OnPointer(func(ev ui.PointerEvent) {
-				switch ev.Kind {
-				case ui.PointerPress:
-					last, moved = ev.Window.X, false
-				case ui.PointerMove:
-					d := ev.Window.X - last
-					last = ev.Window.X
-					moved = moved || d != 0
-					move(d)
-				case ui.PointerRelease, ui.PointerCancel:
-					switch {
-					case moved:
-						end()
-					case ev.Kind == ui.PointerRelease && o.OnClick != nil:
-						o.OnClick()
-					}
-				}
-			})
-			step := func(d float32) {
-				if o.OnStep != nil {
-					o.OnStep(d)
-					return
-				}
-				move(d)
-				end()
-			}
-			grip.OnShortcut(0, ui.KeyLeft, func() { step(-th.Space(2.5)) })
-			grip.OnShortcut(0, ui.KeyRight, func() { step(th.Space(2.5)) })
-			grip.Children(func() {
-				// The tip's anchor is the line's own span, not the gap's full height,
-				// so the tip shows by the line rather than at the gap's top.
-				span := ui.Box().Style(s.Width(gap), s.Height(theme.GripHeight), s.Align(s.Center), s.Justify(s.Center))
-				Tooltip(span, o.Label)
-				span.Children(func() {
-					ui.Box().Style(s.Width(theme.GripWidth), s.Height(theme.GripHeight), s.Radius(t.Radius.Full), s.Background(t.Foreground.Alpha(0.2)),
-						s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupPressed(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)))
-				})
-			})
-		}
+		buildGrip := func() { ResizeGrip(size, o) }
 		if !o.Over {
 			buildGrip()
 		}
@@ -98,5 +40,69 @@ func Resizer(size func() float32, o ResizerOpts, first, second func()) {
 		if o.Over {
 			buildGrip()
 		}
+	})
+}
+
+// ResizeGrip is a Resizer's grip alone, o.Gap wide: for a pane the caller
+// lays out itself, as a panel at a row's end whose width a move to the left
+// (d < 0) grows. size is that pane's width, for the grip's position when
+// o.Over (which is for a leading pane only).
+func ResizeGrip(size func() float32, o ResizerOpts) {
+	c := ui.Current()
+	t, th := theme.Of(), ui.Untrack(c.Theme)
+	gap := o.Gap
+	grip := ui.Box().Group().Style(s.Width(gap), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorResizeEW)).Focusable().Role(ui.RoleSplitter).Label(o.Label)
+	if o.Over {
+		grip.Style(s.Position(s.Absolute), s.Left(func() float32 { return size() - gap/2 }), s.Top(0), s.Bottom(0))
+	}
+	move := func(d float32) {
+		if d != 0 && o.OnMove != nil {
+			o.OnMove(d)
+		}
+	}
+	end := func() {
+		if o.OnEnd != nil {
+			o.OnEnd()
+		}
+	}
+	var last float32
+	moved := false
+	grip.OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			last, moved = ev.Window.X, false
+		case ui.PointerMove:
+			d := ev.Window.X - last
+			last = ev.Window.X
+			moved = moved || d != 0
+			move(d)
+		case ui.PointerRelease, ui.PointerCancel:
+			switch {
+			case moved:
+				end()
+			case ev.Kind == ui.PointerRelease && o.OnClick != nil:
+				o.OnClick()
+			}
+		}
+	})
+	step := func(d float32) {
+		if o.OnStep != nil {
+			o.OnStep(d)
+			return
+		}
+		move(d)
+		end()
+	}
+	grip.OnShortcut(0, ui.KeyLeft, func() { step(-th.Space(2.5)) })
+	grip.OnShortcut(0, ui.KeyRight, func() { step(th.Space(2.5)) })
+	grip.Children(func() {
+		// The tip's anchor is the line's own span, not the gap's full height,
+		// so the tip shows by the line rather than at the gap's top.
+		span := ui.Box().Style(s.Width(gap), s.Height(theme.GripHeight), s.Align(s.Center), s.Justify(s.Center))
+		Tooltip(span, o.Label)
+		span.Children(func() {
+			ui.Box().Style(s.Width(theme.GripWidth), s.Height(theme.GripHeight), s.Radius(t.Radius.Full), s.Background(t.Foreground.Alpha(0.2)),
+				s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupPressed(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)))
+		})
 	})
 }

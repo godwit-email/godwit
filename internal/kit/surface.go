@@ -71,6 +71,26 @@ func SidebarItem(o SidebarItemOpts) ui.Element {
 	return b
 }
 
+// SidebarCheck is a sidebar row, as a SidebarItem, that turns on on and
+// off: a check box filled with color while on, edged in it while off (a
+// calendar's own color), before what children makes. ink is the check's
+// color on the fill. Give it a Label.
+func SidebarCheck(on *ui.Signal[bool], color, ink s.Color, children func()) ui.Element {
+	c := ui.Current()
+	t, th := theme.Of(), ui.Untrack(c.Theme)
+	row := ui.CheckboxBase(on).Group().Style(s.Height(th.Space(8)), s.Padding(0, th.Space(2)), s.Gap(th.Space(2.5)), s.Radius(t.Radius.Lg), s.Justify(s.Start), s.Align(s.Center), colors(theme.MotionFast),
+		s.Hover(s.Background(tint(t, 1))))
+	keepFocus(row, on)
+	return row.Children(func() {
+		box := ui.Box().Style(s.Width(theme.Control), s.Height(theme.Control), s.NoShrink(true), s.Radius(t.Radius.Sm), s.BorderWidth(theme.CheckRing), s.BorderColor(color), s.Align(s.Center), s.Justify(s.Center),
+			s.When(on.Get, s.Background(color)))
+		box.Children(func() {
+			ui.Show(on.Get, func() { iconOf("check", theme.IconXs).Style(s.TextColor(ink)) })
+		})
+		children()
+	})
+}
+
 // SidebarIcon is a SidebarItem's leading icon: muted line style until item is
 // hovered; selected, the foreground fill style.
 func SidebarIcon(_ ui.Element, icon string, selected bool) {

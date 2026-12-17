@@ -208,6 +208,9 @@ func (p *settingsPage) accountsGroup(hit searchHit, cur string) {
 			if e.ab != nil {
 				route = addressBookRoute(e.ab.ID)
 			}
+			if e.cs != nil {
+				route = calendarSourceRoute(e.cs.ID)
+			}
 			p.entryRow(e, route == cur, route)
 		}
 		if n := len(entries); hit.email == "" && n > 1 { // dragged to reorder; not while a search hides some
@@ -221,7 +224,8 @@ func (p *settingsPage) accountsGroup(hit searchHit, cur string) {
 			return
 		}
 		for _, e := range entries {
-			if hit.email == "" || e.acc != nil && accountMatches(*e.acc, hit.email) || e.ab != nil && strings.Contains(strings.ToLower(e.ab.Name), hit.email) {
+			if hit.email == "" || e.acc != nil && accountMatches(*e.acc, hit.email) || e.ab != nil && strings.Contains(strings.ToLower(e.ab.Name), hit.email) ||
+				e.cs != nil && strings.Contains(strings.ToLower(e.cs.Name), hit.email) {
 				entry(e)
 			}
 		}

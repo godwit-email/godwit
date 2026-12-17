@@ -10,11 +10,13 @@ AllAccountLabels
 ArchiveMessages
 ArchiveThreads
 CachedAttachments
+CalendarEvents
 Delete
 DeleteConversation
 DeleteDraftIfEmpty
 DraftAttachmentFiles
 Find
+GetCalendarEvent
 GetConversation
 GetDraft
 GetMessage
@@ -27,6 +29,7 @@ LabelModelReady
 ListAccounts
 ListAddressBooks
 ListApprovals
+ListCalendars
 ListConversations
 ListFolders
 ListIdentities

@@ -36,4 +36,5 @@ func (s *Service) SetClockForTest(c Clock) {
 	s.clock = c
 	s.clockMu.Unlock()
 	s.rearmAddressBookTimer()
+	s.rearmCalendarTimer()
 }

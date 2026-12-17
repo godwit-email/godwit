@@ -12,7 +12,7 @@ func TestRemixIconsEmbedded(t *testing.T) {
 			t.Errorf("%s (%s) not embedded", name, path)
 		}
 	}
-	if len(RemixIcons) != 203 {
-		t.Errorf("%d icons, want the 203 internal/icons has today", len(RemixIcons))
+	if len(RemixIcons) != 210 {
+		t.Errorf("%d icons, want the 210 internal/icons has today", len(RemixIcons))
 	}
 }
