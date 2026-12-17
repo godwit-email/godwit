@@ -833,13 +833,13 @@ func trayIcon(box trayBox) ([]byte, error) {
 
 // composeWindowOptions is a compose window on goos: the compose page of the
 // frontend, the dev server's under `go tool mygo dev`, else web/dist's. It
-// matches the main window's custom title bar chrome on every platform so
-// Windows and Linux do not stack a native title bar and menu strip above
-// ComposeView's own header bar; Title still names it in the Window menu.
+// follows the main window's title bar style, including native decorations on Linux.
 func composeWindowOptions(goos string, build uint32) mygo.WindowOptions {
 	o := mygo.WindowOptions{URL: "/compose.html", Width: 860, Height: 720, MinWidth: 640, MinHeight: 480,
 		StateKey: "compose", Title: i18n.T("compose.new"), TitleBarStyle: mygo.TitleBarHiddenInset}
 	switch goos {
+	case "linux":
+		o.TitleBarStyle = mygo.TitleBarDefault
 	case "darwin":
 		// The main window's material; ?material tells the page to tint it rather than cover it.
 		o.URL, o.Vibrancy = "/compose.html?material", mygo.VibrancySidebar

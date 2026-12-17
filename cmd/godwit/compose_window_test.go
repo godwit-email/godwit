@@ -151,7 +151,10 @@ func TestComposeWindowOptions(t *testing.T) {
 		if o.URL != url || o.Width != 860 || o.Height != 720 || o.MinWidth != 640 || o.MinHeight != 480 || o.StateKey != "compose" || o.Title != "新邮件" {
 			t.Fatalf("%s: options %+v", goos, o)
 		}
-		want := mygo.TitleBarHiddenInset // matches main window so Windows/Linux draw native caption buttons without a duplicate title bar or menu strip
+		want := mygo.TitleBarHiddenInset
+		if goos == "linux" {
+			want = mygo.TitleBarDefault
+		}
 		if goos == "darwin" {
 			want = mygo.TitleBarHidden // the traffic lights over the page's top bar
 			if p := o.TrafficLightPosition; p == nil || p.X != trafficLightInset || p.Y != (theme.TopBarHeight-trafficLightSize)/2 {

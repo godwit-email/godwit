@@ -67,7 +67,7 @@ func TestWindowOptionsPerOS(t *testing.T) {
 		// Windows 10 and 11 21H2 draw no Mica: a transparent dark fill showed white (#979).
 		{"windows", 19045, mygo.VibrancyNone, mygo.TitleBarHiddenInset, 40},
 		{"windows", 22000, mygo.VibrancyNone, mygo.TitleBarHiddenInset, 40},
-		{"linux", 0, mygo.VibrancyNone, mygo.TitleBarHiddenInset, 0},
+		{"linux", 0, mygo.VibrancyNone, mygo.TitleBarDefault, 0},
 	} {
 		o := windowOptions(tc.goos, tc.build)
 		if o.Width != 1280 || o.Height != 820 || o.MinWidth != 960 || o.MinHeight != 600 || o.StateKey != "main" || o.Title != "Godwit" {

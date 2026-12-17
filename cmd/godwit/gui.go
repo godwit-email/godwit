@@ -43,6 +43,8 @@ func windowOptions(goos string, build uint32) mygo.WindowOptions {
 	o := mygo.WindowOptions{Title: "Godwit", Width: 1280, Height: 820, MinWidth: 960, MinHeight: 600, StateKey: "main",
 		TitleBarStyle: mygo.TitleBarHiddenInset}
 	switch goos {
+	case "linux":
+		o.TitleBarStyle = mygo.TitleBarDefault
 	case "darwin":
 		// Not hiddenInset: its toolbar makes the title bar as tall as AppKit's
 		// (66 on macOS 26). Center the traffic lights in our own top bar.
