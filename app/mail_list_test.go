@@ -1071,6 +1071,56 @@ func TestBatchAcrossAccounts(t *testing.T) {
 	h.waitMail("dave's left", func() bool { return len(h.items()) == 1 })
 }
 
+func TestSidebarServerDrafts(t *testing.T) {
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	acc := accs[0]
+	u := h.env.IMAP(acc.ID).User
+	if err := u.Create("Drafts", nil); err != nil {
+		t.Fatal(err)
+	}
+	raw := coretest.Msg(acc.Email, "bob@example.com", "Server plan", "first version", coretest.MessageID("a@x"))
+	if _, err := u.Append("Drafts", bytes.NewReader(raw), &imap.AppendOptions{Flags: []imap.Flag{imap.FlagDraft, imap.FlagSeen}}); err != nil {
+		t.Fatal(err)
+	}
+	h.put(acc, "Drafts", coretest.Msg(acc.Email, "bob@example.com", "Re: Server plan", "second version", coretest.MessageID("b@x"), coretest.InReplyTo("a@x")))
+	h.syncNow(acc)
+	h.waitMail("server drafts counted by total", func() bool {
+		ts := h.tt.Texts()
+		i := slices.Index(ts, "草稿 · 服务器")
+		return i >= 0 && i+1 < len(ts) && ts[i+1] == "2"
+	})
+	if h.draftsRow() != "" {
+		t.Fatal("server drafts counted as editable drafts")
+	}
+	h.click("草稿 · 服务器")
+	h.see("second version")
+	h.see("first version")
+	if len(h.items()) != 2 || len(h.app.mail.drafts) != 0 {
+		t.Fatalf("got %d messages and %d local drafts", len(h.items()), len(h.app.mail.drafts))
+	}
+	noDuplicates(t, h.items())
+	h.click("second version")
+	h.until("the server draft preview", func() bool { return h.app.mail.reader.loaded })
+	if msgs := h.app.mail.reader.msgs; len(msgs) != 1 || isSeen(msgs[0]) {
+		t.Fatalf("preview should show only the unread draft and preserve flags: %+v", msgs)
+	}
+	h.noCompose()
+	local := h.saveDraft(t.Context(), acc, "Local plan")
+	h.waitMail("local drafts counted separately", func() bool {
+		ts := h.tt.Texts()
+		i := slices.Index(ts, "草稿 · Godwit")
+		return i >= 0 && i+1 < len(ts) && ts[i+1] == "1" && h.draftsRow() == "1"
+	})
+	h.click("草稿 · Godwit")
+	h.see("Local plan")
+	if len(h.items()) != 0 || len(h.app.mail.drafts) != 1 || h.app.mail.drafts[0].ID != local.ID {
+		t.Fatal("expected only the local draft")
+	}
+	if f := h.folderOf(acc, "drafts"); f.Total != 2 || f.Unread != 1 {
+		t.Fatalf("server draft counts changed: %+v", f)
+	}
+}
+
 func TestDraftsListRoute(t *testing.T) {
 	h, accs := mailHarness(t, nil, "alice@example.com")
 	if err := h.env.IMAP(accs[0].ID).User.Create("Drafts", nil); err != nil {
@@ -1091,10 +1141,10 @@ func TestDraftsListRoute(t *testing.T) {
 	}
 	h.waitMail("the drafts counted", func() bool { return h.app.mail.draftCount == 2 })
 	h.tt.Frame()
-	if n := h.countTexts("草稿"); n != 2 {
-		t.Fatalf("%d 草稿 entries, want every account's and the account's one: %q", n, h.tt.Texts())
+	if h.countTexts("草稿") != 3 || h.countTexts("草稿 · Godwit") != 1 || h.countTexts("草稿 · 服务器") != 1 {
+		t.Fatalf("want unified, local and server draft rows: %q", h.tt.Texts())
 	}
-	h.navigate(Route{Page: PageMail, View: core.View{FolderID: h.folderOf(accs[0], "drafts").ID}})
+	h.click("草稿 · Godwit")
 	h.see("Draft hello")
 	h.see("bob@example.com")
 	if err := h.tt.RightClick("Draft bye"); err != nil {

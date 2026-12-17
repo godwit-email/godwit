@@ -492,11 +492,19 @@ func (r *reader) load(k [2]int64) {
 // markRead flags msgs \Seen: one call per account, chained after the
 // account's earlier writes.
 func (r *reader) markRead(msgs []core.MessageSummary) {
+	// Previewing a synced draft must not write its flags. A message in
+	// several folders can have another folder as its primary location.
+	if !r.p.searched && r.p.currentFolderRole() == "drafts" {
+		return
+	}
 	a := r.p.a
 	byAcc := map[int64][]int64{}
 	for _, m := range msgs {
-		acc := r.p.accountOf(m.FolderID)
-		byAcc[acc] = append(byAcc[acc], m.ID)
+		f, _ := r.p.folder(m.FolderID)
+		if f.Role == "drafts" {
+			continue
+		}
+		byAcc[f.AccountID] = append(byAcc[f.AccountID], m.ID)
 	}
 	for _, acc := range slices.Sorted(maps.Keys(byAcc)) {
 		ids := byAcc[acc]
@@ -505,7 +513,7 @@ func (r *reader) markRead(msgs []core.MessageSummary) {
 		}, a.toastErr)
 	}
 	for i, m := range r.msgs {
-		if !isSeen(m) && slices.ContainsFunc(msgs, func(u core.MessageSummary) bool { return u.ID == m.ID }) {
+		if !isSeen(m) && slices.Contains(byAcc[r.p.accountOf(m.FolderID)], m.ID) {
 			r.msgs[i].Flags = append(slices.Clone(m.Flags), `\Seen`)
 		}
 	}
@@ -1842,7 +1850,7 @@ func (p *mailPage) openReader() (*reader, bool) {
 	if p.viewEdit != nil || p.view.Unified == "outbox" || p.view.Unified == "scheduled" {
 		return nil, false
 	}
-	if _, drafts := draftsOf(p.folders, p.view); drafts {
+	if _, drafts := draftsOf(p.view); drafts {
 		return nil, false
 	}
 	r := p.reader

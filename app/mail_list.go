@@ -132,6 +132,7 @@ type mailPage struct {
 	outbox                   []outboxEntry           // every account's
 	scheduled                []outboxEntry           // every account's, sent later (isScheduled); not in outbox
 	drafts                   []core.Draft            // the drafts folder's account's (every account's in allDrafts), when it shows
+	draftCounts              map[int64]int           // local drafts by account, excluding the outbox
 	draftCount               int                     // every account's but archives', for the sidebar
 	draftSel                 int64                   // the draft the pane shows; 0 for none
 	draftView                map[int64]draftInfo     // by draft, made when the drafts load
@@ -494,6 +495,7 @@ func (p *mailPage) reloadList(cached bool) {
 		scheduled    []outboxEntry
 		drafts       []core.Draft
 		draftCount   int
+		draftCounts  map[int64]int
 		items        []mailItem
 		cursor       string
 		threads      bool
@@ -535,7 +537,7 @@ func (p *mailPage) reloadList(cached bool) {
 			if starredByAcc, starredTotal, err = a.svc.StarredCounts(ctx); err != nil {
 				return err
 			}
-			byAcc, err := a.svc.DraftCounts(ctx)
+			draftCounts, err = a.svc.DraftCounts(ctx)
 			if err != nil {
 				return err
 			}
@@ -543,7 +545,7 @@ func (p *mailPage) reloadList(cached bool) {
 			for _, acc := range accs {
 				if !isArchive(acc) {
 					sendable = append(sendable, acc.ID)
-					draftCount += byAcc[acc.ID]
+					draftCount += draftCounts[acc.ID]
 				}
 			}
 			if snap != nil {
@@ -562,12 +564,16 @@ func (p *mailPage) reloadList(cached bool) {
 			}
 		}
 		threads = st.ThreadView
+		if f, ok := findFolder(folders, v.FolderID); ok && f.Role == "drafts" {
+			// Each synced draft gets its own row, even replies in one thread.
+			threads = false
+		}
 		if readViews {
 			if saved, err = a.svc.SavedViews(ctx); err != nil {
 				return err
 			}
 		}
-		draftsAcc, isDrafts := draftsOf(folders, v)
+		draftsAcc, isDrafts := draftsOf(v)
 		switch {
 		case v.Unified == "outbox" || v.Unified == "scheduled" || v == (core.View{}):
 		case viewList && readViews && !slices.ContainsFunc(saved, func(b core.SavedView) bool { return b.ID == savedViewID }): // deleted: viewsLoaded leaves it
@@ -618,7 +624,7 @@ func (p *mailPage) reloadList(cached bool) {
 		p.folders, p.drafts, p.threads = folders, drafts, threads
 		if counts {
 			p.outbox, p.scheduled = outbox, scheduled
-			p.draftCount = draftCount
+			p.draftCount, p.draftCounts = draftCount, draftCounts
 			p.starredUnread, p.starredUnreadTotal = starredByAcc, starredTotal
 			p.mailboxUnread = mailboxes
 			p.simpleLogin = slBoxes
@@ -1206,8 +1212,7 @@ func (p *mailPage) sendUnsubscribe(id int64, u core.Unsubscribe) {
 	})
 }
 
-// localDrafts is the drafts entry of an account whose server has no drafts
-// folder: drafts are local, so every account has one.
+// localDrafts lists editable drafts independently of the server folder.
 func localDrafts(acc int64) core.View {
 	return core.View{Unified: "drafts:" + strconv.FormatInt(acc, 10)}
 }
@@ -1268,9 +1273,8 @@ func starredOf(v core.View) (int64, bool) {
 	return 0, false
 }
 
-// draftsOf returns the account whose drafts v lists: a drafts-role folder's,
-// or a localDrafts entry's; 0 for allDrafts.
-func draftsOf(folders map[int64][]core.Folder, v core.View) (int64, bool) {
+// draftsOf recognizes only local draft views; 0 for allDrafts.
+func draftsOf(v core.View) (int64, bool) {
 	if v == allDrafts {
 		return 0, true
 	}
@@ -1278,13 +1282,12 @@ func draftsOf(folders map[int64][]core.Folder, v core.View) (int64, bool) {
 		n, err := strconv.ParseInt(id, 10, 64)
 		return n, err == nil
 	}
-	f, ok := findFolder(folders, v.FolderID)
-	return f.AccountID, ok && f.Role == "drafts"
+	return 0, false
 }
 
 // viewAccount is the account a view belongs to; 0 for a unified view.
 func (p *mailPage) viewAccount(v core.View) int64 {
-	if acc, ok := draftsOf(p.folders, v); ok {
+	if acc, ok := draftsOf(v); ok {
 		return acc
 	}
 	if acc, ok := starredOf(v); ok {
@@ -1441,7 +1444,7 @@ func (p *mailPage) Title() (string, string) {
 	case v.Unified == "scheduled":
 		return i18n.T("mail.scheduled"), ""
 	default:
-		if _, ok := draftsOf(p.folders, v); ok && v.FolderID == 0 {
+		if _, ok := draftsOf(v); ok {
 			return i18n.T("mail.folder.drafts"), ""
 		}
 		if f, ok := p.folder(v.FolderID); ok {
@@ -1628,7 +1631,7 @@ func (p *mailPage) searchHeader() {
 }
 
 func (p *mailPage) isDraftsView() bool {
-	_, ok := draftsOf(p.folders, p.view)
+	_, ok := draftsOf(p.view)
 	return ok
 }
 
@@ -2182,9 +2185,6 @@ type olderLoad struct {
 
 // olderFolder is the folder whose older mail the list may fetch, or 0.
 func (p *mailPage) olderFolder() int64 {
-	if _, drafts := draftsOf(p.folders, p.view); drafts || p.view.FolderID == 0 {
-		return 0
-	}
 	return p.view.FolderID
 }
 
