@@ -25,6 +25,7 @@ var toPreBackendSchema = []string{
 	`INSERT INTO ml_old SELECT message_id, folder_id, shown, CAST(substr(server_ref, 1, 10) AS INTEGER), CAST(substr(server_ref, 12) AS INTEGER),
 		entered_at, date FROM message_locations`,
 	`DROP TABLE message_locations`,
+	`ALTER TABLE messages DROP COLUMN sent_at`,
 	`ALTER TABLE ml_old RENAME TO message_locations`,
 	`CREATE INDEX message_locations_list ON message_locations(folder_id, shown, date DESC, message_id DESC)`,
 	`ALTER TABLE folders ADD COLUMN uidvalidity INTEGER`,

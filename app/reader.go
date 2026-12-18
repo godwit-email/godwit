@@ -2184,8 +2184,8 @@ func historyDateRange(now time.Time, hidden []core.MessageSummary) string {
 	if len(hidden) == 0 {
 		return ""
 	}
-	first := i18n.FormatDate(hidden[0].Date, now)
-	last := i18n.FormatDate(hidden[len(hidden)-1].Date, now)
+	first := i18n.FormatDate(hidden[0].SentAt, now)
+	last := i18n.FormatDate(hidden[len(hidden)-1].SentAt, now)
 	if first == last {
 		return first
 	}
@@ -2235,7 +2235,7 @@ func (r *reader) folded(m core.MessageSummary) {
 			} else {
 				ui.Text(m.Snippet).Style(style.TextColor(t.Muted), style.SingleLine(true), style.Grow(1), style.Shrink(1))
 			}
-			kit.Text(listTime(r.p.a.clock.Now(), m.Date), t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.NoShrink(true))
+			kit.Text(listTime(r.p.a.clock.Now(), m.SentAt), t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.NoShrink(true))
 			foldArrow(0)
 		})
 	})
@@ -2406,7 +2406,7 @@ func (r *reader) details(anchor ui.Element, m core.MessageSummary, b *msgBody) {
 	if b != nil && b.msg.ReplyTo != "" {
 		replyTo = splitAddresses(b.msg.ReplyTo)
 	}
-	date := m.Date.In(now.Location())
+	date := m.SentAt.In(now.Location())
 	kit.PopoverAt(anchor, live.Sig(&r.detailsOpen), kit.Below(style.Start), func() {
 		cut := map[string]bool{} // values cut to fit, by their text
 		// A value cut to fit copies whole: a selection there holds only what shows.
@@ -2614,7 +2614,7 @@ func (r *reader) messageHead(m core.MessageSummary) {
 		})
 		ui.Spacer()
 		// on the name's line: its middle, a smaller text's and the chevron's
-		kit.Text(senderDate(r.p.a.clock.Now(), m.Date), t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.NoShrink(true)).Style(style.AlignSelf(style.Start)).Style(style.Margin(th.Space(1.5), 0, 0, 0))
+		kit.Text(senderDate(r.p.a.clock.Now(), m.SentAt), t.Text.Xs).Style(style.TextColor(t.Muted)).Style(style.NoShrink(true)).Style(style.AlignSelf(style.Start)).Style(style.Margin(th.Space(1.5), 0, 0, 0))
 		if len(r.msgs) > 1 { // only a thread of more than one message folds
 			fold := kit.Pressable(kit.PressableOpts{OnClick: func() { defer live.Bump(); r.toggle(m.ID) }}).
 				Style(style.Width(th.Space(7)), style.Height(th.Space(7))).Style(style.Radius(t.Radius.Md)).Style(style.Align(style.Center), style.Justify(style.Center)).Style(style.NoShrink(true)).Label(i18n.T("reader.fold")).

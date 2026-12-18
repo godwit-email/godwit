@@ -1166,6 +1166,11 @@ var Migrations = [][]string{{
 	// A cursor commit checks for flags hidden by pending writes. Keep this
 	// proportional to the queue still to push, independent of op history.
 	`CREATE INDEX ops_pending_flags ON ops(account_id, message_id) WHERE kind = 'flags' AND state = 'pending'`,
+}, {
+	// messages.date, which every list sorts by, is when the message arrived;
+	// sent_at is its Date header. NULL for mail stored before: its date is the
+	// Date header's.
+	`ALTER TABLE messages ADD COLUMN sent_at INTEGER`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's
