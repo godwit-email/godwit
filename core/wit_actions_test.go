@@ -789,7 +789,10 @@ func TestWitDraftAttachmentsUncachedAndOutsideLedgerLock(t *testing.T) {
 	ch2, err := e.s.AskWith(ctx, conv.ID, "Draft with second attachment", []int64{msg2})
 	require.NoError(t, err)
 	evs2 := drainWit(t, ch2)
-	a2 := evs2[len(evs2)-1].Approvals[0]
+	last2 := evs2[len(evs2)-1]
+	require.Equal(t, "interrupted", last2.Kind, "%+v", last2.Err)
+	require.Len(t, last2.Approvals, 1)
+	a2 := last2.Approvals[0]
 
 	setFor(t, &draftAttachTimeout, 80*time.Millisecond)
 	releaseAcc2, err := e.s.acquireAccount(ctx, e.acc.ID)
@@ -807,67 +810,87 @@ func TestWitDraftAttachmentsUncachedAndOutsideLedgerLock(t *testing.T) {
 // create_draft with attachments recovers as uncertain and cleans up any
 // half-made draft and its files on disk.
 func TestWitDraftAttachmentsRecoveryAndPlainAtomic(t *testing.T) {
-	e := newSkillEnv(t)
-	ctx := t.Context()
+	t.Run("plain atomic", func(t *testing.T) {
+		e := newSkillEnv(t)
+		ctx := t.Context()
 
-	vhiMsg := addMessage(t, e.s, "VHI", "support@vhi.example", "Attached.", "", 1_700_000_200)
-	vhiAtt := addCachedAttachment(t, e.s, vhiMsg, "2", "vhi.pdf", "application/pdf", []byte("%PDF-1.4"), 0)
+		conv1 := e.askConv(t)
+		sub1, unsub1 := e.s.SubscribeConversation(conv1.ID)
+		defer unsub1()
+		e.srv.Script(
+			testllm.Turn{Calls: []testllm.Call{{Name: "create_draft", Args: `{"to":["a@b.example"],"subject":"Plain","html":"<p>Hi</p>"}`}}},
+			testllm.Turn{Text: []string{"Done."}},
+		)
+		evs1 := e.ask(t, conv1.ID, "plain draft")
+		last1 := evs1[len(evs1)-1]
+		require.Equal(t, "interrupted", last1.Kind, "%+v", last1.Err)
+		require.Len(t, last1.Approvals, 1)
+		a1 := last1.Approvals[0]
 
-	// 1. Plain create_draft stays transactional (exec_mode = 'tx').
-	conv1 := e.askConv(t)
-	e.srv.Script(
-		testllm.Turn{Calls: []testllm.Call{{Name: "create_draft", Args: `{"to":["a@b.example"],"subject":"Plain","html":"<p>Hi</p>"}`}}},
-		testllm.Turn{Text: []string{"Done."}},
-	)
-	evs1 := e.ask(t, conv1.ID, "plain draft")
-	a1 := evs1[len(evs1)-1].Approvals[0]
-	e.s.ledger.afterApprovalClaim = func() bool { return true }
-	require.Error(t, e.s.ResolveApproval(ctx, a1.ID, true))
-	e.s.ledger.afterApprovalClaim = nil
-	assert.Equal(t, "tx", queryStr(t, e.s, "SELECT exec_mode FROM approvals WHERE id = ?", a1.ID))
-	require.NoError(t, e.s.ledger.recover(ctx))
-	got1, err := e.s.getApproval(ctx, a1.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "failed", got1.State)
-	assert.Equal(t, msgQuit, got1.Error)
-	assert.Equal(t, 0, e.count(t, "SELECT COUNT(*) FROM drafts"))
+		e.s.ledger.afterApprovalClaim = func() bool { return true }
+		require.Error(t, e.s.ResolveApproval(ctx, a1.ID, true))
+		e.s.ledger.afterApprovalClaim = nil
+		assert.Equal(t, "tx", queryStr(t, e.s, "SELECT exec_mode FROM approvals WHERE id = ?", a1.ID))
 
-	// 2. Cut-off create_draft with attachments recovers as uncertain and drops
-	// any half-made draft row and its attachment directory on disk.
-	conv2 := e.askConv(t)
-	e.srv.Script(
-		testllm.Turn{Calls: []testllm.Call{{
-			Name: "create_draft",
-			Args: fmt.Sprintf(`{"to":["a@b.example"],"subject":"WithFile","html":"<p>Hi</p>","attachment_ids":[%d]}`, vhiAtt),
-		}}},
-		testllm.Turn{Text: []string{"Done."}},
-	)
-	ch2, err := e.s.AskWith(ctx, conv2.ID, "draft with file", []int64{vhiMsg})
-	require.NoError(t, err)
-	evs2 := drainWit(t, ch2)
-	a2 := evs2[len(evs2)-1].Approvals[0]
+		require.NoError(t, e.s.ledger.recover(ctx))
+		for waitTerminal(t, sub1).Kind != "done" {
+		}
+		got1, err := e.s.getApproval(ctx, a1.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "failed", got1.State)
+		assert.Equal(t, msgQuit, got1.Error)
+		assert.Equal(t, 0, e.count(t, "SELECT COUNT(*) FROM drafts"))
+	})
 
-	e.s.ledger.afterApprovalClaim = func() bool { return true }
-	require.Error(t, e.s.ResolveApproval(ctx, a2.ID, true))
-	e.s.ledger.afterApprovalClaim = nil
-	assert.Equal(t, "external", queryStr(t, e.s, "SELECT exec_mode FROM approvals WHERE id = ?", a2.ID))
+	t.Run("attachments cleanup", func(t *testing.T) {
+		e := newSkillEnv(t)
+		ctx := t.Context()
 
-	// Simulate a crash right after the draft row and one attachment file were written.
-	dres, err := e.s.db.Execute(ctx, `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, subject, body_html, updated_at, ai_approval_id, from_program)
-		VALUES (1, 'new', '["a@b.example"]', '[]', '[]', 'WithFile', '<p>Hi</p>', 1, ?, 1)`, a2.ID)
-	require.NoError(t, err)
-	halfDraftID := dres.LastInsertID
-	dir := e.s.draftDir(halfDraftID)
-	require.NoError(t, os.MkdirAll(dir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "1"), []byte("partial"), 0o600))
+		vhiMsg := addMessage(t, e.s, "VHI", "support@vhi.example", "Attached.", "", 1_700_000_200)
+		vhiAtt := addCachedAttachment(t, e.s, vhiMsg, "2", "vhi.pdf", "application/pdf", []byte("%PDF-1.4"), 0)
 
-	require.NoError(t, e.s.ledger.recover(ctx))
-	got2, err := e.s.getApproval(ctx, a2.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "failed", got2.State)
-	assert.Equal(t, msgUncertain, got2.Error)
-	assert.Equal(t, 0, e.count(t, "SELECT COUNT(*) FROM drafts WHERE id = ?", halfDraftID), "half-made draft deleted on recovery")
-	assert.NoDirExists(t, dir, "half-made draft files removed on recovery")
+		conv2 := e.askConv(t)
+		sub2, unsub2 := e.s.SubscribeConversation(conv2.ID)
+		defer unsub2()
+		e.srv.Script(
+			testllm.Turn{Calls: []testllm.Call{{
+				Name: "create_draft",
+				Args: fmt.Sprintf(`{"to":["a@b.example"],"subject":"WithFile","html":"<p>Hi</p>","attachment_ids":[%d]}`, vhiAtt),
+			}}},
+			testllm.Turn{Text: []string{"Done."}},
+		)
+		ch2, err := e.s.AskWith(ctx, conv2.ID, "draft with file", []int64{vhiMsg})
+		require.NoError(t, err)
+		evs2 := drainWit(t, ch2)
+		last2 := evs2[len(evs2)-1]
+		require.Equal(t, "interrupted", last2.Kind, "%+v", last2.Err)
+		require.Len(t, last2.Approvals, 1)
+		a2 := last2.Approvals[0]
+
+		e.s.ledger.afterApprovalClaim = func() bool { return true }
+		require.Error(t, e.s.ResolveApproval(ctx, a2.ID, true))
+		e.s.ledger.afterApprovalClaim = nil
+		assert.Equal(t, "external", queryStr(t, e.s, "SELECT exec_mode FROM approvals WHERE id = ?", a2.ID))
+
+		// Simulate a crash right after the draft row and one attachment file were written.
+		dres, err := e.s.db.Execute(ctx, `INSERT INTO drafts(account_id, mode, to_addrs, cc_addrs, bcc_addrs, subject, body_html, updated_at, ai_approval_id, from_program)
+			VALUES (1, 'new', '["a@b.example"]', '[]', '[]', 'WithFile', '<p>Hi</p>', 1, ?, 1)`, a2.ID)
+		require.NoError(t, err)
+		halfDraftID := dres.LastInsertID
+		dir := e.s.draftDir(halfDraftID)
+		require.NoError(t, os.MkdirAll(dir, 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "1"), []byte("partial"), 0o600))
+
+		require.NoError(t, e.s.ledger.recover(ctx))
+		for waitTerminal(t, sub2).Kind != "done" {
+		}
+		got2, err := e.s.getApproval(ctx, a2.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "failed", got2.State)
+		assert.Equal(t, msgUncertain, got2.Error)
+		assert.Equal(t, 0, e.count(t, "SELECT COUNT(*) FROM drafts WHERE id = ?", halfDraftID), "half-made draft deleted on recovery")
+		assert.NoDirExists(t, dir, "half-made draft files removed on recovery")
+	})
 }
 
 // Under AskAgain rewind, attachments from messages cited only in the rewound
