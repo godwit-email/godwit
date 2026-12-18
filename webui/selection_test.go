@@ -98,6 +98,16 @@ func TestComposeRewriteSelectionStale(t *testing.T) {
 	assert.Empty(t, cs)
 }
 
+func TestPlainTextTableCells(t *testing.T) {
+	const body = `<p>Intro</p><table><tbody><tr><th>A</th><th colspan="2">B</th></tr>` +
+		`<tr><td></td><td><p>C</p><p>D</p></td><td><p></p></td></tr>` +
+		`<tr><td>Tea</td></tr></tbody></table><p>End</p>`
+	text, lo, hi := plainText(body)
+	require.Equal(t, "Intro\nA\nB\n\nC\nD\n\nTea\nEnd", text)
+	from, to := selectionRange(body, lo, hi, 16, 19)
+	assert.Equal(t, "Tea", body[from:to])
+}
+
 func TestPlainTextOffsets(t *testing.T) {
 	text, lo, hi := plainText(`<p>a😀</p>`)
 	assert.Equal(t, "a😀", text)

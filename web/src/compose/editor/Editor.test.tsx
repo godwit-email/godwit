@@ -643,6 +643,37 @@ describe("draft images", () => {
     await waitFor(() => expect(last(onChange)).toBe("<p>sig<strong>!</strong></p>"));
   });
 
+  it("pastes a spreadsheet as editable cells rather than its clipboard preview image", async () => {
+    const onChange = vi.fn();
+    const onImageFiles = vi.fn();
+    render(
+      <Editor
+        initial="<p>beforeafter</p>"
+        readOnly={false}
+        placeholder="p"
+        onChange={onChange}
+        onComposing={() => {}}
+        t={t}
+        onImageFiles={onImageFiles}
+      />,
+    );
+    const box = screen.getByLabelText("body");
+    await select(box, 6, 0);
+    const html = '<table><tr><th colspan="2">Header</th></tr><tr><td>A</td><td>B</td></tr></table>';
+    fireEvent.paste(box, {
+      clipboardData: {
+        files: [new File(["preview"], "sheet.png", { type: "image/png" })],
+        types: ["text/html", "Files"],
+        getData: (type: string) => (type === "text/html" ? html : ""),
+      },
+    });
+    await waitFor(() => expect(box.querySelectorAll("table tr")).toHaveLength(2));
+    expect(box.querySelector("th")).toHaveAttribute("colspan", "2");
+    expect(box.querySelectorAll("td [data-slate-string]")).toHaveLength(2);
+    expect(onImageFiles).not.toHaveBeenCalled();
+    expect(last(onChange)).toMatch(/^<p>before<\/p><table .*<\/table><p>after<\/p>$/);
+  });
+
   it("hands pasted image files to onImageFiles, not text that carries a picture", () => {
     const onImageFiles = vi.fn();
     render(
