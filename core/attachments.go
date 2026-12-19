@@ -316,26 +316,24 @@ func (f *attachmentFetcher) get(id int64) (string, AttachmentInfo, error) {
 	if f.cacheOnly {
 		return "", a.info, errNotCached
 	}
+	if f.accountID != 0 && f.accountID != a.accountID {
+		f.hangUp()
+		if k := s.takeKept(f.accountID, f); k != nil {
+			k.release()
+		}
+		f.dialFails, f.dialErr = 0, nil
+	}
 	// Graph addresses a part by immutable message ID, independent of the
 	// folder cursor. Its HTTP client already serializes requests per account.
 	// Never borrow or replace an IMAP connection from the sync lock here.
 	if a.graphID != "" {
-		if f.accountID != a.accountID {
-			f.hangUp()
-			f.accountID = a.accountID
-		}
+		f.accountID = a.accountID
 		return f.downloadPart(a)
 	}
 	f.hangUp()
 	unlock, err := s.acquireAccount(f.ctx, a.accountID)
 	if err != nil {
 		return "", AttachmentInfo{}, err
-	}
-	if f.accountID != 0 && f.accountID != a.accountID {
-		if k := s.takeKept(f.accountID, f); k != nil {
-			k.release()
-		}
-		f.dialFails, f.dialErr = 0, nil
 	}
 	f.accountID = a.accountID
 	if k := s.takeKept(a.accountID, nil); k != nil && k.owner == f {
