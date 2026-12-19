@@ -15,6 +15,7 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/godwit-email/godwit/backend"
 	"github.com/godwit-email/godwit/backend/imapbackend"
+	"github.com/godwit-email/godwit/core/auth"
 	"github.com/godwit-email/godwit/core/events"
 	"github.com/godwit-email/godwit/core/internal/testmail"
 	gomail "github.com/godwit-email/godwit/core/mail"
@@ -1088,12 +1089,11 @@ func TestRebuildSearchIndex(t *testing.T) {
 // A single download must not scan the whole mailbox for server locations.
 func TestServerLocationPlans(t *testing.T) {
 	s := countsStore(t, 1)
-	for name, q := range map[string]string{
-		"GetRawMessage":    rawMessageSQL,
-		"fetchListHeaders": listHeadersSQL,
-		"loadAttachment":   loadAttachmentSQL,
+	for name, p := range map[string]string{
+		"GetRawMessage":    plan(t, s, rawMessageSQL, 1),
+		"fetchListHeaders": plan(t, s, listHeadersSQL, 1),
+		"loadAttachment":   plan(t, s, loadAttachmentSQL, auth.Graph, 1),
 	} {
-		p := plan(t, s, q, 1)
 		t.Logf("%s:\n%s", name, p)
 		assert.Regexp(t, `SEARCH l\b.*\(message_id=\?`, p, name)
 	}
