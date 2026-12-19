@@ -1186,7 +1186,7 @@ var Migrations = [][]string{{
 	// Unexpunged \Deleted mail (marked by another IMAP client without EXPUNGE):
 	// folderTotals checks this partial index so counting a folder still reads
 	// no message row when no mail is marked \Deleted.
-	`CREATE INDEX messages_deleted ON messages(account_id, id) WHERE instr(flags, '\Deleted') > 0`,
+	`CREATE INDEX IF NOT EXISTS messages_deleted ON messages(account_id, id) WHERE instr(flags, '\Deleted') > 0`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's
