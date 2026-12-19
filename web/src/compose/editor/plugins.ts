@@ -60,6 +60,7 @@ export const SafePastePlugin = createSlatePlugin({
         // Leave the caret outside the last cell. Reuse an empty paragraph
         // at the insertion point instead of leaving a blank line above it.
         const at = editor.selection?.anchor.path[0];
+        const inTable = at !== undefined && editor.children[at]?.type === "table";
         if (
           nodes.at(-1)?.type === "table" &&
           at !== undefined &&
@@ -68,7 +69,18 @@ export const SafePastePlugin = createSlatePlugin({
           NodeApi.string(editor.children[at]) === ""
         ) {
           editor.tf.insertNodes(nodes, { at: [at] });
-          editor.tf.select(editor.api.start([at + nodes.length]));
+          const next = at + nodes.length;
+          if (next < editor.children.length) {
+            editor.tf.select(editor.api.start([next]));
+          } else if (editor.children.length > 0) {
+            const end = editor.children.length - 1;
+            if (editor.children[end]?.type === "table") {
+              editor.tf.insertNodes({ type: "p", children: [{ text: "" }] }, { at: [end + 1] });
+              editor.tf.select(editor.api.start([end + 1]));
+            } else {
+              editor.tf.select(editor.api.start([end]));
+            }
+          }
           return;
         }
         editor.tf.insertFragment(nodes);
@@ -77,8 +89,7 @@ export const SafePastePlugin = createSlatePlugin({
           nodes.at(-1)?.type === "table" &&
           end !== undefined &&
           editor.children[end]?.type === "table" &&
-          at !== undefined &&
-          editor.children[at]?.type !== "table"
+          !inTable
         ) {
           if (!editor.children[end + 1])
             editor.tf.insertNodes({ type: "p", children: [{ text: "" }] }, { at: [end + 1] });

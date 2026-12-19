@@ -111,8 +111,8 @@ func plainText(editable string) (text string, lo, hi []int) {
 				char()
 				br, brLo, brHi = true, curLo, at
 				curLo, curHi = pos, pos
-			case blockTags[a] && tt == xhtml.StartTagToken && !containers[a] && inBlock && !content:
-				curLo, curHi = pos, pos // <li><p>: one line
+			case blockTags[a] && tt == xhtml.StartTagToken && inBlock && !content:
+				curLo, curHi = pos, pos // <li><p>, <td><ul><li><p>: one line
 			case blockTags[a]:
 				end()
 				if tt == xhtml.StartTagToken && !containers[a] {
