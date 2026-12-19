@@ -838,6 +838,8 @@ func TestGetAttachmentNotOnServerAndEvict(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = e.s.GetAttachment(bg, ids[0][0].(int64))
 	assert.ErrorIs(t, err, ErrNotOnServerYet)
+	_, err = e.s.GetRawMessage(bg, e.idOf(t, "a1@x"))
+	assert.ErrorIs(t, err, ErrNotOnServerYet)
 }
 
 func bigAttachment(id string, n int) string {
@@ -1081,6 +1083,20 @@ func TestRebuildSearchIndex(t *testing.T) {
 	assert.Equal(t, 1, search("报销单"))
 	assert.Equal(t, 0, search("stale words"))
 	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages_fts"))
+}
+
+// A single download must not scan the whole mailbox for server locations.
+func TestServerLocationPlans(t *testing.T) {
+	s := countsStore(t, 1)
+	for name, q := range map[string]string{
+		"GetRawMessage":    rawMessageSQL,
+		"fetchListHeaders": listHeadersSQL,
+		"loadAttachment":   loadAttachmentSQL,
+	} {
+		p := plan(t, s, q, 1)
+		t.Logf("%s:\n%s", name, p)
+		assert.Regexp(t, `SEARCH l\b.*\(message_id=\?`, p, name)
+	}
 }
 
 // A message whose body was cut says so, and its full original can be fetched
