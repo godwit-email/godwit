@@ -380,6 +380,9 @@ func (s *Service) mailDocument(ctx context.Context, msgID int64) (string, error)
 	if err != nil {
 		return "", err
 	}
+	if m.BodyPending {
+		return "", fmt.Errorf("message body is still syncing")
+	}
 	body := m.HTML
 	if body == "" {
 		body = `<pre style="white-space: pre-wrap; font: inherit">` + html.EscapeString(m.Text) + `</pre>`

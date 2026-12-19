@@ -616,6 +616,7 @@
   "reader_thread_expand": "{arg1, plural, one {Rozwiń historię wiadomości ({arg1, number, ::group-off} e-mail)} few {Rozwiń historię wiadomości ({arg1, number, ::group-off} e-maile)} many {Rozwiń historię wiadomości ({arg1, number, ::group-off} e-maili)} other {Rozwiń historię wiadomości ({arg1, number, ::group-off} e-maila)}}",
   "reader_trackers_blocked": "{arg1, plural, one {Zablokowano {arg1, number, ::group-off} element śledzący} few {Zablokowano {arg1, number, ::group-off} elementy śledzące} many {Zablokowano {arg1, number, ::group-off} elementów śledzących} other {Zablokowano {arg1, number, ::group-off} elementu śledzącego}}",
   "reader_trackers_tip": "Piksele śledzące informują nadawcę, kiedy otwierasz wiadomość. Godwit zawsze je blokuje, nawet dla zaufanych nadawców.",
+  "reader_body_pending": "Dostępny jest tylko podgląd. Nie udało się pobrać całej wiadomości.",
   "reader_truncated": "Ta wiadomość jest zbyt długa; wyświetlono tylko jej początek",
   "reader_trust": "Ufaj nadawcy",
   "reader_trust_sender": "Zawsze ufaj temu nadawcy",

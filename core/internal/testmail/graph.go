@@ -54,7 +54,7 @@ type Graph struct {
 	partialFlag     bool // omit unchanged flag properties on delta updates
 	omitRoles       bool // omit wellKnownName on folder list responses
 	nonImmutReq     int  // requests received without Prefer: IdType="ImmutableId"
-	requests        int  // authenticated requests served
+	requests        int  // API requests including rejected sign-ins
 	afterDelta      func(folderName string)
 	afterFolderList func()
 
@@ -140,6 +140,16 @@ func StartGraph(t testing.TB) *Graph {
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
+}
+
+// Offline closes the fake endpoint, including existing connections.
+func (s *Graph) Offline() { s.srv.Close() }
+
+// Requests includes rejected sign-ins and throttled calls.
+func (s *Graph) Requests() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.requests
 }
 
 // URL is the Graph v1.0 root URL.
@@ -574,6 +584,7 @@ func (s *Graph) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
+	s.requests++
 	authHdr := r.Header.Get("Authorization")
 	tok, hasBearer := strings.CutPrefix(authHdr, "Bearer ")
 	valid := hasBearer && tok == s.token
@@ -589,7 +600,6 @@ func (s *Graph) serve(w http.ResponseWriter, r *http.Request) {
 	if !immut {
 		s.nonImmutReq++
 	}
-	s.requests++
 	if s.throttleCount > 0 {
 		s.throttleCount--
 		st, ra := s.throttleStatus, s.throttleRetry

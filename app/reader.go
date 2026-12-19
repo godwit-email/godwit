@@ -515,7 +515,7 @@ func (r *reader) markRead(msgs []core.MessageSummary) {
 // (then its page is made again), and starts its AI.
 func (r *reader) expand(id int64) {
 	r.open[id] = true
-	if b := r.bodies[id]; b == nil || !b.ready || b.err != nil {
+	if b := r.bodies[id]; b == nil || !b.ready || b.err != nil || b.msg.BodyPending {
 		r.loadBody(id)
 		s := r.session
 		r.whenPainted(r.bodies[id], func() { // its cards and summary wait for its body
@@ -564,7 +564,9 @@ func (r *reader) loadBody(id int64) {
 		b = &msgBody{}
 		r.bodies[id] = b
 	}
-	if sd := r.seed; sd != nil && sd.MessageID == id && sd.Message.ID == id {
+	// OpenThread also serves prefetch. Only a visible, expanded message
+	// may turn the cached preview into a network request.
+	if sd := r.seed; sd != nil && sd.MessageID == id && sd.Message.ID == id && !sd.Message.BodyPending {
 		b.read.Stop()
 		b.err, b.shown = nil, false
 		b.timing.begin()
@@ -607,6 +609,9 @@ func (r *reader) bodyRead(b *msgBody, id int64, m core.Message, trusted bool) {
 	b.timing.readDone()
 	b.avatarBlocked = !trusted
 	r.openView(id, &m)
+	if m.BodyPending {
+		return // no avatar or unsubscribe lookups for an offline preview
+	}
 	r.whenPainted(b, func() {
 		if !r.has(s) || r.bodies[id] != b {
 			return
@@ -1388,6 +1393,10 @@ func (e *saveMailError) message() string {
 func (r *reader) printMail() {
 	if m, ok := r.target(); ok {
 		if b := r.bodies[m.ID]; b != nil && b.view != nil {
+			if b.msg.BodyPending {
+				r.p.a.toast(i18n.T("reader.body_pending"))
+				return
+			}
 			if b.drawable() {
 				r.p.a.plat.Print(m.ID)
 			} else {
@@ -2625,6 +2634,18 @@ func (r *reader) messageHead(m core.MessageSummary) {
 			kit.TooltipLabelled(fold, i18n.T("reader.fold"))
 		}
 	})
+	if b != nil && b.ready && b.err == nil && b.msg.BodyPending {
+		kit.Alert(kit.ToneWarning, i18n.T("reader.body_pending"), func() {
+			kit.Button(i18n.T("common.retry"), kit.ButtonOpts{Variant: kit.Outline, Size: kit.SizeSm}).
+				Style(style.NoShrink(true)).OnClick(func() {
+				defer live.Bump()
+				b.closeView(true)
+				b.ready = false
+				r.loadBody(m.ID)
+			})
+		})
+		return
+	}
 	r.aiArea(m)
 	r.cards(m)
 	switch {
@@ -2746,7 +2767,7 @@ func (r *reader) messageFoot(m core.MessageSummary) {
 		return
 	}
 	ui.Column().Style(style.Width(style.Fill), style.Gap(th.Space(3.5))).Children(func() {
-		if b.cut {
+		if b.cut && !b.msg.BodyPending {
 			ui.Row().Style(style.Wrap(true), style.Gap(th.Space(3))).Children(func() {
 				kit.Text(i18n.T("reader.truncated"), t.Text.Xs).Style(style.TextColor(t.Muted))
 				kit.Button(i18n.T("reader.open_in_browser"), kit.ButtonOpts{Variant: kit.Outline, Size: kit.SizeSm}).

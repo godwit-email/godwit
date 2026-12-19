@@ -2,11 +2,16 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"slices"
 	"time"
 
 	"github.com/godwit-email/godwit/backend"
+	"github.com/godwit-email/godwit/backend/conn"
+	"github.com/godwit-email/godwit/backend/graph"
 	"github.com/godwit-email/godwit/core/auth"
 	"github.com/godwit-email/godwit/core/events"
 	"github.com/godwit-email/godwit/core/mailsync"
@@ -41,7 +46,7 @@ func (s *Service) ensureGraphBody(ctx context.Context, id, sourceAccount int64, 
 	if src, _ := ctx.Value(externalSourceKey{}).(string); src == AuditMCP && uiSessionFromContext(ctx) == nil {
 		return nil
 	}
-	rows, err := s.db.Query(ctx, graphPending+`WHERE m.id=? AND (? = 0 OR m.account_id=?)`, id, sourceAccount, sourceAccount)
+	rows, err := s.db.Query(ctx, graphPending+`WHERE m.id=? AND (? = 0 OR m.account_id=?) AND `+s.accessScope(ctx).messages("m"), id, sourceAccount, sourceAccount)
 	if err != nil || len(rows.Values) == 0 {
 		return err
 	}
@@ -62,8 +67,10 @@ func (s *Service) ensureGraphBody(ctx context.Context, id, sourceAccount int64, 
 	if err := s.auditAPI(ctx, action, id, graphURL(acc.Receiving)); err != nil {
 		return err
 	}
+	var token, rejected string
 	recv := newReceiver(acc.Receiving, acc.Email, func(ctx context.Context) (backend.Credentials, error) {
-		cr, _, err := s.slotCredentials(ctx, acc, false, "")
+		cr, _, err := s.slotCredentials(ctx, acc, false, rejected)
+		token = cr.Token
 		return cr, err
 	})
 	defer recv.Close()
@@ -72,13 +79,30 @@ func (s *Service) ensureGraphBody(ctx context.Context, id, sourceAccount int64, 
 		return backend.ErrUnsupported
 	}
 	m := pendingBody(row)
-	bodies, err := reader.FetchBodies(ctx, []string{m.server}, mailsync.ContentRequest())
-	if err != nil {
-		return err
+	fetch := func() (map[string]*backend.Content, error) {
+		return reader.FetchBodies(ctx, []string{m.server}, mailsync.ContentRequest())
+	}
+	bodies, err := fetch()
+	// As in dialAccount, reject just the token used: a concurrent refresh
+	// may already have replaced it. Never retry a 403 or missing consent.
+	if errors.Is(err, graph.ErrUnauthorized) && token != "" && acc.AuthType == AuthOAuth && ctx.Err() == nil {
+		rejected = token
+		bodies, err = fetch()
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	body := bodies[m.server]
-	if body == nil {
-		return backend.ErrNotFound
+	if err == nil && body == nil { // FetchBodies omits a 404
+		err = backend.ErrNotFound
+	}
+	if err != nil {
+		// Only a reader may use a preview. Drafts must have the complete
+		// source, and neither audit nor persistence failures reach this path.
+		if (action == "GetMessage" || action == "GetMessageLazyImages") && graphBodyUnavailable(err) {
+			return nil
+		}
+		return err
 	}
 	body.Date = m.date
 	if err := mailsync.Hydrate(ctx, s.db, id, m.server, body); err != nil {
@@ -86,6 +110,28 @@ func (s *Service) ensureGraphBody(ctx context.Context, id, sourceAccount int64, 
 	}
 	s.bus.Publish(events.Event{Type: events.MessagesChanged, AccountID: accountID, MessageIDs: []int64{id}, ThreadIDs: []int64{m.thread}})
 	return nil
+}
+
+// graphBodyUnavailable is deliberately narrower than ErrAuthFailed: Graph
+// also uses that for 403 and a grant missing the required read scope.
+func graphBodyUnavailable(err error) bool {
+	// accessToken joins a rejected grant with any failure saving its status.
+	if joined, ok := err.(interface{ Unwrap() []error }); ok && len(joined.Unwrap()) > 1 {
+		return false
+	}
+	var busy *conn.BusyError
+	var server *graph.ServerError
+	var token *auth.TokenUnavailable
+	var refusal *graph.ResponseError
+	switch conn.Classify(err) {
+	case conn.FailureConnect, conn.FailureDNS, conn.FailureProxyUnreachable, conn.FailureTimeout:
+		return true
+	}
+	return errors.Is(err, backend.ErrNotFound) || errors.Is(err, graph.ErrUnauthorized) ||
+		errors.Is(err, auth.ErrInvalidGrant) || errors.Is(err, auth.ErrInvalidClient) ||
+		errors.As(err, &busy) || errors.As(err, &server) || errors.As(err, &token) ||
+		errors.As(err, &refusal) && refusal.Status == http.StatusRequestTimeout ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // Bound each pass so queued sends, flag changes and incoming mail have a turn.

@@ -31,6 +31,15 @@ type Config struct {
 	Wait func(ctx context.Context, d time.Duration) error
 }
 
+// ErrUnauthorized distinguishes a rejected bearer token (401) from a lack of
+// permission (403). Both still match backend.ErrAuthFailed for sign-in.
+var ErrUnauthorized = fmt.Errorf("graph: %w", backend.ErrAuthFailed)
+
+// ServerError is a 5xx response other than a throttled 503.
+type ServerError struct{ Status string }
+
+func (e *ServerError) Error() string { return "graph: HTTP " + e.Status }
+
 // ResponseError is Graph's refusal of a request (4xx other than 401/403/429).
 type ResponseError struct {
 	Status  int
@@ -174,6 +183,9 @@ func (c *client) sendOnce(ctx context.Context, method, target, contentType strin
 		return nil, err
 	}
 	if err := conn.HTTPStatusErr(resp); err != nil {
+		if resp.StatusCode == http.StatusUnauthorized {
+			return nil, ErrUnauthorized
+		}
 		return nil, fmt.Errorf("graph: %w", err)
 	}
 	switch sc := resp.StatusCode; {
@@ -186,6 +198,8 @@ func (c *client) sendOnce(ctx context.Context, method, target, contentType strin
 		return nil, fmt.Errorf("graph: %w", backend.ErrAuthFailed)
 	case sc == http.StatusServiceUnavailable:
 		return nil, fmt.Errorf("graph: %w", &conn.BusyError{BackOff: conn.RetryAfter(resp.Header)})
+	case sc >= 500 && sc < 600:
+		return nil, &ServerError{Status: resp.Status}
 	case sc >= 400 && sc < 500:
 		var ge struct {
 			Error struct {

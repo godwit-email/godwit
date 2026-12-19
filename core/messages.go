@@ -58,13 +58,15 @@ type MessagePage struct {
 	NextCursor string
 }
 
-// Message is a fully loaded message. HTML is always sanitized. Truncated means
-// HTML and Text hold only the start of the body; GetRawMessage has all of it.
+// Message has sanitized HTML. Truncated means HTML and Text hold only the
+// start of the body. BodyPending distinguishes a Graph preview awaiting MIME
+// from a full download whose displayed text was cut short.
 type Message struct {
 	MessageSummary
 	ReplyTo             string
 	HTML, Text          string
 	Truncated           bool
+	BodyPending         bool `json:",omitempty"`
 	RemoteImagesBlocked int
 	// TrackersBlocked counts the tracking pixels dropped from HTML, whatever
 	// the remote images setting or the sender's trust.
@@ -609,14 +611,19 @@ func (s *Service) StoredHTML(ctx context.Context, id int64) (string, error) {
 // GetMessage returns the message with sanitized HTML. Inline images are
 // downloaded first if needed and embedded.
 func (s *Service) GetMessage(ctx context.Context, id int64, loadRemoteImages bool) (Message, error) {
-	return s.readMessage(ctx, id, loadRemoteImages, false)
+	return s.readMessage(ctx, id, loadRemoteImages, false, "GetMessage")
 }
 
 // GetMessageLazyImages loads pending Graph text on demand but leaves each inline
 // image's src as cid:<id>, for InlineImages to fill in, so the reader
 // shows the body before its images have downloaded.
 func (s *Service) GetMessageLazyImages(ctx context.Context, id int64, loadRemoteImages bool) (Message, error) {
-	return s.readMessage(ctx, id, loadRemoteImages, true)
+	return s.readMessage(ctx, id, loadRemoteImages, true, "GetMessageLazyImages")
+}
+
+// readCachedMessage preloads a thread without fetching MIME or inline images.
+func (s *Service) readCachedMessage(ctx context.Context, id int64) (Message, error) {
+	return s.readMessage(ctx, id, false, true, "")
 }
 
 // InlineImage is a message body's inline image cached on disk.
@@ -749,19 +756,20 @@ func inlineCID(raw, cid, contentType string, refs func() []string, ids map[strin
 	return ""
 }
 
-func (s *Service) readMessage(ctx context.Context, id int64, loadRemoteImages, lazy bool) (Message, error) {
+func (s *Service) readMessage(ctx context.Context, id int64, loadRemoteImages, lazy bool, action string) (Message, error) {
 	id, err := s.resolveID(ctx, id)
 	if err != nil {
 		return Message{}, err
 	}
-	action := "GetMessage"
-	if lazy {
-		action = "GetMessageLazyImages"
+	if action != "" {
+		if err := s.ensureGraphBody(ctx, id, 0, action); err != nil {
+			return Message{}, err
+		}
 	}
-	if err := s.ensureGraphBody(ctx, id, 0, action); err != nil {
-		return Message{}, err
-	}
-	rows, err := s.db.Query(ctx, "SELECT "+msgCols+", m.reply_to, "+bodyText("m")+", "+bodyHTML("m")+", m.body_truncated, "+msgInJunk+" FROM messages m WHERE m.id = ?", id)
+	// Read pending alongside the body: a background batch may just have filled it.
+	rows, err := s.db.Query(ctx, `SELECT `+msgCols+`, m.reply_to, `+bodyText("m")+`, `+bodyHTML("m")+`, m.body_truncated, `+msgInJunk+`,
+		EXISTS (SELECT 1 FROM graph_pending WHERE message_id = m.id)
+		FROM messages m WHERE m.id = ? AND `+s.accessScope(ctx).messages("m"), id)
 	if err != nil {
 		return Message{}, err
 	}
@@ -775,6 +783,7 @@ func (s *Service) readMessage(ctx context.Context, id int64, loadRemoteImages, l
 	}
 	summary := summaries[0]
 	msg := Message{MessageSummary: summary, ReplyTo: store.Str(r[msgColCount]), Text: store.BodyString(r[msgColCount+1]), Truncated: store.Int(r[msgColCount+3]) != 0, InJunk: store.Int(r[msgColCount+4]) != 0, AuthResults: summary.AuthResults, Security: summary.Security}
+	msg.BodyPending = store.Int(r[msgColCount+5]) != 0
 	raw := store.BodyString(r[msgColCount+2])
 	ar, err := s.db.Query(ctx, "SELECT id, filename, content_type, size, inline, content_id FROM attachments WHERE message_id = ? ORDER BY id", id)
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 // toPreBackendSchema rewrites a synced database as the schema before protocol
 // backends (ADR 0037) held it: what the migration upgrades.
 var toPreBackendSchema = []string{
+	`DROP TABLE graph_pending`,
 	`CREATE TABLE ml_old (
 		message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
 		folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
@@ -155,6 +156,7 @@ func TestBackendMigrationFirstSyncImportsNothingAgain(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { e.s.Close() })
 			e.sync(t)
+			assert.Zero(t, e.count(t, "SELECT count(*) FROM graph_pending"), "migration restored an empty preview queue")
 			assert.Equal(t, before, e.rows(t, all), "the same messages, none imported again")
 			assert.Equal(t, locations, e.count(t, "SELECT count(*) FROM message_locations"))
 			assert.Equal(t, received, e.count(t, "SELECT count(*) FROM events_log WHERE type = 'message.received'"))

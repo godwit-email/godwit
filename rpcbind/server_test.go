@@ -1194,6 +1194,48 @@ func TestAuditAddressBookEgress(t *testing.T) {
 	assert.Len(t, srv.Requests(), reqsBefore, "no network traffic when audit_log fails")
 }
 
+// Only an explicit read or draft of a pending Graph message reaches the
+// server. The Local API must record that destination before any request.
+func TestAuditGraphBody(t *testing.T) {
+	logs(t)
+	e := coretest.New(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	acc, list, srv, oa := e.AddGraphPreviews(t)
+	dir := listen(t, e.Svc)
+	full := dial(t, dir, rpc.RoleFull)
+	ui := dial(t, dir, rpc.RoleUI)
+	first, second, third := list[0].ID, list[1].ID, list[2].ID
+	before, tokens := srv.Requests(), oa.TokenRequests()
+
+	db, err := store.Open(ctx, filepath.Join(e.DataDir, "godwit.db"))
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.Execute(ctx, "ALTER TABLE audit_log RENAME TO audit_log_away")
+	require.NoError(t, err)
+	var we *rpc.WireError
+	require.ErrorAs(t, full.Call(ctx, "GetMessage", nil, first, false), &we)
+	require.Equal(t, rpc.CodeInternal, we.Code)
+	require.Equal(t, before, srv.Requests())
+	require.Equal(t, tokens, oa.TokenRequests())
+	_, err = db.Execute(ctx, "ALTER TABLE audit_log_away RENAME TO audit_log")
+	require.NoError(t, err)
+
+	var m core.Message
+	require.NoError(t, full.Call(ctx, "GetMessage", &m, first, false))
+	require.Contains(t, m.Text, "complete message")
+	require.NoError(t, full.Call(ctx, "GetMessage", nil, first, false)) // now cached
+	require.NoError(t, full.Call(ctx, "NewDraft", nil, acc.ID, "reply", second))
+	require.NoError(t, ui.Call(ctx, "GetMessageLazyImages", nil, third, false))
+	require.Equal(t, before+3, srv.Requests())
+	u, err := url.Parse(srv.URL())
+	require.NoError(t, err)
+	assert.Equal(t, [][]any{
+		{"local_api", "GetMessage", first, u.Host},
+		{"local_api", "NewDraft", second, u.Host},
+		{"ui", "GetMessageLazyImages", third, u.Host},
+	}, auditRows(t, e.DataDir))
+}
+
 // SwitchToGraph over the Local API reaches the provider's token endpoint and
 // Microsoft Graph: it writes its audit row with both hosts first, and stops
 // before them when audit_log fails (ADR 0003).

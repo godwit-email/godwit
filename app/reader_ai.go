@@ -233,6 +233,9 @@ func (r *reader) stopAI() {
 // (Settings.SummaryMode with a model; the newest only, the one a thread shows)
 // and its plugin cards. Each runs once.
 func (r *reader) startFor(id int64) {
+	if b := r.bodies[id]; b != nil && b.msg.BodyPending {
+		return
+	}
 	st := r.state(id)
 	if last, _ := r.last(); id == last.ID && r.taskReady("summarize") && summaryOnOpen(r.p.a.settings) && st.summary == nil {
 		st.summary = r.summarize(id)
@@ -301,7 +304,9 @@ func (r *reader) startAI() {
 		r.startFor(id)
 	}
 	if target, ok := r.replyTarget(); ok && r.taskReady("") && r.p.a.settings.QuickReplies {
-		r.loadQuick(target.ID, false)
+		if b := r.bodies[target.ID]; b == nil || !b.msg.BodyPending {
+			r.loadQuick(target.ID, false)
+		}
 	}
 	r.loadSkills(false)
 	a, actions := r.p.a, r.actionsFn

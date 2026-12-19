@@ -18,8 +18,8 @@ type OpenedThread struct {
 	// newest. It is 0 when the thread shows no such message: Message is
 	// then empty.
 	MessageID int64
-	// Message is MessageID read as GetMessageLazyImages(MessageID, false)
-	// reads it: remote and inline images are left for its page to ask.
+	// Message is the local body or a pending preview. Remote and inline
+	// images are left for its page to ask.
 	Message       Message
 	ImagesAllowed bool // ImagesAllowed(MessageID)
 	// Deadline is ThreadDeadline(thread): the reply status and date the
@@ -28,9 +28,8 @@ type OpenedThread struct {
 	Deadline *ReaderDeadline
 }
 
-// OpenThread reads thread threadID as the reader opens it, messageID being
-// the message the route names (0 for none). It only combines the reads the
-// reader made one by one before, so each part equals what that read gives.
+// OpenThread is also used to prefetch adjacent rows. Keep it cache-only:
+// the reader requests a pending body only when it actually opens that message.
 func (s *Service) OpenThread(ctx context.Context, threadID, messageID int64) (OpenedThread, error) {
 	ctx, end, err := s.begin(ctx, 0)
 	if err != nil {
@@ -46,7 +45,7 @@ func (s *Service) OpenThread(ctx context.Context, threadID, messageID int64) (Op
 		return slices.ContainsFunc(th.Messages, func(m MessageSummary) bool { return m.ID == id })
 	}
 	if messageID != 0 && !inThread(messageID) {
-		m, err := s.GetMessageLazyImages(ctx, messageID, false)
+		m, err := s.readCachedMessage(ctx, messageID)
 		if err != nil {
 			return OpenedThread{}, err
 		}
@@ -59,7 +58,7 @@ func (s *Service) OpenThread(ctx context.Context, threadID, messageID int64) (Op
 		out.MessageID = th.Messages[len(th.Messages)-1].ID
 	}
 	if out.MessageID != 0 {
-		if out.Message, err = s.GetMessageLazyImages(ctx, out.MessageID, false); err != nil {
+		if out.Message, err = s.readCachedMessage(ctx, out.MessageID); err != nil {
 			return OpenedThread{}, err
 		}
 		if out.ImagesAllowed, err = s.ImagesAllowed(ctx, out.MessageID); err != nil {

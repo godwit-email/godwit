@@ -8,7 +8,16 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/godwit-email/godwit/backend/conn"
 )
+
+// TokenUnavailable marks a temporary failure without exposing the refresh
+// request or response. The embedded error has already been redacted.
+type TokenUnavailable struct{ err error }
+
+func (e *TokenUnavailable) Error() string { return e.err.Error() }
+func (e *TokenUnavailable) Unwrap() error { return e.err }
 
 type tokenResp struct {
 	AccessToken  string `json:"access_token"`
@@ -52,11 +61,16 @@ func RefreshForm(ctx context.Context, cfg OAuthConfig, hc *http.Client, refreshT
 		return Grant{}, err
 	}
 	var tr tokenResp
-	if json.Unmarshal(b, &tr) != nil {
-		return Grant{}, errBadTokenResponse
-	}
-	if tr.Error != "" || status < 200 || status >= 300 {
-		return Grant{}, tokenCodeError(tr.Error)
+	decodeErr := json.Unmarshal(b, &tr)
+	if decodeErr != nil || tr.Error != "" || status < 200 || status >= 300 {
+		err := errBadTokenResponse
+		if decodeErr == nil {
+			err = tokenCodeError(tr.Error)
+		}
+		if err == errBadTokenResponse && (status == http.StatusTooManyRequests || status >= 500 && status < 600) {
+			err = &TokenUnavailable{err}
+		}
+		return Grant{}, err
 	}
 	if tr.AccessToken == "" {
 		return Grant{}, errBadTokenResponse
@@ -79,7 +93,12 @@ func postForm(ctx context.Context, hc *http.Client, endpoint string, form url.Va
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, 0, tokenError(err)
+		redacted := tokenError(err)
+		switch conn.Classify(err) {
+		case conn.FailureConnect, conn.FailureDNS, conn.FailureProxyUnreachable, conn.FailureTimeout:
+			redacted = &TokenUnavailable{redacted}
+		}
+		return nil, 0, redacted
 	}
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
