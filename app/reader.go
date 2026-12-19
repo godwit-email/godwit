@@ -202,6 +202,8 @@ type msgBody struct {
 	// no avatar read has used it yet: the avatar then asks no second time.
 	allowed, allowedFresh bool
 
+	openpgp openpgpState // what the user's gpg said of it (reader_openpgp.go)
+
 	unsub     core.Unsubscribe // how it unsubscribes, by its headers; none until asked
 	unsubbing bool             // its unsubscribe is under way
 	attSel    map[int64]bool   // selected attachment IDs for batch save
@@ -614,6 +616,7 @@ func (r *reader) bodyRead(b *msgBody, id int64, m core.Message, trusted bool) {
 		}
 		r.loadAvatar(id, b.avatarAllow)
 		r.loadUnsubscribe(id)
+		r.loadOpenPGP(id)
 		a.stageCached(b.msg.Attachments)
 	})
 }
@@ -2728,6 +2731,7 @@ func (r *reader) senderRow(m core.MessageSummary) {
 				live.Page(func() {
 					b := r.bodies[m.ID]
 					r.trackersNote(b)
+					r.openpgpNote(b)
 					r.imagesNote(r.now(m), b, addr)
 				})
 			})

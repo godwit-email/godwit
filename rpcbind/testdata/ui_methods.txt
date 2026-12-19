@@ -25,6 +25,7 @@ InlineImagesStream
 InstallPluginFromRegistryStream
 MCPHTTPToken
 ModelServiceAvatar
+OpenPGPMessage
 OpenThread
 PluginReadme
 PrepareModelStream
@@ -37,6 +38,7 @@ RotateMCPHTTPToken
 SendLater
 SenderAvatar
 SetComposeOpen
+SetGPGPath
 SetInboxOnly
 SetTimeZone
 SetUIForeground

@@ -25,6 +25,8 @@ const (
 // SetThreadDeadline sets or clears one conversation's 期限 on this device
 // only, as the program source: it sends nothing, changes no mail, and cannot
 // replace or clear one the user set (core checks the message it cites).
+// SetDraftOpenPGP turns a draft's OpenPGP signing or encryption on or up,
+// never off or down (core refuses a program's downgrade); it sends nothing.
 // Each returns only data inside the access scope the user gave the mcp role
 // (ADR 0045, core/scope.go), what is outside it answering as missing; they
 // behave as described otherwise.
@@ -40,7 +42,7 @@ var mcpMethods = map[string]bool{
 	"ListIdentities": true, "SetDraftFrom": true,
 	"SavedViews": true, "ViewContents": true, "ViewGroupPage": true,
 	"RequestMCPSend": true, "SetThreadDeadline": true, "AddAttachmentAt": true,
-	"ListSimpleLoginAliases": true, "SetDraftSimpleLoginAlias": true,
+	"SetDraftOpenPGP": true, "ListSimpleLoginAliases": true, "SetDraftSimpleLoginAlias": true,
 }
 
 // mcpDraftModes are the NewDraft modes the mcp role may use; forward is not
