@@ -1486,6 +1486,9 @@
   "shell_sync_reauth": "Oturum açma gerekli",
   "shell_sync_synced": "Eşitlendi · {arg1}",
   "shell_sync_syncing": "Eşitleniyor…",
+  "shell_sync_downloaded": "İndirilen ileti sayısı: {arg1, number, ::group-off}",
+  "shell_sync_rate": "{arg1} ileti/sn",
+  "shell_sync_folders": "{arg1}. klasör (toplam {arg2})",
   "toast_close": "Kapat",
   "tray_hide": "Menü çubuğu simgesini gizle",
   "tray_open": "Godwit’i aç",
@@ -2733,5 +2736,10 @@
   "settings_shortcuts_search_ask": "Wit'e sor",
   "settings_shortcuts_search_close": "Kapat",
   "menu_format": "Biçim",
-  "mail_action_move": "Taşı"
+  "mail_action_move": "Taşı",
+  "settings_account_parent": "Bağlı olduğu hesap",
+  "settings_account_parent_none": "Yok",
+  "settings_account_parent_help": "Bu hesabı kenar çubuğunda başka bir hesabın posta kutusu olarak göster",
+  "settings_account_parent_has_children": "Bu hesaba başka hesaplar bağlı, bu yüzden en üst düzeyde kalır",
+  "error_account_parent": "Bir hesap yalnızca üst düzey bir posta hesabına, tek düzey olarak bağlanabilir."
 }
