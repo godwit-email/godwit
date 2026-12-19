@@ -160,7 +160,7 @@ func (s *Service) getDraftTool(ctx context.Context, args json.RawMessage) (any, 
 	for _, a := range d.Attachments {
 		atts = append(atts, map[string]any{
 			"filename":     untrustedDraft(d.ID, "attachment", a.Filename),
-			"content_type": a.ContentType,
+			"content_type": untrustedDraft(d.ID, "attachment_type", a.ContentType),
 			"size":         a.Size,
 		})
 	}

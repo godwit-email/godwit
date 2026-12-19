@@ -162,6 +162,7 @@ func TestListAndGetDraft(t *testing.T) {
 	got := callOutput(t, reqs[len(reqs)-1], "g")
 	assert.Contains(t, got, "policy.pdf")
 	assert.Contains(t, got, "application/pdf")
+	assert.Contains(t, got, fmt.Sprintf("draft:%d:attachment_type", d.ID), "an attachment's content_type is untrusted")
 	assert.Contains(t, got, "Draft text")
 	assert.Contains(t, got, fmt.Sprintf("draft:%d:to", d.ID), "a reply's recipients are the sender's headers: untrusted")
 	_, quote, _ := mail.SplitDraft(d.HTML)

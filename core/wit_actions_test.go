@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,8 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/emersion/go-imap/v2"
 	"github.com/godwit-email/godwit/core/gateway"
 	"github.com/godwit-email/godwit/core/internal/testllm"
+	"github.com/godwit-email/godwit/core/internal/testmail"
 	"github.com/godwit-email/godwit/core/mailsync"
 	"github.com/godwit-email/godwit/core/store"
 	"github.com/stretchr/testify/assert"
@@ -949,4 +952,72 @@ func TestWitDraftAttachmentsAskAgainRewind(t *testing.T) {
 	// Confirm the first call (rewoundAtt) was rejected as not found.
 	reqs := e.srv.Requests()
 	assert.Contains(t, callOutput(t, reqs[len(reqs)-1], "c1"), "not found")
+}
+
+// Approving a draft that attaches uncached files from two different accounts
+// releases the first account's kept connection before moving to the second,
+// leaving neither account held in Service.kept after approval.
+func TestWitDraftAttachmentsAcrossTwoAccountsReleasesKept(t *testing.T) {
+	e := newSendEnv(t, false)
+	ctx := t.Context()
+	srv := testllm.Start(t, "openai")
+	_, err := e.s.AddModelService(ctx, ModelServiceInput{Name: "x", Kind: "openai", BaseURL: srv.URL, APIKey: "sekret-key-8", Models: []string{"m1"}})
+	require.NoError(t, err)
+	st := defaultSettings()
+	st.DefaultModel = "x/m1"
+	_, err = e.s.SetSettings(ctx, st)
+	require.NoError(t, err)
+
+	im2 := testmail.StartIMAP(t)
+	smtp2, _ := testmail.StartSMTP(t)
+	acc2, err := e.s.AddAccount(ctx, internalInput(t, im2.Addr, smtp2, "other@example.com", false))
+	require.NoError(t, err)
+
+	e.put(t, "INBOX", withAttachments("f1@x", "hi", 1))
+	e.sync(t)
+	_, err = im2.User.Append("INBOX", bytes.NewReader([]byte(withAttachments("f2@y", "hi", 1))), &imap.AppendOptions{})
+	require.NoError(t, err)
+	require.NoError(t, e.s.SyncNow(ctx, acc2.ID))
+
+	msg1 := e.idOf(t, "f1@x")
+	att1 := store.Int(e.rows(t, "SELECT id FROM attachments WHERE message_id = ?", msg1)[0][0])
+	msg2 := e.idOf(t, "f2@y")
+	att2 := store.Int(e.rows(t, "SELECT id FROM attachments WHERE message_id = ?", msg2)[0][0])
+
+	conv, err := e.s.NewConversation(ctx, "ask", 0)
+	require.NoError(t, err)
+	sub, unsub := e.s.SubscribeConversation(conv.ID)
+	defer unsub()
+
+	srv.Script(
+		testllm.Turn{Calls: []testllm.Call{{
+			Name: "create_draft",
+			Args: fmt.Sprintf(`{"to":["dest@example.com"],"subject":"Two accounts","html":"<p>Both.</p>","attachment_ids":[%d,%d]}`, att1, att2),
+		}}},
+		testllm.Turn{Text: []string{"Saved."}},
+	)
+	ch, err := e.s.AskWith(ctx, conv.ID, "Draft with attachments from both accounts", []int64{msg1, msg2})
+	require.NoError(t, err)
+	evs := drainWit(t, ch)
+	last := evs[len(evs)-1]
+	require.Equal(t, "interrupted", last.Kind, "%+v", last.Err)
+	require.Len(t, last.Approvals, 1)
+	a := last.Approvals[0]
+
+	require.NoError(t, e.s.ResolveApproval(ctx, a.ID, true))
+	for waitTerminal(t, sub).Kind != "done" {
+	}
+
+	draftID, err := e.s.DraftForApproval(ctx, a.ID)
+	require.NoError(t, err)
+	d, err := e.s.GetDraft(ctx, draftID)
+	require.NoError(t, err)
+	require.Len(t, d.Attachments, 2)
+
+	e.s.locksMu.Lock()
+	kept1 := e.s.kept[e.acc.ID]
+	kept2 := e.s.kept[acc2.ID]
+	e.s.locksMu.Unlock()
+	assert.Nil(t, kept1, "first account's kept connection must be released when switching accounts")
+	assert.Nil(t, kept2, "second account's kept connection must be released when fetcher closes")
 }
