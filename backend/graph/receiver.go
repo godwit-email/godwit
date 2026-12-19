@@ -254,6 +254,7 @@ func (r *Receiver) hierarchy(ctx context.Context, account backend.Cursor) ([]bac
 }
 
 type graphMessage struct {
+	previewFields
 	ID                string    `json:"id"`
 	ParentFolderID    string    `json:"parentFolderId"`
 	InternetMessageID string    `json:"internetMessageId"`
@@ -295,6 +296,16 @@ type msgListResp struct {
 
 const msgSelect = "id,parentFolderId,internetMessageId,receivedDateTime,isRead,isDraft,flag,categories"
 
+func prioritizeFolders(refs []backend.FolderRef, roles map[backend.FolderRef]backend.Role) {
+	rank := map[backend.Role]int{
+		backend.RoleInbox: -3, backend.RoleSent: -2, backend.RoleDrafts: -1,
+		backend.RoleArchive: 1, backend.RoleJunk: 2, backend.RoleTrash: 3,
+	}
+	slices.SortStableFunc(refs, func(a, b backend.FolderRef) int {
+		return rank[roles[a]] - rank[roles[b]]
+	})
+}
+
 // Sync implements backend.Receiver: folder hierarchy, then each folder's
 // /me/mailFolders/{id}/messages/delta pages from its deltaLink cursor.
 func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit func(backend.Page) error) (bool, error) {
@@ -307,9 +318,19 @@ func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit fun
 	}
 	page := backend.Page{Account: account}
 	refs := slices.Sorted(maps.Keys(req.Folders))
-	if fs != nil {
+	roles := make(map[backend.FolderRef]backend.Role)
+	if fs == nil {
+		if local, ok := req.Local.(interface {
+			FolderRole(backend.FolderRef) backend.Role
+		}); ok {
+			for _, ref := range refs {
+				roles[ref] = local.FolderRole(ref)
+			}
+		}
+	} else {
 		refs = nil
 		for _, f := range fs {
+			roles[f.Ref] = f.Role
 			page.Changes, refs = append(page.Changes, backend.FolderUpdated{Folder: f}), append(refs, f.Ref)
 		}
 		for ref := range req.Folders {
@@ -318,6 +339,7 @@ func (r *Receiver) Sync(ctx context.Context, req backend.SyncRequest, commit fun
 			}
 		}
 	}
+	prioritizeFolders(refs, roles)
 	if err := commit(page); err != nil {
 		return false, err
 	}
@@ -468,7 +490,7 @@ func (r *Receiver) syncFolder(ctx context.Context, req backend.SyncRequest, fold
 	nextURL := cur.Delta
 	reset := false
 	if nextURL == "" {
-		nextURL = "/me/mailFolders/" + url.PathEscape(string(folder)) + "/messages/delta?$select=" + msgSelect
+		nextURL = "/me/mailFolders/" + url.PathEscape(string(folder)) + "/messages/delta?$select=" + backfillSelect(req)
 	}
 	var finalDelta string
 	for {
@@ -485,7 +507,7 @@ func (r *Receiver) syncFolder(ctx context.Context, req backend.SyncRequest, fold
 			}); err != nil {
 				return err
 			}
-			nextURL = "/me/mailFolders/" + url.PathEscape(string(folder)) + "/messages/delta?$select=" + msgSelect
+			nextURL = "/me/mailFolders/" + url.PathEscape(string(folder)) + "/messages/delta?$select=" + backfillSelect(req)
 			continue
 		}
 		if err != nil {
@@ -536,46 +558,14 @@ func (r *Receiver) syncFolder(ctx context.Context, req backend.SyncRequest, fold
 			}
 		}
 
-		for _, m := range live {
-			loc := backend.Location{Folder: folder, Ref: backend.MessageRef(m.ID), ServerID: m.ID}
-			// Delta responses may return only changed properties on an update; fetch
-			// the message's full flag set when any flag field was omitted.
-			fl, ok, err := r.fullFlags(ctx, m)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				continue
-			}
-			if held[loc.Ref] {
-				changes = append(changes, backend.FlagsChanged{Location: loc, Flags: fl})
-				continue
-			}
-			in, err := inWindow(m.ReceivedDateTime)
-			if err != nil {
-				return err
-			}
-			if !in && !known[m.ID] {
-				continue
-			}
-			var content *backend.Content
-			if !known[m.ID] {
-				content, err = r.fetchContent(ctx, m.ID, m.ReceivedDateTime, req)
-				if errors.Is(err, backend.ErrNotFound) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				known[m.ID] = true
-			}
-			changes = append(changes, backend.MessageAppeared{
-				Location: loc,
-				Flags:    fl,
-				Backfill: !st.Synced,
-				Content:  content,
-			})
+		batch := messagePage{folder: folder, held: held, known: known, changes: changes, inWindow: inWindow, backfill: !st.Synced}
+		if !st.Synced {
+			batch.partial = commit
 		}
+		if err := r.importMessages(ctx, req, live, &batch); err != nil {
+			return err
+		}
+		changes = batch.changes
 
 		// The page commits with the link that follows it, so an interrupted
 		// round resumes after it: a nextLink resumes the same delta round, still
@@ -619,7 +609,7 @@ const backfillBatch = 50
 // before advancing the folder cursor's recorded window.
 func (r *Receiver) backfillWindow(ctx context.Context, req backend.SyncRequest, folder backend.FolderRef, deltaLink string, filled time.Time, commit func(backend.Page) error) error {
 	next := fmt.Sprintf("/me/mailFolders/%s/messages?$orderby=receivedDateTime+desc&$top=%d&$select=%s",
-		url.PathEscape(string(folder)), backfillBatch, msgSelect)
+		url.PathEscape(string(folder)), backfillBatch, backfillSelect(req))
 	seen := 0
 	for next != "" {
 		resp, err := callJSON[msgListResp](ctx, r.c, http.MethodGet, next, nil)
@@ -659,32 +649,12 @@ func (r *Receiver) backfillWindow(ctx context.Context, req backend.SyncRequest, 
 					return err
 				}
 			}
-			var changes []backend.Change
-			for _, m := range inWin {
-				loc := backend.Location{Folder: folder, Ref: backend.MessageRef(m.ID), ServerID: m.ID}
-				if held[loc.Ref] {
-					continue
-				}
-				var content *backend.Content
-				if !known[m.ID] {
-					content, err = r.fetchContent(ctx, m.ID, m.ReceivedDateTime, req)
-					if errors.Is(err, backend.ErrNotFound) {
-						continue
-					}
-					if err != nil {
-						return err
-					}
-					known[m.ID] = true
-				}
-				changes = append(changes, backend.MessageAppeared{
-					Location: loc,
-					Flags:    m.flags(),
-					Backfill: true,
-					Content:  content,
-				})
+			batch := messagePage{folder: folder, held: held, known: known, backfill: true}
+			if err := r.importMessages(ctx, req, inWin, &batch); err != nil {
+				return err
 			}
-			if len(changes) > 0 {
-				if err := commit(backend.Page{Changes: changes}); err != nil {
+			if len(batch.changes) > 0 {
+				if err := commit(backend.Page{Changes: batch.changes}); err != nil {
 					return err
 				}
 			}
@@ -728,11 +698,7 @@ func (r *Receiver) fetchMIME(ctx context.Context, id string) ([]byte, error) {
 	return raw, err
 }
 
-func (r *Receiver) fetchContent(ctx context.Context, id string, received time.Time, req backend.SyncRequest) (*backend.Content, error) {
-	raw, err := r.fetchMIME(ctx, id)
-	if err != nil {
-		return nil, err
-	}
+func messageContent(raw []byte, received time.Time, req backend.SyncRequest) *backend.Content {
 	mp := parseMIMEStructure(raw)
 	st := mp.toBackend("")
 	texts := map[backend.PartRef][]byte{}
@@ -753,7 +719,7 @@ func (r *Receiver) fetchContent(ctx context.Context, id string, received time.Ti
 		Header:    backend.HeaderFields(raw, req.HeaderFields),
 		Structure: &st,
 		Text:      texts,
-	}, nil
+	}
 }
 
 func (r *Receiver) cutoff(ctx context.Context, folder backend.FolderRef, w backend.Window) (time.Time, error) {
@@ -816,27 +782,11 @@ func (r *Receiver) older(ctx context.Context, req backend.SyncRequest, commit fu
 				return false, err
 			}
 		}
-		var changes []backend.Change
-		for _, m := range pick {
-			var content *backend.Content
-			if !known[m.ID] {
-				content, err = r.fetchContent(ctx, m.ID, m.ReceivedDateTime, req)
-				if errors.Is(err, backend.ErrNotFound) {
-					continue
-				}
-				if err != nil {
-					return false, err
-				}
-				known[m.ID] = true
-			}
-			changes = append(changes, backend.MessageAppeared{
-				Location: backend.Location{Folder: ref, Ref: backend.MessageRef(m.ID), ServerID: m.ID},
-				Flags:    m.flags(),
-				Backfill: true,
-				Content:  content,
-			})
+		batch := messagePage{folder: ref, known: known, backfill: true}
+		if err := r.importMessages(ctx, req, pick, &batch); err != nil {
+			return false, err
 		}
-		if err := commit(backend.Page{Changes: changes, Folders: map[backend.FolderRef]backend.FolderState{ref: req.Folders[ref]}}); err != nil {
+		if err := commit(backend.Page{Changes: batch.changes, Folders: map[backend.FolderRef]backend.FolderState{ref: req.Folders[ref]}}); err != nil {
 			return false, err
 		}
 	}

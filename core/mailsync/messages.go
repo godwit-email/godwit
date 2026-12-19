@@ -36,25 +36,13 @@ func importMessage(ctx context.Context, db *store.DB, a *account, f *folder, m b
 		return err
 	}
 	ids, _ := mail.ThreadKeys(p)
-	rep := mail.EvaluateSecurity(p.From, p.AuthenticationResults)
-	secStatus, secReason := mail.SecurityReportToDB(rep)
-	verifyDKIM := mail.NeedsDKIMVerification(p.From, p.AuthenticationResults, p.DKIMSigned)
-	var secScanned any = nil
-
-	// The user's own mail is not checked; a list's mail sent through their
-	// address, which Gmail files in Sent too (ADR 0052), is.
-	if f.role == "sent" && !listMail(a.selves, p.From, p.ReplyTo, p.ListID) || f.role == "drafts" {
-		secStatus = "neutral"
-		secReason = "unverified"
-		secScanned = time.Now().Unix()
-		verifyDKIM = false
-	} else if rep.Status == mail.SecurityVerifiedDomain && rep.DMARCPass {
-		secScanned = 0 // The visible green verdict can be upgraded after asynchronous VMC validation.
-	} else if rep.Status != mail.SecurityNeutral {
-		secScanned = time.Now().Unix()
-	} else if arrival || rep.SuspiciousMismatch || verifyDKIM {
-		secScanned = 0
+	preview := m.Content.Preview != nil
+	var labeledAt any
+	if preview {
+		arrival = false
+		labeledAt = time.Now().Unix() // historical mail never enters the new-mail label queue
 	}
+	fields, verdict := messageFields(a.selves, f.role, p, m.Content, arrival)
 
 	// An inbox-only account's original is kept: its server may delete it.
 	// shortcut: a second message with the same bytes (unique content_hash)
@@ -71,19 +59,16 @@ func importMessage(ctx context.Context, db *store.DB, a *account, f *folder, m b
 		hash = h
 	}
 	args := append([]any{a.id}, plan.args...)
-	args = append(args, nullable(p.MessageID), nullable(p.InReplyTo), nullable(strings.Join(p.References, " ")), p.Subject, p.From,
-		jsonList(p.To), jsonList(p.Cc), nullable(p.ReplyTo), p.Date.Unix(), flagString(m.Flags), size,
-		mail.Snippet(p.Text), p.Truncated, len(p.Attachments) > 0, nullable(labelFP(p, size)),
-		p.ListUnsubscribe, p.ListUnsubscribePost, p.ListID, p.AutoSubmitted, p.Precedence, p.AuthenticationResults, secStatus, secReason, secScanned, verifyDKIM, p.RuleSent, nullable(m.ServerID), a.id, hash, hash)
+	args = append(args, fields...)
+	args = append(args, flagString(m.Flags), labeledAt, nullable(m.ServerID), a.id, hash, hash)
 	// The body goes to its own table (ADR 0055), first: the message takes
 	// its id, and messages_ai indexes it with the message. It runs before
 	// plan.pre, whose thread insert plan.expr may read as last_insert_rowid().
 	stmts := append([]sqlite.Statement{{SQL: store.InsertBodyFirst, Args: []any{p.Text, nullable(p.HTML)}}}, plan.pre...)
 	stmts = append(stmts, sqlite.Statement{
 		SQL: `INSERT INTO messages(id, account_id, thread_id,
-			message_id, in_reply_to, refs, subject, from_addr, to_addrs, cc_addrs, reply_to, date, flags, size,
-			snippet, body_truncated, has_attachments, label_fp, list_unsubscribe, list_unsubscribe_post, list_id, auto_submitted, precedence, auth_results, security_status, security_reason, security_scanned_at, security_verify_dkim, rule_sent, server_id, content_hash)
-			VALUES (` + store.NewMessageID + `, ?, ` + plan.expr + `, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			` + messageColumns + `, flags, labeled_at, server_id, content_hash)
+			VALUES (` + store.NewMessageID + `, ?, ` + plan.expr + `, ` + marks(len(fields)) + `, ?, ?, ?,
 			CASE WHEN EXISTS (SELECT 1 FROM messages WHERE account_id = ? AND content_hash = ?) THEN NULL ELSE ? END)`,
 		Args: args,
 	}, sqlite.Statement{
@@ -92,29 +77,18 @@ func importMessage(ctx context.Context, db *store.DB, a *account, f *folder, m b
 		Args: []any{f.id, ref, p.Date.Unix()},
 	})
 	msgAt := len(stmts) - 2
-	for _, at := range p.Attachments {
+	source := sqlite.Statement{SQL: "SELECT message_id FROM message_locations WHERE folder_id = ? AND server_ref = ?", Args: []any{f.id, ref}}
+	stmts = append(stmts, threadTail(a.id, f.id, ref, ids)...)
+	if preview {
+		stmts = append(stmts, sqlite.Statement{SQL: "INSERT INTO graph_pending(message_id) " + source.SQL, Args: source.Args})
+	} else {
+		stmts = append(stmts, messageParts(source, p)...)
 		stmts = append(stmts, sqlite.Statement{
-			SQL: `INSERT INTO attachments(message_id, part, encoding, charset, filename, content_type, size, content_id, inline)
-				VALUES ((SELECT message_id FROM message_locations WHERE folder_id = ? AND server_ref = ?), ?, ?, ?, ?, ?, ?, ?, ?)`,
-			Args: []any{f.id, ref, at.Part, at.Encoding, at.Charset, at.Filename, at.ContentType, at.Size, at.ContentID, at.Inline},
+			SQL: `INSERT INTO message_imports(message_id, arrival, verdict)
+				VALUES ((SELECT message_id FROM message_locations WHERE folder_id = ? AND server_ref = ?), ?, ?)`,
+			Args: []any{f.id, ref, arrival, verdict},
 		})
 	}
-	stmts = append(stmts, threadTail(a.id, f.id, ref, ids)...)
-	if p.SimpleLoginAlias != "" {
-		stmts = append(stmts, simpleLoginMail(f.id, ref, p))
-	}
-	if st, ok := appleRelayMail(f.id, ref, p); ok { // ADR 0058
-		stmts = append(stmts, st)
-	}
-	verdict := ""
-	if _, final := secScanned.(int64); final {
-		verdict = secStatus
-	}
-	stmts = append(stmts, sqlite.Statement{
-		SQL: `INSERT INTO message_imports(message_id, arrival, verdict)
-   VALUES ((SELECT message_id FROM message_locations WHERE folder_id = ? AND server_ref = ?), ?, ?)`,
-		Args: []any{f.id, ref, arrival, verdict},
-	})
 	res, err := db.Transaction(ctx, stmts)
 	if err != nil {
 		return err
@@ -138,6 +112,73 @@ func importMessage(ctx context.Context, db *store.DB, a *account, f *folder, m b
 		r.inboxArrivals[f.id] = true
 	}
 	return nil
+}
+
+// messageColumns and messageFields are shared by initial import and hydration.
+const messageColumns = `message_id, in_reply_to, refs, subject, from_addr, to_addrs, cc_addrs, reply_to, date, size,
+	snippet, body_truncated, has_attachments, label_fp, list_unsubscribe, list_unsubscribe_post, list_id, auto_submitted,
+	precedence, auth_results, security_status, security_reason, security_scanned_at, security_verify_dkim, rule_sent`
+
+func messageFields(selves []string, role string, p *mail.Parsed, c *backend.Content, arrival bool) ([]any, string) {
+	hasAttachments := len(p.Attachments) > 0
+	status, reason, scanned, verify := "neutral", "unverified", any(nil), false
+	if c.Preview != nil {
+		hasAttachments = c.Preview.HasAttachments
+	} else {
+		status, reason, scanned, verify = messageSecurity(selves, role, p, arrival)
+	}
+	verdict := ""
+	if _, final := scanned.(int64); final {
+		verdict = status
+	}
+	return []any{nullable(p.MessageID), nullable(p.InReplyTo), nullable(strings.Join(p.References, " ")), p.Subject, p.From,
+		jsonList(p.To), jsonList(p.Cc), nullable(p.ReplyTo), p.Date.Unix(), c.Size,
+		mail.Snippet(p.Text), p.Truncated, hasAttachments, nullable(labelFP(p, c.Size)),
+		p.ListUnsubscribe, p.ListUnsubscribePost, p.ListID, p.AutoSubmitted, p.Precedence, p.AuthenticationResults,
+		status, reason, scanned, verify, p.RuleSent}, verdict
+}
+
+func messageSecurity(selves []string, role string, p *mail.Parsed, arrival bool) (string, string, any, bool) {
+	rep := mail.EvaluateSecurity(p.From, p.AuthenticationResults)
+	secStatus, secReason := mail.SecurityReportToDB(rep)
+	verifyDKIM := mail.NeedsDKIMVerification(p.From, p.AuthenticationResults, p.DKIMSigned)
+	var secScanned any = nil
+
+	// The user's own mail is not checked; a list's mail sent through their
+	// address, which Gmail files in Sent too (ADR 0052), is.
+	if role == "sent" && !listMail(selves, p.From, p.ReplyTo, p.ListID) || role == "drafts" {
+		secStatus = "neutral"
+		secReason = "unverified"
+		secScanned = time.Now().Unix()
+		verifyDKIM = false
+	} else if rep.Status == mail.SecurityVerifiedDomain && rep.DMARCPass {
+		secScanned = 0 // The visible green verdict can be upgraded after asynchronous VMC validation.
+	} else if rep.Status != mail.SecurityNeutral {
+		secScanned = time.Now().Unix()
+	} else if arrival || rep.SuspiciousMismatch || verifyDKIM {
+		secScanned = 0
+	}
+
+	return secStatus, secReason, secScanned, verifyDKIM
+}
+
+// source selects one message_id, or none if the hydration is stale.
+func messageParts(source sqlite.Statement, p *mail.Parsed) []sqlite.Statement {
+	var stmts []sqlite.Statement
+	for _, at := range p.Attachments {
+		stmts = append(stmts, sqlite.Statement{
+			SQL: `INSERT INTO attachments(message_id, part, encoding, charset, filename, content_type, size, content_id, inline)
+				SELECT message_id, ?, ?, ?, ?, ?, ?, ?, ? FROM (` + source.SQL + `)`,
+			Args: append([]any{at.Part, at.Encoding, at.Charset, at.Filename, at.ContentType, at.Size, at.ContentID, at.Inline}, source.Args...),
+		})
+	}
+	if p.SimpleLoginAlias != "" {
+		stmts = append(stmts, simpleLoginMail(source, p))
+	}
+	if st, ok := appleRelayMail(source, p); ok { // ADR 0058
+		stmts = append(stmts, st)
+	}
+	return stmts
 }
 
 // ownMail is the condition on messages (unaliased) that the message shows in

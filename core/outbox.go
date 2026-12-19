@@ -686,7 +686,8 @@ func (s *Service) inLocalSent(ctx context.Context, accountID int64, sent backend
 	rows, err := s.db.Query(ctx, `SELECT 1 FROM messages m
 		JOIN message_locations ml ON ml.message_id = m.id
 		JOIN folders f ON f.id = ml.folder_id
-		WHERE m.account_id = ? AND m.message_id = ? AND f.account_id = ? AND f.server_ref = ? AND ml.server_ref IS NOT NULL LIMIT 1`,
+		WHERE m.account_id = ? AND m.message_id = ? AND f.account_id = ? AND f.server_ref = ? AND ml.server_ref IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM graph_pending p WHERE p.message_id = m.id) LIMIT 1`,
 		accountID, messageID, accountID, string(sent))
 	return err == nil && len(rows.Values) > 0, err
 }

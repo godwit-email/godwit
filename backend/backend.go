@@ -177,11 +177,22 @@ type MessageAppeared struct {
 	Content *Content
 }
 
+// Preview is a server-provided summary while a backfill awaits the full MIME.
+// IDs in this summary have no surrounding angle brackets.
+type Preview struct {
+	Subject, From, ReplyTo, MessageID, Snippet string
+	To, Cc                                     []string
+	HasAttachments                             bool
+	References                                 []string
+	InReplyTo                                  string
+}
+
 // Content is what a sync stores of a message.
 type Content struct {
-	Size   int64
-	Date   time.Time // when the server received it
-	Header []byte    // the SyncRequest.HeaderFields the message has, raw
+	Preview *Preview
+	Size    int64
+	Date    time.Time // when the server received it
+	Header  []byte    // the SyncRequest.HeaderFields the message has, raw
 	// Structure is the MIME structure; nil when the backend cannot give one,
 	// and then Raw holds the whole message.
 	Structure *Part
@@ -267,10 +278,12 @@ type Adopter interface {
 
 // SyncRequest is one sync round's input.
 type SyncRequest struct {
-	Account Cursor                    // the account's cursor, "" at first
-	Folders map[FolderRef]FolderState // the folders local storage holds
-	Only    []FolderRef               // sync only these folders (a Watch wake); nil for all
-	Window  Window
+	// PreviewFirst allows historical imports to defer MIME to the account's body queue.
+	PreviewFirst bool
+	Account      Cursor                    // the account's cursor, "" at first
+	Folders      map[FolderRef]FolderState // the folders local storage holds
+	Only         []FolderRef               // sync only these folders (a Watch wake); nil for all
+	Window       Window
 	// Older, with Only, fetches only up to this many messages of each folder
 	// that the window left out, newest first (the user's 加载更早); more then
 	// reports that the server holds still more. ErrNotSynced: a full sync of
