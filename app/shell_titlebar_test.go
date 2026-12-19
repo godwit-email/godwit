@@ -238,3 +238,122 @@ func TestSettingsSidebarFooterLeavesInOneClick(t *testing.T) {
 	h.click(i18n.Tf("shell.nav.back_to", i18n.T("shell.nav.contacts")))
 	h.until("back in contacts in one click", func() bool { return h.app.route.Page == PageContacts })
 }
+
+// TestMailTitleCountsAndSelection: the mail list header shows total message
+// count, unread count when > 0, and multi-selection count when 2+ rows are
+// selected (updating reactively on list selection changes without a full
+// live.Bump), while keeping Junk/Trash free of unread counts and Drafts clean.
+func TestMailTitleCountsAndSelection(t *testing.T) {
+	old := goos
+	goos = "windows"
+	t.Cleanup(func() { goos = old })
+
+	h, accs := mailHarness(t, []coretest.Option{coretest.WithoutAutoSync()}, "alice@example.com", "bob@example.com")
+	h.resize(1280, 820)
+	h.settle()
+
+	h.put(accs[0], "INBOX", coretest.Msg("c@example.com", accs[0].Email, "First", "body"))
+	h.put(accs[0], "INBOX", coretest.Msg("d@example.com", accs[0].Email, "Second", "body"))
+	h.put(accs[1], "INBOX", coretest.Msg("e@example.com", accs[1].Email, "Third", "body"))
+	h.syncNow(accs[0])
+	h.syncNow(accs[1])
+
+	// Unified inbox sums both accounts: 3 messages, 3 unread.
+	h.waitMail("unified inbox shows total and unread", func() bool {
+		_, sub := h.app.mail.Title()
+		return sub == folderSub(3, 3, 0) && h.tt.HasText(sub)
+	})
+
+	// Switch to alice's inbox: 2 messages, 2 unread.
+	aliceInbox := h.folderOf(accs[0], "inbox").ID
+	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{FolderID: aliceInbox}}) })
+	h.waitMail("alice inbox 2 total 2 unread", func() bool {
+		_, sub := h.app.mail.Title()
+		return len(h.items()) == 2 && sub == folderSub(2, 2, 0) && h.tt.HasText(sub)
+	})
+
+	// Mark both messages read: total count stays visible even with 0 unread.
+	page, err := h.env.Svc.ListMessages(t.Context(), core.View{FolderID: aliceInbox}, "", 10)
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("alice inbox messages: %v (%d)", err, len(page.Items))
+	}
+	if err := h.env.Svc.SetFlags(t.Context(), []int64{page.Items[0].ID, page.Items[1].ID}, []string{`\Seen`}, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.post(func() { h.app.mail.reload() })
+	h.waitMail("alice inbox 2 total 0 unread", func() bool {
+		_, sub := h.app.mail.Title()
+		return sub == folderSub(2, 0, 0) && h.tt.HasText(sub)
+	})
+
+	// Multi-select 2 rows without live.Bump: header reactively adds "2 selected".
+	items := h.items()
+	ls := h.app.mail.ls()
+	ls.sel.Clear()
+	ls.sel.Add(items[0].key())
+	ls.sel.Add(items[1].key())
+	h.tt.Frame()
+	wantSel := folderSub(2, 0, 2)
+	if _, sub := h.app.mail.Title(); sub != wantSel {
+		t.Fatalf("multi-select subtitle = %q, want %q", sub, wantSel)
+	}
+	if !h.tt.HasText(wantSel) {
+		t.Fatalf("header did not render multi-select subtitle %q", wantSel)
+	}
+
+	// Narrow 960x600 window keeps filter tabs unclipped beside the subtitle.
+	h.resize(960, 600)
+	h.tt.Frame()
+	if r, ok := h.tt.Find(i18n.T("mail.filter.unread")); !ok || r.W <= 0 {
+		t.Fatalf("unread filter tab missing or clipped at 960x600: %+v (%v)", r, ok)
+	}
+
+	// Collapsing back to 1 selected row drops the selected count (still without live.Bump).
+	ls.sel.Replace(items[0].key())
+	h.tt.Frame()
+	if _, sub := h.app.mail.Title(); sub != folderSub(2, 0, 0) {
+		t.Fatalf("single-select subtitle = %q, want %q", sub, folderSub(2, 0, 0))
+	}
+	if !h.tt.HasText(folderSub(2, 0, 0)) {
+		t.Fatalf("header did not return to %q after collapsing selection", folderSub(2, 0, 0))
+	}
+
+	// Trash shows total without unread count.
+	h.put(accs[0], "Trash", coretest.Msg("f@example.com", accs[0].Email, "Binned", "body"))
+	h.syncNow(accs[0])
+	trash := h.folderOf(accs[0], "trash").ID
+	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{FolderID: trash}}) })
+	h.waitMail("trash shows total without unread", func() bool {
+		_, sub := h.app.mail.Title()
+		return sub == folderSub(1, 0, 0)
+	})
+
+	// Drafts keeps an empty subtitle (does not show IMAP folder total).
+	h.post(func() { h.navigate(Route{Page: PageMail, View: localDrafts(accs[0].ID)}) })
+	h.waitMail("local drafts has empty subtitle", func() bool {
+		title, sub := h.app.mail.Title()
+		return title == i18n.T("mail.folder.drafts") && sub == ""
+	})
+}
+
+func TestFolderSubEnglishPlurals(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLanguage("zh-CN") })
+	i18n.SetLanguage("en")
+	cases := []struct {
+		total, unread, sel int
+		want               string
+	}{
+		{0, 0, 0, "0 messages"},
+		{1, 0, 0, "1 message"},
+		{39, 0, 0, "39 messages"},
+		{39, 3, 0, "39 messages · 3 unread"},
+		{39, 0, 2, "39 messages · 2 selected"},
+		{39, 3, 2, "39 messages · 3 unread · 2 selected"},
+		{39, 0, 1, "39 messages"},
+	}
+	for _, tc := range cases {
+		if got := folderSub(tc.total, tc.unread, tc.sel); got != tc.want {
+			t.Errorf("folderSub(%d, %d, %d) = %q, want %q", tc.total, tc.unread, tc.sel, got, tc.want)
+		}
+	}
+}
