@@ -19,6 +19,11 @@ import (
 
 func quotedFixture(t *testing.T, html string, parts map[string][]byte) (*sendEnv, int64) {
 	t.Helper()
+	// Fixture images start uncached on disk; allow slow CI NTFS runners time
+	// to download them over loopback IMAP without weakening the production cap.
+	prev := replyImageTimeout
+	replyImageTimeout = 15 * time.Second
+	t.Cleanup(func() { replyImageTimeout = prev })
 	e := newSendEnv(t, false)
 	var raw strings.Builder
 	raw.WriteString("From: a@example.org\r\nTo: alice@example.com\r\nMessage-ID: <image-fixture@example.org>\r\nSubject: X\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=b\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n" + html + "\r\n")
