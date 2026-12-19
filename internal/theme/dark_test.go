@@ -110,20 +110,17 @@ func TestDarkVariantsDiffer(t *testing.T) {
 	}
 }
 
-// TestDarkContrast: each palette's texts are readable on the surfaces they sit on: body text and
-// the seen-mail text at WCAG AA's 4.5:1, secondary text at 4.5 on the panels and 3 under a hover.
+// TestDarkContrast: each palette's texts are readable on the surfaces they sit on: body text,
+// the seen-mail text, and secondary text at WCAG AA's 4.5:1 on every surface including Hover
+// and Popover; unread indicators at 3:1 on Background and Hover.
 func TestDarkContrast(t *testing.T) {
 	for _, name := range core.DarkThemes {
 		d := DarkOf(name)
-		surfaces := map[string]style.Color{"Window": d.Window, "Sidebar": d.Sidebar, "Background": d.Background, "Card": d.Card, "Raised": d.Raised, "Hover": d.Hover}
+		surfaces := map[string]style.Color{"Window": d.Window, "Sidebar": d.Sidebar, "Background": d.Background, "Card": d.Card, "Raised": d.Raised, "Hover": d.Hover, "Popover": d.MaterialPopover}
 		for sn, bg := range surfaces {
 			for tn, fg := range map[string]style.Color{"Foreground": d.Foreground, "Subdued": d.Subdued, "Muted": d.Muted} {
-				min := 4.5
-				if tn == "Muted" && sn == "Hover" {
-					min = 3
-				}
-				if got := wcagContrast(fg, bg); got < min {
-					t.Errorf("%s: %s on %s is %.2f:1, want at least %.1f", name, tn, sn, got, min)
+				if got := wcagContrast(fg, bg); got < 4.5 {
+					t.Errorf("%s: %s on %s is %.2f:1, want at least 4.5", name, tn, sn, got)
 				}
 			}
 		}
@@ -132,6 +129,8 @@ func TestDarkContrast(t *testing.T) {
 			"Idle on Background":     {d.Idle, d.Background, 3.0},
 			"Idle on Card":           {d.Idle, d.Card, 3.0},
 			"Ring on Background":     {d.Ring, d.Background, 3.0},
+			"Unread on Background":   {d.Unread, d.Background, 3.0},
+			"Unread on Hover":        {d.Unread, d.Hover, 3.0},
 			"Primary on Background":  {d.Primary, d.Background, 4.5},
 			"WarningText":            {d.WarningText, d.WarningBg, 4.5},
 			"DangerText":             {d.DangerText, d.DangerBg, 4.5},
@@ -219,7 +218,7 @@ func TestFromSettingsPicksDarkTheme(t *testing.T) {
 	}
 }
 
-// TestSetDarkGivesDark: Dark is the palette last set, Midnight before any.
+// TestSetDarkGivesDark: Dark is the palette last set, core.DefaultDarkTheme before any.
 func TestSetDarkGivesDark(t *testing.T) {
 	for _, name := range core.DarkThemes {
 		useDark(t, name)

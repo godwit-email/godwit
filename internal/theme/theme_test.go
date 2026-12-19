@@ -341,4 +341,20 @@ func TestOfReadsNoSignalOutsideABinding(t *testing.T) {
 			t.Errorf("%s: Of did not follow the dark window in a binding", name)
 		}
 	}
+
+	// Applying the same tokens via ApplyEach must not mark Apply's cached theme as own.
+	shared := DarkOf(core.DarkGraphite)
+	var seen Tokens
+	tt := ui.NewTester(func() { ApplyEach(Light(), shared); ui.Effect(func() { seen = Of() }) }, 200, 100)
+	tt.Frame()
+	tt.SetDark(true)
+	tt.Frame()
+	if !seen.Dark {
+		t.Errorf("ApplyEach: Of did not follow the dark window in a binding")
+	}
+	tt = ui.NewTester(func() { Apply(shared); Of(); Of() }, 200, 100)
+	tt.Frame()
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("Apply after ApplyEach: Of read a signal outside a binding at %q", u)
+	}
 }

@@ -406,9 +406,14 @@ func FromSettings(st core.Settings, systemDark bool) Tokens {
 	return sized(t)
 }
 
+type themeKey struct {
+	t, of Tokens
+	own   bool
+}
+
 var (
 	mu     sync.Mutex
-	themes = map[[2]Tokens]*ui.Theme{} // one per Tokens and what Of gives for it, so a window's theme leads back to them
+	themes = map[themeKey]*ui.Theme{} // one per Tokens, what Of gives for it, and whether it follows the appearance
 	tokens = map[*ui.Theme]Tokens{}
 	// own are the themes whose tokens are one appearance's own (ApplyEach's),
 	// where Of follows the appearance: with the adaptive tokens of
@@ -463,22 +468,25 @@ func ApplyEach(l, d Tokens) {
 
 // ownTheme is mygo's theme of t, which Of follows the appearance to.
 func ownTheme(t Tokens) *ui.Theme {
-	th := themeOf(t, t)
-	mu.Lock()
-	own[th] = true
-	mu.Unlock()
-	return th
+	return themeFor(t, t, true)
 }
 
 // themeOf is mygo's theme of t, which Of turns back into of.
 func themeOf(t, of Tokens) *ui.Theme {
+	return themeFor(t, of, false)
+}
+
+func themeFor(t, of Tokens, isOwn bool) *ui.Theme {
 	mu.Lock()
 	defer mu.Unlock()
-	k := [2]Tokens{t, of}
+	k := themeKey{t: t, of: of, own: isOwn}
 	th, ok := themes[k]
 	if !ok {
 		th = mygoTheme(t)
 		themes[k], tokens[th] = th, of
+		if isOwn {
+			own[th] = true
+		}
 	}
 	return th
 }

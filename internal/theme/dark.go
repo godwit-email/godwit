@@ -20,6 +20,7 @@ type darkSpec struct {
 	Foreground, Subdued, Muted, Idle, Ring           style.Color
 	Primary, PrimaryText                             style.Color
 	Border, Input, DividerHover                      style.Color
+	Unread                                           style.Color // optional override of status's Blue500 for unread indicators on lighter dark surfaces
 	Popover                                          style.Color // the gray of popovers, menus and toasts under their blur
 	WindowTint                                       float32     // Window's opacity over the window material; 0 leaves the system's alone
 }
@@ -50,18 +51,20 @@ var darkSpecs = map[string]darkSpec{
 	core.DarkGraphite: {
 		Window: style.Hex("#353432"), Sidebar: style.Hex("#323130"), Background: style.Hex("#2b2a29"),
 		Card: style.Hex("#323130"), Raised: style.Hex("#383735"), Hover: style.Hex("#403f3d"),
-		Foreground: style.Hex("#ebe9e6"), Subdued: style.Hex("#cdcbc8"), Muted: style.Hex("#a9a7a3"), Idle: style.Hex("#85837f"), Ring: style.Hex("#96948f"),
+		Foreground: style.Hex("#ebe9e6"), Subdued: style.Hex("#cdcbc8"), Muted: style.Hex("#acaaa6"), Idle: style.Hex("#8b8985"), Ring: style.Hex("#96948f"),
 		Primary: style.Hex("#ebe9e6"), PrimaryText: style.Hex("#2b2a29"),
 		Border: p.White.Color().Alpha(0.12), Input: p.White.Color().Alpha(0.18), DividerHover: style.Hex("#575553"),
+		Unread:     style.Hex("#3e8bff"),
 		Popover:    style.Hex("#3a3937"),
 		WindowTint: MaterialTint,
 	},
 	core.DarkSlate: {
 		Window: style.Hex("#2d333b"), Sidebar: style.Hex("#2b3138"), Background: style.Hex("#22272e"),
 		Card: style.Hex("#2b3138"), Raised: style.Hex("#313841"), Hover: style.Hex("#39414b"),
-		Foreground: style.Hex("#c9d4df"), Subdued: style.Hex("#adbac7"), Muted: style.Hex("#97a4b3"), Idle: style.Hex("#768390"), Ring: style.Hex("#768390"),
+		Foreground: style.Hex("#c9d4df"), Subdued: style.Hex("#adbac7"), Muted: style.Hex("#a0adbc"), Idle: style.Hex("#7f8c99"), Ring: style.Hex("#768390"),
 		Primary: style.Hex("#c9d4df"), PrimaryText: style.Hex("#22272e"),
 		Border: style.Hex("#adbac7").Alpha(0.25), Input: style.Hex("#adbac7").Alpha(0.33), DividerHover: style.Hex("#545d68"),
+		Unread:     style.Hex("#3e8bff"),
 		Popover:    style.Hex("#323943"),
 		WindowTint: MaterialTint,
 	},
@@ -106,11 +109,15 @@ func darkTokens(name string, v darkSpec) Tokens {
 	if v.WindowTint > 0 {
 		t.WindowMaterial = v.Window.Alpha(v.WindowTint)
 	}
-	return status(t)
+	t = status(t)
+	if v.Unread.IsSet() {
+		t.Unread = v.Unread
+	}
+	return t
 }
 
 // activeDark is the palette Dark gives, by name: set from the settings by
-// ApplySettings (every window shares them), and Midnight before any is.
+// ApplySettings (every window shares them), and core.DefaultDarkTheme before any is.
 var activeDark atomic.Value
 
 // SetDark makes the named palette the one Dark gives, as ApplySettings does
@@ -124,10 +131,10 @@ func ActiveDark() string {
 	if name, ok := activeDark.Load().(string); ok {
 		return name
 	}
-	return core.DarkMidnight
+	return core.DefaultDarkTheme
 }
 
 // Dark is the dark appearance in the palette in effect: the user's choice
-// once a window has applied the settings, Midnight (as it was before there
-// was a choice) until then. DarkOf names one.
+// once a window has applied the settings, core.DefaultDarkTheme until then.
+// DarkOf names one.
 func Dark() Tokens { return DarkOf(ActiveDark()) }

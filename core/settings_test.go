@@ -213,7 +213,7 @@ func TestSettingsValidation(t *testing.T) {
 }
 
 // The dark palette is one of DarkThemes, or "" (the default); it is saved, and a settings row
-// from before the choice existed gets the default (Dim), whatever its Theme.
+// from before the choice existed gets the default (Midnight), whatever its Theme.
 func TestSettingsDarkTheme(t *testing.T) {
 	require.Equal(t, []string{"midnight", "dim", "graphite", "slate"}, DarkThemes)
 	s := settingsService(t, t.TempDir(), "")

@@ -26,9 +26,9 @@ import (
 type Settings struct {
 	Theme, Density string
 	// DarkTheme is the dark palette drawn whenever the app is dark (Theme
-	// "dark", or "system" while the system is): one of DarkThemes. Dim is the
-	// default (DefaultDarkTheme), "" too; Midnight is the near-black palette the dark appearance
-	// had before the choice existed. Light mode has one palette.
+	// "dark", or "system" while the system is): one of DarkThemes. Midnight is
+	// the default (DefaultDarkTheme), "" too, the near-black palette the dark
+	// appearance had before the choice existed. Light mode has one palette.
 	DarkTheme                                    string
 	FontSize, BodyFontSize                       int // BodyFontSize 0 follows FontSize
 	UILanguage, ReadingLanguage, ReplyLanguage   string
@@ -282,7 +282,7 @@ var DarkThemes = []string{DarkMidnight, DarkDim, DarkGraphite, DarkSlate}
 // default, change this line, run UPDATE_PREVIEW_THEME=1 go test ./webui -run
 // TestPreviewThemeInSync, and follow the .dark block of web/src/shared/styles.css
 // (TestStylesDarkIsTheDefaultPalette says what differs).
-const DefaultDarkTheme = DarkDim
+const DefaultDarkTheme = DarkMidnight
 
 // What leads a list row (Settings.ListRowOrder).
 const (
