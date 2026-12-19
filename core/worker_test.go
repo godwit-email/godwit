@@ -165,6 +165,11 @@ func TestCloseStopsWorkers(t *testing.T) {
 
 func TestRemoveAccountStopsWorker(t *testing.T) {
 	e, _ := newWorkerEnv(t)
+	e.s.outboxLocks.LoadOrStore(e.acc.ID, make(chan struct{}, 1))
+	defer func() {
+		_, exists := e.s.outboxLocks.Load(e.acc.ID)
+		assert.False(t, exists, "removed account retained its outbox lock")
+	}()
 	done := make(chan error)
 	go func() { done <- e.s.RemoveAccount(bg, e.acc.ID) }()
 	select {
@@ -584,12 +589,13 @@ func TestLoginClearsReauthSetAfterDialReadStatus(t *testing.T) {
 // worker keeps syncing mail without SMTP logins, the message waits unharmed,
 // and only an SMTP login on an explicit SyncNow clears it.
 func TestSMTPAuthFailurePausesOnlyOutbox(t *testing.T) {
-	e, ch := newWorkerEnv(t)
+	e, _ := newWorkerEnv(t)
 	e.smtp.RejectAuth(true)
 	base := e.smtp.AuthAttempts()
-	e.sendNew(t) // wakes the worker
-	ev := waitEvent(t, ch, events.SyncFailed, 5*time.Second)
-	assert.Contains(t, ev.Error, "authentication failed")
+	e.sendNew(t) // either sender can encounter the refusal
+	require.Eventually(t, func() bool {
+		return e.count(t, "SELECT count(*) FROM accounts WHERE smtp_reauth=1") == 1
+	}, 5*time.Second, 10*time.Millisecond)
 	acc, err := e.s.account(bg, e.acc.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "reauth_required", acc.Status, "the user is asked for the password")

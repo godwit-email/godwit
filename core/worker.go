@@ -132,8 +132,10 @@ func (s *Service) startWorker(id int64) {
 // copies. Both routes use the same outbox lock and durable state transitions.
 func (s *Service) runSender(ctx context.Context, id int64, w *worker) {
 	for ctx.Err() == nil {
+		// OutboxChanged and smtp_reauth describe send failures. SyncFailed
+		// would incorrectly end the UI's progress for a concurrent receive.
 		if err := s.processOutbox(ctx, nil, id, false); err != nil && ctx.Err() == nil {
-			s.bus.Publish(events.Event{Type: events.SyncFailed, AccountID: id, Error: err.Error(), Kind: string(conn.Classify(err))})
+			slog.Warn("outbox processing failed", "account", id, "kind", conn.Classify(err))
 		}
 		select {
 		case <-ctx.Done():
