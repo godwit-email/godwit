@@ -196,6 +196,9 @@ func (s *Service) consume(ctx context.Context, c eventCursor, wake <-chan struct
 		}
 		if len(evs) == 0 {
 			quiet.none(at)
+			if pluginHook != nil {
+				pluginHook("hook.idle", c.name)
+			}
 		}
 		if len(evs) > 0 && before != nil {
 			if err := before(ctx); err != nil {
