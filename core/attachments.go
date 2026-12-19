@@ -229,7 +229,7 @@ type attachmentFetcher struct {
 	saved     []int64 // downloaded here; close evicts around them
 	accountID int64   // of the last get
 
-	conn *downloadConn // while inside get; nil when there is none yet
+	conn *downloadConn // while inside get, or kept here across Graph calls; nil when there is none yet
 
 	dialFails int // in a row
 	dialErr   error
@@ -320,9 +320,13 @@ func (f *attachmentFetcher) get(id int64) (string, AttachmentInfo, error) {
 	// folder cursor. Its HTTP client already serializes requests per account.
 	// Never borrow or replace an IMAP connection from the sync lock here.
 	if a.graphID != "" {
-		defer f.hangUp()
+		if f.accountID != a.accountID {
+			f.hangUp()
+			f.accountID = a.accountID
+		}
 		return f.downloadPart(a)
 	}
+	f.hangUp()
 	unlock, err := s.acquireAccount(f.ctx, a.accountID)
 	if err != nil {
 		return "", AttachmentInfo{}, err
@@ -443,6 +447,7 @@ func (f *attachmentFetcher) hangUp() {
 // close hangs up and brings the cache back within budget, once for all the files
 // saved: eviction scans the whole cache. A cancelled call's files count too.
 func (f *attachmentFetcher) close() error {
+	f.hangUp()
 	if k := f.s.takeKept(f.accountID, f); k != nil {
 		k.release()
 	}
@@ -499,6 +504,10 @@ func (s *Service) saveAttachment(ctx context.Context, a attRow, tmp string, n, l
 		}
 		if current.graphID != a.graphID || current.accountID != a.accountID || current.part != a.part {
 			return "", backend.ErrNotFound
+		}
+		if p, ok, err := s.cached(ctx, current); ok || err != nil {
+			os.Remove(tmp)
+			return p, err
 		}
 	}
 	if err := store.CommitTemp(tmp, path); err != nil {
