@@ -831,15 +831,24 @@ func trayIcon(box trayBox) ([]byte, error) {
 	return b.Bytes(), err
 }
 
+// linuxTitleBar lets the desktop supply missing window buttons without
+// adding a menu bar below the system title bar.
+func linuxTitleBar(o *mygo.WindowOptions, system bool) {
+	if system {
+		o.TitleBarStyle = mygo.TitleBarDefault
+		o.AutoHideMenuBar = true
+	}
+}
+
 // composeWindowOptions is a compose window on goos: the compose page of the
 // frontend, the dev server's under `go tool mygo dev`, else web/dist's. It
-// follows the main window's title bar style, including native decorations on Linux.
-func composeWindowOptions(goos string, build uint32) mygo.WindowOptions {
+// follows the main window's title bar style.
+func composeWindowOptions(goos string, build uint32, systemTitleBar bool) mygo.WindowOptions {
 	o := mygo.WindowOptions{URL: "/compose.html", Width: 860, Height: 720, MinWidth: 640, MinHeight: 480,
 		StateKey: "compose", Title: i18n.T("compose.new"), TitleBarStyle: mygo.TitleBarHiddenInset}
 	switch goos {
 	case "linux":
-		o.TitleBarStyle = mygo.TitleBarDefault
+		linuxTitleBar(&o, systemTitleBar)
 	case "darwin":
 		// The main window's material; ?material tells the page to tint it rather than cover it.
 		o.URL, o.Vibrancy = "/compose.html?material", mygo.VibrancySidebar
@@ -975,8 +984,7 @@ func (fs *composeFrames) set(win int, f *app.ComposeFrame) {
 // frames keeps the frame while the window is open, and keys whether it is
 // the key window (the Format menu). Files dropped on it are told to pages,
 // the only paths its page may attach.
-func newComposeWindow(ws *webui.Windows, pages *webui.Compose, cas *cascade, frames *composeFrames, keys *composeKeys, view func(*app.ComposeFrame) func()) webui.Window {
-	opts := composeWindowOptions(runtime.GOOS, windowsBuild())
+func newComposeWindow(ws *webui.Windows, pages *webui.Compose, cas *cascade, frames *composeFrames, keys *composeKeys, view func(*app.ComposeFrame) func(), opts mygo.WindowOptions) webui.Window {
 	entry := opts.URL
 	// Set after NewWindow, which called off the main thread returns while the
 	// main thread draws the window already: a signal set on the main thread

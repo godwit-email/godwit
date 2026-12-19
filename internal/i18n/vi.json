@@ -1407,6 +1407,8 @@
   "settings_summary_backfill_ask": "Sẽ gửi {arg1, number, ::group-off} cuộc trò chuyện đến {arg2} để tóm tắt, vẫn che giấu như thường.",
   "settings_summary_backfill_start": "Tóm tắt",
   "settings_summary_backfill_none": "Không có cuộc trò chuyện nào trong 30 ngày qua cần tóm tắt",
+  "settings_system_title_bar": "Dùng thanh tiêu đề của hệ thống",
+  "settings_system_title_bar_help": "Giải pháp tạm thời khi thiếu các nút trên cửa sổ. Khởi động lại Godwit để áp dụng thay đổi.",
   "settings_theme": "Giao diện màu",
   "settings_theme_dark": "Tối",
   "settings_theme_help": "Theo giao diện hệ thống khi đặt là Hệ thống",

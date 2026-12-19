@@ -1412,6 +1412,8 @@
   "settings_summary_backfill_ask": "Rozmowy wysłane do {arg2} do podsumowania, z maskowaniem jak zwykle: {arg1, number, ::group-off}",
   "settings_summary_backfill_start": "Podsumuj",
   "settings_summary_backfill_none": "Żadna rozmowa z ostatnich 30 dni nie wymaga podsumowania",
+  "settings_system_title_bar": "Używaj systemowego paska tytułu",
+  "settings_system_title_bar_help": "Obejście problemu z brakującymi przyciskami okna. Uruchom ponownie Godwit, aby zastosować zmiany.",
   "settings_theme": "Motyw",
   "settings_theme_dark": "Ciemny",
   "settings_theme_help": "Dopasowuje się do wyglądu systemu, gdy wybrano System",

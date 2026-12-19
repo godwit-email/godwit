@@ -1407,6 +1407,8 @@
   "settings_summary_backfill_ask": "대화 {arg1, number, ::group-off}개를 {arg2}에 보내 요약합니다. 평소처럼 마스킹합니다.",
   "settings_summary_backfill_start": "요약 시작",
   "settings_summary_backfill_none": "최근 30일간 요약할 대화가 없습니다",
+  "settings_system_title_bar": "시스템 제목 표시줄 사용",
+  "settings_system_title_bar_help": "창 버튼이 보이지 않을 때 사용하는 해결 방법입니다. 변경 사항을 적용하려면 Godwit을 다시 시작하세요.",
   "settings_theme": "테마",
   "settings_theme_dark": "다크",
   "settings_theme_help": "시스템으로 설정하면 시스템 화면 테마를 따릅니다",

@@ -39,12 +39,12 @@ const trafficLightSize, trafficLightInset = 14, 16
 const micaBuild = 22621
 
 // windowOptions is the main window on goos, Windows' build number build.
-func windowOptions(goos string, build uint32) mygo.WindowOptions {
+func windowOptions(goos string, build uint32, systemTitleBar bool) mygo.WindowOptions {
 	o := mygo.WindowOptions{Title: "Godwit", Width: 1280, Height: 820, MinWidth: 960, MinHeight: 600, StateKey: "main",
 		TitleBarStyle: mygo.TitleBarHiddenInset}
 	switch goos {
 	case "linux":
-		o.TitleBarStyle = mygo.TitleBarDefault
+		linuxTitleBar(&o, systemTitleBar)
 	case "darwin":
 		// Not hiddenInset: its toolbar makes the title bar as tall as AppKit's
 		// (66 on macOS 26). Center the traffic lights in our own top bar.
@@ -314,7 +314,6 @@ func gui(ctx context.Context, dataDir, open string) int {
 			}
 		}
 	}
-	windows = webui.NewWindows(pages, func(int64) webui.Window { return newComposeWindow(windows, pages, &cas, &frames, &keys, composeView) }, askUnsaved)
 	mygo.App.WhenReady(func() {
 		lang := "en"
 		if preferred := mygo.App.PreferredLanguages(); len(preferred) > 0 {
@@ -385,7 +384,13 @@ func gui(ctx context.Context, dataDir, open string) int {
 					i18n.SetLanguage(mygo.App.Locale())
 					i18n.SetRegion(mygo.App.Region())
 
-					opts := windowOptions(runtime.GOOS, windowsBuild())
+					// Keep all compose windows on the main window's startup preference until restart.
+					systemTitleBar := stErr == nil && st.UseSystemTitleBar
+					windows = webui.NewWindows(pages, func(int64) webui.Window {
+						opts := composeWindowOptions(runtime.GOOS, windowsBuild(), systemTitleBar)
+						return newComposeWindow(windows, pages, &cas, &frames, &keys, composeView, opts)
+					}, askUnsaved)
+					opts := windowOptions(runtime.GOOS, windowsBuild(), systemTitleBar)
 					opts.Hidden = hidden
 					bench.configureWindow(&opts)
 					quitAsked := false // a quit closes the compose windows: their going is not the window's close

@@ -1407,6 +1407,8 @@
   "settings_summary_backfill_ask": "{arg1, number, ::group-off} konuşma özetlenmek üzere {arg2} hizmetine gönderilecek, her zamanki gibi maskelenecek.",
   "settings_summary_backfill_start": "Özetle",
   "settings_summary_backfill_none": "Son 30 günde özetlenecek konuşma yok",
+  "settings_system_title_bar": "Sistem başlık çubuğunu kullan",
+  "settings_system_title_bar_help": "Pencere düğmeleri görünmüyorsa geçici çözüm olarak kullanın. Değişiklikleri uygulamak için Godwit’i yeniden başlatın.",
   "settings_theme": "Tema",
   "settings_theme_dark": "Koyu",
   "settings_theme_help": "Sistem olarak ayarlandığında sistem görünümünü izler",

@@ -1407,6 +1407,8 @@
   "settings_summary_backfill_ask": "{arg1, plural, one {{arg1, number, ::group-off} gesprek gaat naar {arg2} om samen te vatten, zoals altijd gemaskeerd.} other {{arg1, number, ::group-off} gesprekken gaan naar {arg2} om samen te vatten, zoals altijd gemaskeerd.}}",
   "settings_summary_backfill_start": "Samenvatten",
   "settings_summary_backfill_none": "Geen gesprek van de afgelopen 30 dagen hoeft samengevat te worden",
+  "settings_system_title_bar": "Systeemtitelbalk gebruiken",
+  "settings_system_title_bar_help": "Tijdelijke oplossing voor ontbrekende vensterknoppen. Herstart Godwit om de wijzigingen toe te passen.",
   "settings_theme": "Thema",
   "settings_theme_dark": "Donker",
   "settings_theme_help": "Volgt de weergave van het systeem wanneer ingesteld op Systeem",

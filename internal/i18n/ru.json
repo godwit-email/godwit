@@ -1407,6 +1407,8 @@
   "settings_summary_backfill_ask": "Бесед будет отправлено в {arg2} для сводки, с маскированием, как обычно: {arg1, number, ::group-off}",
   "settings_summary_backfill_start": "Создать сводки",
   "settings_summary_backfill_none": "За последние 30 дней нет бесед, которым нужна сводка",
+  "settings_system_title_bar": "Использовать системную строку заголовка",
+  "settings_system_title_bar_help": "Обходное решение, если отсутствуют кнопки окна. Перезапустите Godwit, чтобы применить изменения.",
   "settings_theme": "Тема",
   "settings_theme_dark": "Тёмная",
   "settings_theme_help": "При выборе «Системная» следует оформлению системы",

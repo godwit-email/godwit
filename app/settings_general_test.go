@@ -92,6 +92,40 @@ func TestThemeThumbsFit(t *testing.T) {
 	}
 }
 
+func TestSettingsSystemTitleBar(t *testing.T) {
+	for _, system := range []string{"linux", "darwin", "windows"} {
+		t.Run(system, func(t *testing.T) {
+			old := goos
+			goos = system
+			t.Cleanup(func() { goos = old })
+			h, _ := withAccount(t)
+			p := h.openSettings("general")
+			row := i18n.T("settings.system_title_bar")
+			if slices.Contains(p.matching(row).apps, "general") != (system == "linux") {
+				t.Error("search does not match platform availability")
+			}
+			if system != "linux" {
+				if h.tt.HasText(row) {
+					t.Error("Linux workaround visible")
+				}
+				return
+			}
+			h.see(row)
+			h.see(i18n.T("settings.system_title_bar.help"))
+			if h.app.settings.UseSystemTitleBar {
+				t.Fatal("on by default")
+			}
+			for _, want := range []bool{true, false} {
+				h.click(row)
+				h.until("title bar preference saved", func() bool {
+					st, err := h.env.Svc.GetSettings(t.Context())
+					return err == nil && st.UseSystemTitleBar == want
+				})
+			}
+		})
+	}
+}
+
 func TestSettingsGeneralCopy(t *testing.T) {
 	h, _ := withAccount(t)
 	h.openSettings("general")

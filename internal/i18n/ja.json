@@ -1407,6 +1407,8 @@
   "settings_summary_backfill_ask": "{arg1, number, ::group-off} 件の会話を {arg2} に送って要約します。いつもどおりマスキングします。",
   "settings_summary_backfill_start": "要約を開始",
   "settings_summary_backfill_none": "過去 30 日間に要約する会話はありません",
+  "settings_system_title_bar": "システムのタイトルバーを使う",
+  "settings_system_title_bar_help": "ウィンドウのボタンが表示されない場合の回避策です。変更を反映するには Godwit を再起動してください。",
   "settings_theme": "テーマ",
   "settings_theme_dark": "ダーク",
   "settings_theme_help": "「システムに合わせる」を選ぶとシステムの外観モードに従います",

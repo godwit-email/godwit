@@ -1407,6 +1407,8 @@
   "settings_summary_backfill_ask": "會把 {arg1, number, ::group-off} 個對話傳給 {arg2} 摘要，照常脫敏。",
   "settings_summary_backfill_start": "開始摘要",
   "settings_summary_backfill_none": "最近 30 天沒有要摘要的對話",
+  "settings_system_title_bar": "使用系統標題列",
+  "settings_system_title_bar_help": "視窗按鈕缺失時可用此方法解決。重新啟動 Godwit 後生效。",
   "settings_theme": "主題",
   "settings_theme_dark": "深色",
   "settings_theme_help": "跟隨系統時隨系統外觀切換",

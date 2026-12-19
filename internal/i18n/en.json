@@ -2499,6 +2499,8 @@
   "settings_summary_backfill_ask": "{arg1, plural, one {{arg1, number, ::group-off} conversation goes to {arg2} to be summarized, masked as usual.} other {{arg1, number, ::group-off} conversations go to {arg2} to be summarized, masked as usual.}}",
   "settings_summary_backfill_start": "Summarize",
   "settings_summary_backfill_none": "No conversation from the last 30 days needs summarizing",
+  "settings_system_title_bar": "Use system title bar",
+  "settings_system_title_bar_help": "Workaround for missing window buttons. Restart Godwit to apply changes.",
   "settings_theme": "Theme",
   "settings_theme_dark": "Dark",
   "settings_theme_help": "Follows system appearance when set to System",

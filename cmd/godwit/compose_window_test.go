@@ -134,7 +134,7 @@ func TestComposeWindowNavigation(t *testing.T) {
 
 func TestComposeWindowOptions(t *testing.T) {
 	for _, goos := range []string{"darwin", "windows", "linux"} {
-		o := composeWindowOptions(goos, micaBuild)
+		o := composeWindowOptions(goos, micaBuild, false)
 		url := "/compose.html"
 		switch goos {
 		case "darwin":
@@ -152,9 +152,6 @@ func TestComposeWindowOptions(t *testing.T) {
 			t.Fatalf("%s: options %+v", goos, o)
 		}
 		want := mygo.TitleBarHiddenInset
-		if goos == "linux" {
-			want = mygo.TitleBarDefault
-		}
 		if goos == "darwin" {
 			want = mygo.TitleBarHidden // the traffic lights over the page's top bar
 			if p := o.TrafficLightPosition; p == nil || p.X != trafficLightInset || p.Y != (theme.TopBarHeight-trafficLightSize)/2 {
@@ -166,7 +163,7 @@ func TestComposeWindowOptions(t *testing.T) {
 		}
 	}
 	// Without Mica (Windows 10) the page covers the window with its own color (#979).
-	if o := composeWindowOptions("windows", 19045); o.URL != "/compose.html" || o.Vibrancy != mygo.VibrancyNone || o.TitleBarHeight != 40 {
+	if o := composeWindowOptions("windows", 19045, false); o.URL != "/compose.html" || o.Vibrancy != mygo.VibrancyNone || o.TitleBarHeight != 40 {
 		t.Errorf("windows 10: url %q vibrancy %q barH %d, want a bare page", o.URL, o.Vibrancy, o.TitleBarHeight)
 	}
 }

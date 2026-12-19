@@ -1412,6 +1412,8 @@
   "settings_summary_backfill_ask": "{arg1, plural, one {{arg1, number, ::group-off} Unterhaltung geht zum Zusammenfassen an {arg2}, wie gewohnt maskiert.} other {{arg1, number, ::group-off} Unterhaltungen gehen zum Zusammenfassen an {arg2}, wie gewohnt maskiert.}}",
   "settings_summary_backfill_start": "Zusammenfassen",
   "settings_summary_backfill_none": "Keine Unterhaltung der letzten 30 Tage muss zusammengefasst werden",
+  "settings_system_title_bar": "Systemtitelleiste verwenden",
+  "settings_system_title_bar_help": "Hilft bei fehlenden Fensterschaltflächen. Änderungen werden nach einem Neustart von Godwit wirksam.",
   "settings_theme": "Design",
   "settings_theme_dark": "Dunkel",
   "settings_theme_help": "Folgt bei „System“ dem Erscheinungsbild des Systems",

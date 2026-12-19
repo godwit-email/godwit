@@ -25,7 +25,8 @@ import (
 // ReplyLanguage is "match" (the mail's language) or "reading".
 type Settings struct {
 	Theme, Density                               string
-	FontSize, BodyFontSize                       int // BodyFontSize 0 follows FontSize
+	UseSystemTitleBar                            bool // Linux workaround for missing window buttons; takes effect at startup
+	FontSize, BodyFontSize                       int  // BodyFontSize 0 follows FontSize
 	UILanguage, ReadingLanguage, ReplyLanguage   string
 	NoTranslate                                  []string
 	LaunchAtLogin, ShowTrayIcon, UnreadInMenuBar bool

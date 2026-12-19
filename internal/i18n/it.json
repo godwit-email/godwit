@@ -1407,6 +1407,8 @@
   "settings_summary_backfill_ask": "{arg1, plural, one {{arg1, number, ::group-off} conversazione andrà a {arg2} per essere riassunta, mascherata come sempre.} many {{arg1, number, ::group-off} conversazioni andranno a {arg2} per essere riassunte, mascherate come sempre.} other {{arg1, number, ::group-off} conversazioni andranno a {arg2} per essere riassunte, mascherate come sempre.}}",
   "settings_summary_backfill_start": "Riassumi",
   "settings_summary_backfill_none": "Nessuna conversazione degli ultimi 30 giorni da riassumere",
+  "settings_system_title_bar": "Usa la barra del titolo di sistema",
+  "settings_system_title_bar_help": "Soluzione alternativa se mancano i pulsanti della finestra. Riavvia Godwit per applicare le modifiche.",
   "settings_theme": "Tema",
   "settings_theme_dark": "Scuro",
   "settings_theme_help": "Segue l’aspetto del sistema quando è impostato su Sistema",

@@ -67,9 +67,9 @@ func TestWindowOptionsPerOS(t *testing.T) {
 		// Windows 10 and 11 21H2 draw no Mica: a transparent dark fill showed white (#979).
 		{"windows", 19045, mygo.VibrancyNone, mygo.TitleBarHiddenInset, 40},
 		{"windows", 22000, mygo.VibrancyNone, mygo.TitleBarHiddenInset, 40},
-		{"linux", 0, mygo.VibrancyNone, mygo.TitleBarDefault, 0},
+		{"linux", 0, mygo.VibrancyNone, mygo.TitleBarHiddenInset, 0},
 	} {
-		o := windowOptions(tc.goos, tc.build)
+		o := windowOptions(tc.goos, tc.build, false)
 		if o.Width != 1280 || o.Height != 820 || o.MinWidth != 960 || o.MinHeight != 600 || o.StateKey != "main" || o.Title != "Godwit" {
 			t.Errorf("%s: size %+v", tc.goos, o)
 		}
@@ -78,6 +78,26 @@ func TestWindowOptionsPerOS(t *testing.T) {
 		}
 		if p := o.TrafficLightPosition; (tc.goos == "darwin") != (p != nil) || p != nil && 2*p.Y+trafficLightSize != theme.TopBarHeight {
 			t.Errorf("%s: traffic lights %+v", tc.goos, p)
+		}
+	}
+}
+
+func TestSystemTitleBar(t *testing.T) {
+	for _, tc := range []struct {
+		goos     string
+		on       bool
+		style    mygo.TitleBarStyle
+		autoHide bool
+	}{
+		{"linux", false, mygo.TitleBarHiddenInset, false},
+		{"linux", true, mygo.TitleBarDefault, true},
+		{"darwin", true, mygo.TitleBarHidden, false},
+		{"windows", true, mygo.TitleBarHiddenInset, false},
+	} {
+		for _, o := range []mygo.WindowOptions{windowOptions(tc.goos, micaBuild, tc.on), composeWindowOptions(tc.goos, micaBuild, tc.on)} {
+			if o.TitleBarStyle != tc.style || o.AutoHideMenuBar != tc.autoHide {
+				t.Errorf("%s %s system=%t: title bar %q, auto-hide %t; want %q, %t", tc.goos, o.StateKey, tc.on, o.TitleBarStyle, o.AutoHideMenuBar, tc.style, tc.autoHide)
+			}
 		}
 	}
 }

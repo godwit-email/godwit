@@ -251,7 +251,7 @@ func (p *settingsPage) generalView() {
 		return func() { kit.FieldWith(kit.FieldOpts{Horizontal: true, Switch: live.Sig(on)}, label, help, "", nil) }
 	}
 	pageHeading(i18n.T("settings.general"), i18n.T("settings.general.sub"))
-	settingsSection(i18n.T("settings.appearance"), "",
+	appearance := []func(){
 		func() {
 			settingRow(i18n.T("settings.theme"), i18n.T("settings.theme.help"), func() ui.Element {
 				return ui.Row().Style(s.Gap(theme.ThemeTileGap)).Children(func() {
@@ -289,7 +289,12 @@ func (p *settingsPage) generalView() {
 				{Value: core.ReaderWidthWide, Label: i18n.T("settings.reader_width.wide")},
 				{Value: core.ReaderWidthFull, Label: i18n.T("settings.reader_width.full")},
 			}, func() { st.ReaderWidth = cur })
-		}))
+		}),
+	}
+	if goos == "linux" {
+		appearance = append(appearance, sw(&st.UseSystemTitleBar, i18n.T("settings.system_title_bar"), i18n.T("settings.system_title_bar.help")))
+	}
+	settingsSection(i18n.T("settings.appearance"), "", appearance...)
 	settingsSection(i18n.T("settings.language"), "",
 		sel(i18n.T("settings.ui_language"), "", func() ui.Element {
 			opts := []kit.Option[string]{
