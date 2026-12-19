@@ -1963,14 +1963,11 @@ func (p *mailPage) mailList(ls *listSel) {
 			if len(d.rows) > 0 {
 				return ""
 			}
-			if !p.searched && p.filter == 0 && len(p.leaving) == 0 {
-				if f, ok := p.folder(p.view.FolderID); ok && p.a.syncBusy(f.AccountID) {
-					return "syncing"
-				}
-			}
 			switch {
 			case len(p.leaving) == 0 && (loading && p.filter == 0 || p.pagingUnread()):
 				return "placeholder" // the first load: placeholder rows
+			case !p.searched && p.filter == 0 && len(p.leaving) == 0 && p.initialSyncing():
+				return "syncing"
 			case p.searched:
 				return "results"
 			case p.savedViewID() != 0:
@@ -2073,6 +2070,21 @@ func afterLayout[K comparable](key func() K, fn func()) {
 			return false
 		})
 	})
+}
+
+// initialSyncing reports whether the current folder (or any account, in the
+// unified inbox) is still running a sync before its first completed sync.
+func (p *mailPage) initialSyncing() bool {
+	if p.view.FolderID != 0 {
+		f, ok := p.folder(p.view.FolderID)
+		return ok && p.a.syncBusy(f.AccountID) && p.a.syncedAtBy[f.AccountID].IsZero()
+	}
+	if p.view.Unified == "inbox" {
+		return slices.ContainsFunc(p.a.accounts, func(acc core.Account) bool {
+			return p.a.syncBusy(acc.ID) && p.a.syncedAtBy[acc.ID].IsZero()
+		})
+	}
+	return false
 }
 
 // pagingUnread says the unread filter's view still counts unread mail
