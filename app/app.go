@@ -801,7 +801,7 @@ func (a *App) OnUI(f func()) { a.onUI(f) }
 // thread): the drafts list is read again, and the pane follows its draft.
 func (a *App) ComposeWindowsChanged() {
 	defer live.Bump() // called from the platform, outside the view's handlers
-	if _, ok := draftsOf(a.mail.folders, a.mail.view); ok {
+	if _, ok := draftsOf(a.mail.view); ok {
 		a.mail.reload()
 	}
 }

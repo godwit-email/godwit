@@ -29,7 +29,7 @@ func (p *mailPage) draftsView() {
 	th := ui.Untrack(c.Theme)
 	title := func() string {
 		title, _ := p.Title()
-		if acc, ok := draftsOf(p.folders, p.view); ok {
+		if acc, ok := draftsOf(p.view); ok {
 			if email := p.accountEmail(acc); email != "" {
 				title = i18n.Tf("mail.draft.heading", email)
 			}

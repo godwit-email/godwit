@@ -30,6 +30,9 @@ var folderIcons = map[string]string{"inbox": "inbox", "flagged": "star", "drafts
 
 // folderName is a role folder's name in the UI's language, else the server's name.
 func folderName(f core.Folder) string {
+	if f.Role == "drafts" && f.ID != 0 {
+		return i18n.T("mail.folder.drafts") + " · " + i18n.T("settings.account.server")
+	}
 	if f.Role == "flagged" {
 		return i18n.T("mail.unified.starred")
 	}
@@ -51,7 +54,7 @@ type sideFolder struct {
 }
 
 // sidebarFolders are an account's folder rows: its role folders in roleOrder
-// (the local drafts for missing drafts), then its own folders as a tree split on the server's
+// (local drafts and any server drafts), then its own folders as a tree split on the server's
 // delimiter, each parent before its children and siblings by name, with a row
 // for a parent only named in paths. Folders under a role folder (Courier's
 // INBOX.Projects) show at the top, but keep the role folder in their key.
@@ -68,11 +71,15 @@ func sidebarFolders(acc int64, fs []core.Folder) []sideFolder {
 	if byRole["flagged"].Role == "" {
 		byRole["flagged"] = core.Folder{AccountID: acc, Role: "flagged"}
 	}
-	if byRole["drafts"].Role == "" {
-		byRole["drafts"] = core.Folder{AccountID: acc, Role: "drafts"}
-	}
 	var out []sideFolder
 	for _, r := range roleOrder {
+		if r == "drafts" {
+			name := i18n.T("mail.folder.drafts")
+			if byRole[r].ID != 0 {
+				name += " · Godwit"
+			}
+			out = append(out, sideFolder{Folder: core.Folder{AccountID: acc, Role: r}, name: name, depth: 1})
+		}
 		if f, ok := byRole[r]; ok {
 			out = append(out, sideFolder{Folder: f, name: folderName(f), depth: 1, sum: f.Unread, totalSum: f.Total})
 		}
@@ -523,7 +530,7 @@ func (p *mailPage) account(acc core.Account) {
 					if hideInbox && f.Role == "inbox" {
 						continue
 					}
-					if f.Role == "drafts" {
+					if f.Role == "drafts" && f.ID == 0 {
 						p.accountLabelsNav(acc.ID)
 					}
 					if hide != "" && strings.HasPrefix(f.key, hide) {
@@ -612,6 +619,12 @@ func (p *mailPage) folderRow(f sideFolder, open *bool) {
 		kit.SidebarIcon(item, cmp.Or(folderIcons[f.Role], "folder"), on)
 		ui.Text(f.name).Style(style.SingleLine(true), style.Grow(1), style.Shrink(1))
 		n := f.Unread
+		if f.Role == "drafts" {
+			n = f.Total
+			if f.ID == 0 {
+				n = p.draftCounts[f.AccountID]
+			}
+		}
 		if f.kids && !*open {
 			n = f.sum
 		}

@@ -258,8 +258,7 @@ func (s *shotEnv) shotDrafts() {
 			h.t.Fatal(err)
 		}
 	}
-	f := h.folderOf(s.you, "drafts")
-	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{FolderID: f.ID}}) })
+	h.post(func() { h.navigate(Route{Page: PageMail, View: localDrafts(s.you.ID)}) })
 	h.see("差旅报销补充材料")
 }
 

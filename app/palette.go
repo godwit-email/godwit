@@ -584,19 +584,12 @@ func (p *palette) paletteMarkAllRead() {
 	a.mail.markViewAsRead(v)
 }
 
-// firstDrafts is the first account's drafts, the local drafts where it has
-// no folder for them.
+// firstDrafts opens the first account's local drafts.
 func (p *mailPage) firstDrafts() core.View {
 	if len(p.a.accounts) == 0 {
 		return core.View{Unified: "inbox"}
 	}
-	acc := p.a.accounts[0].ID
-	for _, f := range p.folders[acc] {
-		if f.Role == "drafts" {
-			return core.View{FolderID: f.ID}
-		}
-	}
-	return localDrafts(acc)
+	return localDrafts(p.a.accounts[0].ID)
 }
 
 // mailFrom lists the synced mail from addr in every account: the list's
@@ -610,7 +603,7 @@ func (p *mailPage) mailFrom(addr string) {
 // the Outbox, none yet), where it is the unified inbox.
 func (p *mailPage) searchFor(query string, sf searchFilters) {
 	v := p.view
-	if _, drafts := draftsOf(p.folders, v); drafts || v.Unified == "outbox" || v.Unified == "scheduled" || v == (core.View{}) {
+	if _, drafts := draftsOf(v); drafts || v.Unified == "outbox" || v.Unified == "scheduled" || v == (core.View{}) {
 		v = core.View{Unified: "inbox"}
 	}
 	p.a.navigate(Route{Page: PageMail, View: v})

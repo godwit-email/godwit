@@ -121,7 +121,7 @@ func TestPaletteHandoffLeavesDraftsAndOutbox(t *testing.T) {
 		h.see("邮件 · 4")
 		h.tt.Key(ui.Cmd, ui.KeyEnter)
 		h.until("the results in a list", func() bool {
-			_, drafts := draftsOf(p.folders, p.view)
+			_, drafts := draftsOf(p.view)
 			return !paletteShown(h) && p.searched && len(p.results) == 4 && !drafts && p.view.Unified != "outbox"
 		})
 		h.see("找到 4 封 · 全部账户 · 只搜索已同步到本机的邮件")

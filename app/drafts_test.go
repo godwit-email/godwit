@@ -35,7 +35,7 @@ func draftsHarness(t *testing.T, subjects ...string) (*harness, []core.Draft) {
 		}
 		out = append(out, d)
 	}
-	h.navigate(Route{Page: PageMail, View: core.View{FolderID: h.folderOf(accs[0], "drafts").ID}}) // the account's, not every account's
+	h.navigate(Route{Page: PageMail, View: localDrafts(accs[0].ID)}) // the account's, not every account's
 	h.see(subjects[0])
 	return h, out
 }
