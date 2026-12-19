@@ -24,13 +24,21 @@ var (
 	// typings counts Typed and Unchanged calls: a posted function that
 	// called either has had its Bump, or needs none (Post).
 	typings uint64
-	// soon is whether a posted function's Bump waits for the next frame
-	// (bumpSoon), which any Bump but Typed's takes care of.
-	soon bool
-	// soonLoop runs that Bump in the next frame of soonIn.
-	soonLoop *ui.FrameLoop
-	soonIn   *ui.Context
+	// bumped counts Bump calls: a posted function that already Bumped
+	// needs no bumpSoon after it (Post).
+	bumped uint64
+	// soons tracks a pending bumpSoon per window, so one window hiding
+	// before its frame runs cannot block another window from bumping.
+	soons = map[*ui.Context]*soonState{}
+	// winRefs counts live madeIn registrations per window so closed windows
+	// are removed from soons.
+	winRefs = map[*ui.Context]int{}
 )
+
+type soonState struct {
+	pending bool
+	loop    *ui.FrameLoop
+}
 
 // Rev reads the revision: a binding that calls it runs again after Bump.
 func Rev() uint64 { return rev.Get() }
@@ -52,6 +60,7 @@ func Bump() {
 		}
 		return
 	}
+	bumped++
 	preparing = true
 	for _, p := range prepares {
 		p.fn()
@@ -59,7 +68,9 @@ func Bump() {
 	preparing = false
 	rev.Set(rev.Peek() + 1)
 	if !typed {
-		soon = false
+		for _, st := range soons {
+			st.pending = false
+		}
 		shape.Set(shape.Peek() + 1)
 	}
 }
@@ -69,27 +80,31 @@ func Bump() {
 // frame make the Pages anew once, not once each. Outside the window, or
 // while it is hidden and draws no frames, it is Bump.
 func bumpSoon() {
-	// Checked before soon: a window hidden since it asked for the frame
-	// draws none until it shows, which would leave soon set till then.
+	// Checked before pending: a window hidden since it asked for the frame
+	// draws none until it shows, which would leave pending set till then.
 	if win == nil || !inWindow() || ui.Current().WindowHidden().Peek() {
 		Bump()
 		return
 	}
-	if soon {
+	c := ui.Current()
+	st := soons[c]
+	if st != nil && st.pending {
 		return
 	}
-	c := ui.Current()
-	soon = true
-	if soonLoop != nil && soonIn == c {
-		if soonLoop.Start(); soonLoop.Running() {
+	if st == nil {
+		st = &soonState{}
+		soons[c] = st
+	}
+	st.pending = true
+	if st.loop != nil {
+		if st.loop.Start(); st.loop.Running() {
 			return
 		}
 	}
 	// The first time in this window, or its loop went with the component
 	// that made it.
-	soonIn = c
-	soonLoop = ui.OnFrame(func(ui.Frame) bool {
-		if soon {
+	st.loop = ui.OnFrame(func(ui.Frame) bool {
+		if st.pending {
 			Bump()
 		}
 		return false
@@ -141,9 +156,17 @@ func PageOn[K comparable](key func() K, fn func(K)) {
 // goes: a window gone holds nothing past it.
 func madeIn(c *ui.Context) {
 	win = c
+	winRefs[c]++
 	ui.OnCleanup(func() {
 		if win == c {
 			win = nil
+		}
+		if winRefs[c]--; winRefs[c] <= 0 {
+			delete(winRefs, c)
+			if st := soons[c]; st != nil {
+				st.pending = false
+				delete(soons, c)
+			}
 		}
 	})
 }
@@ -320,9 +343,9 @@ func Sync() {
 func Post(post func(func())) func(func()) {
 	return func(fn func()) {
 		post(func() {
-			n := typings
+			n, b := typings, bumped
 			fn()
-			if typings == n {
+			if typings == n && bumped == b {
 				bumpSoon()
 			}
 		})

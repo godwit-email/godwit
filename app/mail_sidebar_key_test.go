@@ -181,6 +181,12 @@ func TestSidebarKeyFollowsWhatItShows(t *testing.T) {
 			a.accounts[0].Icon = "label:star"
 			return set(func() { a.accounts = as })
 		}, true},
+		{"an account's parent", func() func() {
+			as := a.accounts
+			a.accounts = slices.Clone(as)
+			a.accounts[1].ParentID = acc
+			return set(func() { a.accounts = as })
+		}, true},
 		{"a failing sync", func() func() {
 			a.syncErr[acc] = syncFail{kind: "connect", since: a.clock.Now()}
 			return set(func() { delete(a.syncErr, acc) })

@@ -241,8 +241,9 @@ func TestPostBumpsInAWindowHiddenBeforeItsFrame(t *testing.T) {
 	tt.Frame()
 	tt.SetWindowHidden(true)
 	tt.Frame()
-	soon = true // asked for the frame the host now holds
-	t.Cleanup(func() { soon = false })
+	st := &soonState{pending: true}
+	soons[c] = st // asked for the frame the host now holds
+	t.Cleanup(func() { delete(soons, c) })
 	before := Rev()
 	ran := false
 	c.Post(func() {
@@ -252,5 +253,74 @@ func TestPostBumpsInAWindowHiddenBeforeItsFrame(t *testing.T) {
 	tt.Frame()
 	if !ran {
 		t.Fatal("a post in the window hidden before its frame did not Bump")
+	}
+}
+
+// A posted function that calls Bump directly does not also schedule a
+// bumpSoon on the next frame (no double Bump).
+func TestPostThatBumpedDoesNotDoubleBump(t *testing.T) {
+	made, text := 0, ""
+	var c *ui.Context
+	tt := ui.NewTester(func() {
+		c = ui.Current()
+		Page(func() { made++ })
+		ui.Text(F(func() string { return text }))
+	}, 200, 200)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	beforeRev, beforeMade := Rev(), made
+	post := Post(func(f func()) { c.Post(f) })
+	post(func() {
+		text = "bumped"
+		Bump()
+	})
+	tt.Frame()
+	if Rev() != beforeRev+1 || made != beforeMade+1 || !tt.HasText("bumped") {
+		t.Fatalf("rev %d→%d (want +1), made %d→%d (want +1), texts %q", beforeRev, Rev(), beforeMade, made, tt.Texts())
+	}
+}
+
+// A window hidden after scheduling a bumpSoon cannot stall a second visible
+// window's bumpSoon; when the second window bumps, it clears the first's
+// pending flag so unhiding the first does not double-bump.
+func TestMultiWindowBumpSoonDoesNotStall(t *testing.T) {
+	var c1, c2 *ui.Context
+	text := ""
+	tt1 := ui.NewTester(func() {
+		c1 = ui.Current()
+		Page(func() {})
+		ui.Text(F(func() string { return text }))
+	}, 200, 200)
+	t.Cleanup(tt1.Close)
+	tt1.Frame()
+	tt2 := ui.NewTester(func() {
+		c2 = ui.Current()
+		Page(func() {})
+		ui.Text(F(func() string { return text }))
+	}, 200, 200)
+	t.Cleanup(tt2.Close)
+	tt2.Frame()
+	// Window 1 hides while its pending bumpSoon waits for a frame the host holds.
+	tt1.SetWindowHidden(true)
+	tt1.Frame()
+	st1 := &soonState{pending: true}
+	soons[c1] = st1
+	t.Cleanup(func() { delete(soons, c1) })
+	// Window 2 is visible and receives a post.
+	beforeRev := Rev()
+	post2 := Post(func(f func()) { c2.Post(f) })
+	post2(func() { text = "from-w2" })
+	tt2.Frame()
+	if Rev() != beforeRev+1 || !tt2.HasText("from-w2") {
+		t.Fatalf("window 2 stayed stale: rev %d→%d, texts %q", beforeRev, Rev(), tt2.Texts())
+	}
+	if st1.pending {
+		t.Fatal("window 1's pending flag was not cleared by window 2's Bump")
+	}
+	// Unhiding window 1 and running its frame does not double-bump.
+	tt1.SetWindowHidden(false)
+	tt1.Frame()
+	if Rev() != beforeRev+1 || !tt1.HasText("from-w2") {
+		t.Fatalf("unhiding window 1 double-bumped or missed update: rev %d→%d, texts %q", beforeRev, Rev(), tt1.Texts())
 	}
 }

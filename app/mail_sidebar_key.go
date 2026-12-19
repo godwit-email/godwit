@@ -35,6 +35,7 @@ func (p *mailPage) sidebarKey() uint64 {
 	h.int(int64(len(a.accounts)))
 	for _, acc := range a.accounts {
 		h.int(acc.ID)
+		h.int(acc.ParentID)
 		h.str(acc.Kind)
 		h.str(accountName(acc))
 		h.str(acc.Icon)

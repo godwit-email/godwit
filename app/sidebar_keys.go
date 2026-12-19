@@ -40,6 +40,10 @@ func (p *mailPage) sideBegin() {
 // shown; a view with no row (in a folded group, or a search) lands on the
 // first stop.
 func (p *mailPage) sideEnd() {
+	maps.DeleteFunc(p.side.at, func(v core.View, _ float32) bool {
+		_, ok := p.side.rows[v]
+		return !ok
+	})
 	c := ui.Current()
 	ui.Watch(live.F(func() bool { return p.side.focusSide }), func(on, _ bool) {
 		if !on {
@@ -78,6 +82,7 @@ func (p *mailPage) sideY(v core.View, row ui.Element) float32 {
 
 // sideStop makes item, which opens v, a stop of the sidebar arrow keys.
 func (p *mailPage) sideStop(item ui.Element, v core.View) {
+	item.OnPress(p.sidePress)
 	p.side.rows[v] = item
 	kit.KeepFocus(item, sideRow{v}) // the sidebar is made anew as the view it opened loads
 	ui.OnCleanup(func() {
