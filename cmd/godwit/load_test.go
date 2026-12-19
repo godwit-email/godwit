@@ -254,6 +254,9 @@ func TestReaderShellDropAndFailureCleanup(t *testing.T) {
 // The reader's web view is filled with the panel's color behind a transparent page: a change of the
 // dark theme gives the live view and the idle one the new palette's, in light-dark, as it was made.
 func TestReaderShellsFollowTheDarkTheme(t *testing.T) {
+	prev := syncUpdateChecks
+	syncUpdateChecks = func(bool) {} // updater.Plugin is only registered in main
+	t.Cleanup(func() { syncUpdateChecks = prev })
 	p, _, shells := readerPlatform(t)
 	live1, _, err := p.NewBodyView(1, nil)
 	require.NoError(t, err)
