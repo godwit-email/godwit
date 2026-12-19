@@ -127,7 +127,8 @@ func table() []Provider {
 		{ID: "outlook", Name: "Outlook", Domains: []string{"outlook.com", "hotmail.com", "live.com", "live.cn", "msn.com", "hotmail.co.uk", "outlook.jp"},
 			Entries: append(IMAPSMTP(tls("outlook.office365.com"), Server{"smtp-mail.outlook.com", 587, conn.StartTLS}, "oauth"),
 				Entry{Graph, Server{"graph.microsoft.com", 443, conn.TLS}, "oauth"}),
-			// Keep personal accounts on consumers: common rejects them for this client.
+			// Keep personal accounts on consumers: common rejects them for this unverified client.
+			// Work and school accounts use organizations and may require admin consent.
 			OAuth: &OAuthConfig{
 				ClientID: MicrosoftClientID,
 				AuthURL:  "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize",

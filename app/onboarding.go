@@ -1451,7 +1451,13 @@ func (o *onboarding) oauthView() {
 	if sub == "" {
 		sub = i18n.T("onboarding.oauth.sub")
 	}
-	o.providerHeader(sub)
+	if o.prov.ID == "microsoft365" {
+		o.providerHeader("")
+		kit.Text(i18n.T("onboarding.microsoft365.consent"), t.Text.Sm).
+			Style(style.TextColor(t.Muted), style.LineHeight(theme.LineProse), style.Width(style.Fill))
+	} else {
+		o.providerHeader(sub)
+	}
 	if canGraph(o.prov) && imapOf(o.prov).Host != "" {
 		protos := []string{auth.Graph, ""}
 		ui.Field(i18n.T("onboarding.protocol"), func() {

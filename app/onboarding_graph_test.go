@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/godwit-email/godwit/core/auth"
+	"github.com/godwit-email/godwit/internal/i18n"
+	"github.com/godwit-email/godwit/internal/icons"
 	"github.com/godwit-email/godwit/internal/live"
 )
 
@@ -29,6 +31,9 @@ func TestOnboardingGraph(t *testing.T) {
 	h.click("← 换一个邮箱")
 
 	h.click("Outlook / Hotmail")
+	if h.tt.HasText(i18n.T("onboarding.microsoft365.consent")) {
+		t.Fatal("personal Outlook shows work account guidance")
+	}
 	h.see("Microsoft Graph")
 	in := o.input()
 	if in.Receiving.Protocol != auth.Graph || in.Sending.Protocol != auth.Graph || in.Receiving.Host != "graph.microsoft.com" {
@@ -58,6 +63,10 @@ func TestMicrosoft365GraphOnly(t *testing.T) {
 	live.Bump()
 	o := h.firstRun()
 	h.click("Microsoft 365")
+	h.see(i18n.T("onboarding.microsoft365.consent"))
+	if b := icons.Brand(o.prov.ID); b == nil || b != icons.Brand("outlook") || providerMark(o.prov) != "M" {
+		t.Fatal("missing Microsoft 365 logo or fallback mark")
+	}
 	h.see("在浏览器中登录")
 	if _, tab := h.tt.Find("IMAP"); tab || o.manual {
 		t.Fatal("work accounts must use Graph only")
