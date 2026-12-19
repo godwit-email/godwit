@@ -72,6 +72,7 @@ func TestToParsedArrival(t *testing.T) {
 		{"a Received with no date", "Received: from a by b\r\n" + dated, backendDate, backendDate, date},
 		{"only Date", dated, time.Time{}, date, date},
 		{"no Date", top, backendDate, received, backendDate},
+		{"no Date, no backend date", top, time.Time{}, received, received},
 	} {
 		raw := []byte(c.header + "Subject: s\r\n\r\nbody")
 		for kind, content := range map[string]*backend.Content{

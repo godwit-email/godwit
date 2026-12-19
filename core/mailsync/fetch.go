@@ -1035,6 +1035,9 @@ func dated(p *mail.Parsed, c *backend.Content) {
 	}
 	if p.Date.IsZero() {
 		p.Date = c.Date
+		if p.Date.IsZero() {
+			p.Date = p.Arrived
+		}
 	}
 }
 
