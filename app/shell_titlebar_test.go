@@ -286,13 +286,18 @@ func TestMailTitleCountsAndSelection(t *testing.T) {
 		return sub == folderSub(2, 0, 0) && h.tt.HasText(sub)
 	})
 
-	// Multi-select 2 rows without live.Bump: header reactively adds "2 selected".
+	// Multi-select 2 rows without live.Bump: header reactively adds "2 selected"
+	// without changing titleKey (so the title bar, tabs and search are not rebuilt).
+	keyBefore := h.app.titleKey()
 	items := h.items()
 	ls := h.app.mail.ls()
 	ls.sel.Clear()
 	ls.sel.Add(items[0].key())
 	ls.sel.Add(items[1].key())
 	h.tt.Frame()
+	if keyAfter := h.app.titleKey(); keyAfter != keyBefore {
+		t.Fatalf("titleKey changed on selection: %+v -> %+v", keyBefore, keyAfter)
+	}
 	wantSel := folderSub(2, 0, 2)
 	if _, sub := h.app.mail.Title(); sub != wantSel {
 		t.Fatalf("multi-select subtitle = %q, want %q", sub, wantSel)
@@ -301,11 +306,18 @@ func TestMailTitleCountsAndSelection(t *testing.T) {
 		t.Fatalf("header did not render multi-select subtitle %q", wantSel)
 	}
 
-	// Narrow 960x600 window keeps filter tabs unclipped beside the subtitle.
+	// Narrow 960x600 window keeps filter tabs unclipped inside the list column.
 	h.resize(960, 600)
 	h.tt.Frame()
-	if r, ok := h.tt.Find(i18n.T("mail.filter.unread")); !ok || r.W <= 0 {
-		t.Fatalf("unread filter tab missing or clipped at 960x600: %+v (%v)", r, ok)
+	unreadTab, ok := h.tt.Find(i18n.T("mail.filter.unread"))
+	if !ok || unreadTab.W <= 0 {
+		t.Fatalf("unread filter tab missing or clipped at 960x600: %+v (%v)", unreadTab, ok)
+	}
+	if titleRect, ok := h.tt.Find(i18n.T("mail.folder.inbox")); ok {
+		maxRight := titleRect.X + h.app.listWidth() + 8
+		if unreadTab.X+unreadTab.W > maxRight {
+			t.Fatalf("unread filter tab %+v overflows list column right edge %.1f at 960x600", unreadTab, maxRight)
+		}
 	}
 
 	// Collapsing back to 1 selected row drops the selected count (still without live.Bump).
@@ -333,6 +345,50 @@ func TestMailTitleCountsAndSelection(t *testing.T) {
 	h.waitMail("local drafts has empty subtitle", func() bool {
 		title, sub := h.app.mail.Title()
 		return title == i18n.T("mail.folder.drafts") && sub == ""
+	})
+
+	// Missing per-account label returns an empty subtitle (not "0 messages").
+	lbl, err := h.env.Svc.CreateLabel(t.Context(), core.LabelInput{Name: "Work", Color: "blue", Icon: "bill"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.post(func() { h.app.load() })
+	h.waitMail("label loaded", func() bool {
+		_, ok := h.app.label(lbl.ID)
+		return ok
+	})
+	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{AccountID: 999999, LabelID: lbl.ID}}) })
+	h.waitMail("missing per-account label has empty subtitle", func() bool {
+		title, sub := h.app.mail.Title()
+		return title == "Work" && sub == ""
+	})
+
+	// Account with a MailboxOnly identity omits total on its own Inbox and Sent
+	// (which hide mail per ADR 0052), while All Inboxes still shows the total.
+	if _, err := h.env.Svc.AddIdentity(t.Context(), accs[0].ID, core.IdentityInput{
+		Email:   "contact@example.com",
+		Mailbox: core.MailboxOnly,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.post(func() { h.app.load() })
+	h.waitMail("identity loaded", func() bool { return len(h.app.identities) == 1 })
+	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{FolderID: aliceInbox}}) })
+	h.waitMail("mailbox-only inbox omits total", func() bool {
+		_, sub := h.app.mail.Title()
+		return sub == ""
+	})
+	if sent := h.folderOf(accs[0], "sent"); sent.ID != 0 {
+		h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{FolderID: sent.ID}}) })
+		h.waitMail("identity account sent omits total", func() bool {
+			_, sub := h.app.mail.Title()
+			return sub == ""
+		})
+	}
+	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{Unified: "inbox"}}) })
+	h.waitMail("unified inbox keeps total with mailbox-only identity", func() bool {
+		_, sub := h.app.mail.Title()
+		return sub == folderSub(3, 1, 0)
 	})
 }
 

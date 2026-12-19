@@ -1453,6 +1453,70 @@ func (p *mailPage) selectedCount() int {
 	return n
 }
 
+// folderTotalExact reports whether Folder.Total matches the folder's list
+// view. ListFolders counts all shown locations in O(1) without scanning read
+// history (ADR 0052), so an account inbox with MailboxOnly rules or a Sent
+// folder on an account with identities can hold hidden mail that Total counts.
+func (p *mailPage) folderTotalExact(f core.Folder) bool {
+	switch f.Role {
+	case "inbox":
+		if p.a.sl.state.Mailbox == core.MailboxOnly || p.a.appleRelay.Mailbox == core.MailboxOnly {
+			return false
+		}
+		return !slices.ContainsFunc(p.a.identities, func(i core.Identity) bool {
+			return i.AccountID == f.AccountID && i.Mailbox == core.MailboxOnly
+		})
+	case "sent":
+		return !slices.ContainsFunc(p.a.identities, func(i core.Identity) bool {
+			return i.AccountID == f.AccountID
+		})
+	default:
+		return true
+	}
+}
+
+// hasUnread reports whether the current view's metadata counts unread mail
+// (matching the pre-total-count Title() subtitle semantics for pagingUnread).
+func (p *mailPage) hasUnread() bool {
+	v := p.a.route.View
+	if id, ok := savedViewOf(v); ok {
+		_, found := p.savedView(id)
+		return found
+	}
+	if l, ok := p.a.label(v.LabelID); ok && v.LabelID != 0 {
+		if v.AccountID != 0 {
+			return p.accountLabelUnread(v.AccountID, v.LabelID) > 0
+		}
+		return l.Unread > 0
+	}
+	if id, ok := identityOf(v); ok {
+		_, found := p.a.identity(id)
+		return found && p.mailboxUnread[id] > 0
+	}
+	if acc, alias, ok := simpleLoginOf(v); ok {
+		b, _ := p.simpleLoginBox(acc, alias)
+		return b.Unread > 0
+	}
+	if acc, alias, ok := appleRelayOf(v); ok {
+		b, _ := p.appleRelayBox(acc, alias)
+		return b.Unread > 0
+	}
+	switch {
+	case v.Unified == "inbox":
+		return p.inboxUnread() > 0
+	case v.Unified == "starred" || strings.HasPrefix(v.Unified, "starred:") || v.Unified == "outbox" || v.Unified == "scheduled":
+		return false
+	default:
+		if _, ok := draftsOf(p.folders, v); ok {
+			return false
+		}
+		if f, ok := p.folder(v.FolderID); ok {
+			return f.Unread > 0
+		}
+	}
+	return false
+}
+
 // Title names the view the route shows, with its message, unread, and
 // multi-selection counts.
 func (p *mailPage) Title() (string, string) {
@@ -1471,7 +1535,10 @@ func (p *mailPage) Title() (string, string) {
 	if l, ok := p.a.label(v.LabelID); ok && v.LabelID != 0 {
 		count, unread := l.Count, l.Unread
 		if v.AccountID != 0 {
-			al, _ := p.accountLabel(v.AccountID, v.LabelID)
+			al, found := p.accountLabel(v.AccountID, v.LabelID)
+			if !found {
+				return l.Name, withSelected("", sel)
+			}
 			count, unread = al.Count, al.Unread
 		}
 		return l.Name, folderSub(count, unread, sel)
@@ -1513,6 +1580,9 @@ func (p *mailPage) Title() (string, string) {
 			unread := f.Unread
 			if f.Role == "junk" || f.Role == "trash" {
 				unread = 0
+			}
+			if !p.folderTotalExact(f) {
+				return folderName(f), withSelected(unreadSub(unread), sel)
 			}
 			return folderName(f), folderSub(f.Total, unread, sel)
 		}
@@ -2188,8 +2258,7 @@ func sameKeys[T any, K comparable](key func(T) K) func(a, b []T) bool {
 // pagingUnread says the unread filter's view still counts unread mail
 // beyond the loaded pages: then it pages on, behind placeholder rows.
 func (p *mailPage) pagingUnread() bool {
-	_, unread := p.Title()
-	return p.filter != 0 && unread != "" && p.cursor != "" && !p.stalled && !p.searched
+	return p.filter != 0 && p.hasUnread() && p.cursor != "" && !p.stalled && !p.searched
 }
 
 // rowIndex is the index of the row of key in rows, -1 for none.
