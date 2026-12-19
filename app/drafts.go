@@ -37,7 +37,7 @@ func (p *mailPage) draftsView() {
 		return title
 	}
 	kit.Text(live.F(title), t.Text.Xs).Style(style.FontWeight(500), style.TextColor(t.Muted), style.Padding(th.Space(3), th.Space(4), th.Space(2), th.Space(4)))
-	drafts := live.F(func() []core.Draft { return p.drafts })
+	drafts := ui.NewMemoFunc(live.F(func() []core.Draft { return slices.Clone(p.drafts) }), sameKeys(func(d core.Draft) int64 { return d.ID }))
 	// The empty state goes over the list, not in it, as the mail list's: in an
 	// empty list it collapses to nothing once the list's items change (#1160).
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
