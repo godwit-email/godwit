@@ -363,6 +363,12 @@ func TestReaderPrefetchBumpsForNothing(t *testing.T) {
 		if h.app.refreshStop != nil || len(h.app.dirty) > 0 || h.app.countsOwed || h.app.countsTimer != nil {
 			return false
 		}
+		h.mu.Lock()
+		queued := len(h.queue)
+		h.mu.Unlock()
+		if queued > 0 || len(p.avatarWant) > 0 {
+			return false
+		}
 		if (!r.skills.done && r.skills.at != r.visit) || r.skills.loading || (!r.actions.done && r.actions.at != r.visit) || r.actions.loading {
 			return false
 		}
@@ -377,8 +383,10 @@ func TestReaderPrefetchBumpsForNothing(t *testing.T) {
 	})
 	h.inWindow = true // as the app's window runs what the App posts
 	ahead, behind := rowRoute(rows[2]), rowRoute(rows[0])
-	h.app.onUI(func() { r.dropPrefetched(); r.prefetchSoon() })
+	h.app.onUI(func() { r.dropPrefetched(); r.prefetchSoon(); live.Unchanged() })
 	h.drain()
+	h.tt.Frame()
+	h.tt.Advance(time.Second / 60)
 	h.tt.Frame()
 	bumps := live.Rev()
 	h.advance(prefetchAfterPaint)

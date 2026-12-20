@@ -918,6 +918,8 @@ func (a *App) after(d time.Duration, f func()) (stop func()) {
 		a.onUI(func() {
 			if !stopped {
 				f()
+			} else {
+				live.Unchanged()
 			}
 		})
 	})
