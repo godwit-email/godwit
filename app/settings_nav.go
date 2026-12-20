@@ -239,7 +239,6 @@ func (p *settingsPage) accountsKey(query, cur string) uint64 {
 	var h sideSum
 	h.reset()
 	h.str(i18n.Language())
-	h.str(cur)
 	hit := p.matching(query)
 	h.bool(hit.accounts)
 	h.str(hit.email)
@@ -250,6 +249,7 @@ func (p *settingsPage) accountsKey(query, cur string) uint64 {
 		h.int(k.Account)
 		h.int(k.AddressBook)
 		if acc := e.acc; acc != nil {
+			h.bool(accountRoute(k.Account) == cur)
 			h.str(accountName(*acc))
 			h.bool(isArchive(*acc))
 			h.str(acc.Icon)
@@ -270,6 +270,7 @@ func (p *settingsPage) accountsKey(query, cur string) uint64 {
 				h.bool(false)
 			}
 		} else {
+			h.bool(addressBookRoute(k.AddressBook) == cur)
 			h.str(e.ab.Name)
 			h.str(abKind(*e.ab))
 			h.str(e.ab.Preset)
