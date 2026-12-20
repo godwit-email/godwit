@@ -786,9 +786,10 @@ func TestComposeTableSaveReloadSend(t *testing.T) {
 	f := newFixture(t, coretest.WithoutAutoSync())
 	d := f.draft(t, "new", 0)
 	f.c.Attach(1, d.ID)
-	const body = `<table border="1" cellpadding="4" cellspacing="0"><tbody>` +
+	const body = `<table border="0" cellpadding="4" cellspacing="0" style="border-collapse: collapse; table-layout: fixed; width: 360px; word-break: break-word">` +
+		`<colgroup><col width="90" style="width: 90px"/><col width="150" style="width: 150px"/><col width="120" style="width: 120px"/></colgroup><tbody>` +
 		`<tr><th style="background-color: rgb(23, 105, 170); color: white; text-align: center">Item</th><th colspan="2">Details</th></tr>` +
-		`<tr><td><p>Tea</p></td><td></td><td><p></p></td></tr></tbody></table>`
+		`<tr><td style="border-top: none; border-right: 0.5pt solid rgb(0, 0, 0); border-bottom: 1px dashed red; border-left: none"><p>Tea</p></td><td></td><td><p></p></td></tr></tbody></table>`
 	res, err := f.page.Save(f.ctx(1), ComposeEdit{To: []string{"bob@example.com"}, Subject: "Order", Body: body, Revision: d.Revision})
 	require.NoError(t, err)
 	require.False(t, res.Conflict)

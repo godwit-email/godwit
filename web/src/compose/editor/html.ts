@@ -1,4 +1,5 @@
 import type { Descendant, SlateEditor, TElement, TText, Value } from "platejs";
+import { borderCSS, borderStyle, cellColor, columnLayout, columnWidth } from "./table";
 
 // Removed with their content: anything that can load a resource or run, and form controls.
 const LOADERS =
@@ -35,17 +36,6 @@ function inSizeRange(v: string): boolean {
   return pt >= 9 && pt <= 36;
 }
 
-// CSSOM normalizes spreadsheet colors to rgb() or a keyword. Only opaque colors:
-// neither hidden text nor CSS functions like var() and url() belong in a draft.
-export function cellColor(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    /^(?:#[0-9a-f]{3}(?:[0-9a-f]{3})?|rgb\(\d{1,3}, ?\d{1,3}, ?\d{1,3}\)|black|white|red|green|blue|yellow|gray|grey|navy|teal|purple|orange|silver|maroon|olive|aqua|fuchsia|lime)$/i.test(
-      value,
-    )
-  );
-}
-
 // Read only these properties, both from the inert document and from a Slate
 // fragment. Fragments go through toHTML before they reach sanitize.
 export function cellStyle(value: unknown): Record<string, string> {
@@ -62,15 +52,15 @@ export function cellStyle(value: unknown): Record<string, string> {
     style.textAlign = textAlign;
   if (typeof verticalAlign === "string" && /^(middle|bottom|baseline)$/.test(verticalAlign))
     style.verticalAlign = verticalAlign;
-  return style;
+  return { ...style, ...borderStyle(value) };
 }
 
 function cellCSS(value: unknown) {
   const style = { verticalAlign: "top", ...cellStyle(value) };
-  const properties = Object.entries(style).map(
-    ([key, v]) => `${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${v}`,
-  );
-  return ["border: 1px solid #999", "padding: 4px 8px", ...properties].join("; ");
+  const properties = Object.entries(style)
+    .filter(([key]) => !key.startsWith("border"))
+    .map(([key, v]) => `${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${v}`);
+  return [borderCSS(style), "padding: 4px 8px", ...properties].join("; ");
 }
 
 /**
@@ -83,6 +73,12 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
   for (const el of body.querySelectorAll(LOADERS)) if (!(images && keptImage(el))) el.remove();
   for (const el of [...body.querySelectorAll("*")].reverse()) {
     const cell = tables && (el.tagName === "TD" || el.tagName === "TH");
+    const col = tables && el.tagName === "COL";
+    const borderless = tables && el.tagName === "TABLE" && el.getAttribute("border") === "0";
+    const width =
+      (cell || col) && el instanceof HTMLElement
+        ? columnWidth(el.style.width || el.getAttribute("width") || "")
+        : undefined;
     const cellText =
       tables && (el.tagName === "FONT" || el.tagName === "SPAN") && el.closest("td,th");
     if (el instanceof HTMLElement && (cell || cellText)) {
@@ -92,6 +88,7 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
         el.style.backgroundColor = el.getAttribute("bgcolor") ?? "";
     }
     for (const a of [...el.attributes]) {
+      if (col && a.name === "span" && validSpan(a.value)) continue;
       if (cell && (a.name === "rowspan" || a.name === "colspan") && validSpan(a.value)) continue;
       if (a.name === "style" && el instanceof HTMLElement) {
         const fs = el.style.fontSize;
@@ -108,6 +105,14 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
         !((el.tagName === "A" && a.name === "href") || (el.tagName === "IMG" && a.name === "src"))
       ) {
         el.removeAttribute(a.name);
+      }
+    }
+    if (width) el.setAttribute("width", String(width));
+    if (tables && el instanceof HTMLTableElement) {
+      const cells = Array.from(el.rows).flatMap((row) => Array.from(row.cells));
+      // Keep the default grid only for tables without any border information.
+      if (borderless || cells.some((c) => c.style.borderTopStyle)) {
+        for (const c of cells) if (!c.style.borderTopStyle) c.style.border = "none";
       }
     }
     if (tables && TABLE_TAGS.has(el.tagName)) {
@@ -270,8 +275,16 @@ function block(n: Descendant): string {
   if (isText(n)) return para([n]);
   const inlineOnly = n.children.every(isInline);
   switch (n.type) {
-    case "table":
-      return `<table border="1" cellpadding="4" cellspacing="0" style="border-collapse: collapse"><tbody>${blocks(n.children)}</tbody></table>`;
+    case "table": {
+      const layout = columnLayout(n.colSizes);
+      const size = layout
+        ? `; table-layout: fixed; width: ${layout.width}px; word-break: break-word`
+        : "";
+      const cols = layout
+        ? `<colgroup>${layout.widths.map((px) => `<col width="${px}" style="width: ${px}px">`).join("")}</colgroup>`
+        : "";
+      return `<table border="0" cellpadding="4" cellspacing="0" style="border-collapse: collapse${size}">${cols}<tbody>${blocks(n.children)}</tbody></table>`;
+    }
     case "tr":
       return `<tr>${blocks(n.children)}</tr>`;
     case "td":

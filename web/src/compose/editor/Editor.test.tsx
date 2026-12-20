@@ -68,6 +68,24 @@ async function select(box: HTMLElement, from: number, len: number) {
 const last = (f: ReturnType<typeof vi.fn>) => f.mock.calls.at(-1)?.[0] as string;
 
 describe("Editor", () => {
+  it("renders original column sizes and individual borders inside a scrollable table", () => {
+    const { box } = setup(
+      '<table><colgroup><col width="90"><col width="230"></colgroup><tr><td style="border-left:2px dotted red">A</td><td>B</td></tr></table>',
+    );
+    const table = box.querySelector("table");
+    expect(table?.style.width).toBe("320px");
+    expect(table?.style.tableLayout).toBe("fixed");
+    expect(table?.parentElement).toHaveClass("overflow-x-auto");
+    expect(Array.from(box.querySelectorAll("col"), (col) => col.style.width)).toEqual([
+      "90px",
+      "230px",
+    ]);
+    const [a, b] = box.querySelectorAll("td");
+    expect(a.style.borderLeftStyle).toBe("dotted");
+    expect(a.style.borderTopStyle).toBe("none");
+    expect(b.style.borderRightStyle).toBe("none");
+  });
+
   it("uses spreadsheet defaults for cells with just one color on the dark canvas", () => {
     const { box } = setup(
       '<table><tr><td style="color:black">A</td><td bgcolor="#ddd">B</td><td>C</td></tr></table>',

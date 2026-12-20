@@ -8,7 +8,7 @@ import { plugins, SafePastePlugin } from "./plugins";
 const editor = () => createPlateEditor({ plugins });
 const round = (s: string) => toHTML(fromHTML(editor(), s));
 const singleCell =
-  '<table border="1" cellpadding="4" cellspacing="0" style="border-collapse: collapse"><tbody><tr><td style="border: 1px solid #999; padding: 4px 8px; vertical-align: top"><p>c</p></td></tr></tbody></table>';
+  '<table border="0" cellpadding="4" cellspacing="0" style="border-collapse: collapse"><tbody><tr><td style="border: 1px solid #999; padding: 4px 8px; vertical-align: top"><p>c</p></td></tr></tbody></table>';
 
 describe("html", () => {
   it("round-trips the allowed formats", () => {
@@ -255,16 +255,72 @@ describe("paste", () => {
     expect(paste({ text: "one\ttab\nprose" })).not.toContain("<table");
   });
 
-  it("retains the cells from an Office HTML fragment but drops layout and external resources", () => {
+  it("keeps Office column widths but drops class names and external resources", () => {
     const html = `<html><head><style>td { background: url(https://tracker.example); }</style></head>
       <body><!--StartFragment--><table width="300"><colgroup><col width="150" span="2"></colgroup>
       <tr><td class="xl1">A</td><td class="xl2">B</td></tr><tr><td>12</td><td>23</td></tr>
       </table><!--EndFragment--></body></html>`;
     const out = paste({ html, text: "A\tB\n12\t23" });
     expect(out.match(/<td /g)).toHaveLength(4);
-    expect(out).not.toMatch(/tracker|width=|xl1|colgroup/);
+    expect(out).not.toMatch(/tracker|xl1/);
+    expect(out.match(/<col width="150"/g)).toHaveLength(2);
+    expect(out).toContain("table-layout: fixed; width: 300px");
     expect(toText(fromHTML(editor(), out))).toBe("x\nA\nB\n12\n23\n");
     expect(round(out)).toBe(out);
+  });
+
+  it("uses column widths over a merged heading and keeps missing and partial borders", () => {
+    const html = `<table style="width:0px"><colgroup><col style="width:90px" width="80"><col width="180"></colgroup>
+      <tr><td colspan="2" style="width:500px;border-left:0.5pt solid rgb(0,0,0)">Title</td></tr>
+      <tr><td style="border-style:solid;border-color:#123456;border-width:0.5pt">A</td><td>B</td></tr></table>`;
+    const out = paste({ html });
+    const doc = new DOMParser().parseFromString(out, "text/html");
+    expect(Array.from(doc.querySelectorAll("col"), (col) => col.width)).toEqual(["90", "180"]);
+    expect(doc.querySelector("table")?.style.width).toBe("270px");
+    expect(out).not.toContain("500px");
+    const [title, a, b] = doc.querySelectorAll("td");
+    expect(title.style.borderLeftWidth).toBe("0.5pt");
+    expect(title.style.borderLeftColor).toBe("rgb(0, 0, 0)");
+    expect(title.style.borderRightStyle).toBe("none");
+    expect(a.style.borderBottomColor).toBe("rgb(18, 52, 86)");
+    expect(a.style.borderTopWidth).toBe("0.5pt");
+    expect(b.style.borderTopStyle).toBe("none");
+    expect(round(out)).toBe(out);
+  });
+
+  it("leaves an explicitly borderless table without a grid", () => {
+    const out = paste({ html: '<table border="0"><tr><td>A</td><td>B</td></tr></table>' });
+    expect(out.match(/border: none/g)).toHaveLength(2);
+    expect(round(out)).toBe(out);
+  });
+
+  it("accepts complete widths from unmerged cells and honors explicit border overrides", () => {
+    const out = paste({
+      html: '<table><tr><td style="width:72pt;border:2px dashed red;border-top:none">A</td><td width="130" style="border:0">B</td></tr></table>',
+    });
+    expect(out).toContain("width: 226px");
+    const [a, b] = new DOMParser().parseFromString(out, "text/html").querySelectorAll("td");
+    expect(a.style.borderTopStyle).toBe("none");
+    expect(a.style.borderRightStyle).toBe("dashed");
+    expect(a.style.borderRightColor).toBe("red");
+    expect(b.style.borderLeftStyle).toBe("none");
+    expect(round(out)).toBe(out);
+  });
+
+  it("rejects untrusted sizes and border syntax even in a Slate fragment", () => {
+    const out = paste({
+      html: '<table><colgroup><col width="999999" span="999999"></colgroup><tr><td style="width:1000000px;border:10000px solid red;border-image:url(https://tracker.example)">A</td></tr></table>',
+    });
+    expect(out).not.toMatch(/<col|tracker|10000|999999/);
+    const cellStyle = {
+      borderLeft: '1px solid red" onclick="x',
+      border: "url(https://tracker.example)",
+    };
+    const td = { type: "td", cellStyle, children: [{ text: "A" }] };
+    const table = { type: "table", children: [{ type: "tr", children: [td] }] };
+    for (const colSizes of [[-1], [1e9], ['1" onclick="x'], [Infinity], Array(1024).fill(200)]) {
+      expect(toHTML([{ ...table, colSizes }])).not.toMatch(/<col|onclick|tracker/);
+    }
   });
 
   it("can continue typing below a table pasted into an empty message", () => {

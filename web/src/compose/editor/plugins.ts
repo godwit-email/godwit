@@ -16,7 +16,8 @@ import {
 import { type AnyPluginConfig, createSlatePlugin, NodeApi } from "platejs";
 import { createPlatePlugin, PlateElement, type PlateElementProps } from "platejs/react";
 import React, { createContext, useContext } from "react";
-import { CID_SRC, cellColor, cellStyle, deserialize, safeHref, spreadsheet, toHTML } from "./html";
+import { CID_SRC, cellStyle, deserialize, safeHref, spreadsheet, toHTML } from "./html";
+import { cellColor, columnLayout, readColumns } from "./table";
 
 /**
  * Owns paste and drop: nothing reaches Plate's parsers or Slate's fragment insert. A Slate
@@ -205,6 +206,31 @@ function Cell(props: PlateElementProps) {
   });
 }
 
+function Table(props: PlateElementProps) {
+  const layout = columnLayout(props.element.colSizes);
+  return React.createElement(
+    PlateElement,
+    { ...props, as: "div", className: "my-2 max-w-full overflow-x-auto" },
+    React.createElement(
+      "table",
+      {
+        style: layout
+          ? { tableLayout: "fixed", width: layout.width, wordBreak: "break-word" }
+          : undefined,
+        className:
+          "border-collapse [&_td]:border [&_th]:border [&_td]:border-current/40 [&_th]:border-current/40 [&_td]:px-2 [&_th]:px-2 [&_td]:py-1 [&_th]:py-1 [&_th]:font-bold [&_th]:align-top [&_td]:align-top [&_p]:m-0",
+      },
+      layout &&
+        React.createElement(
+          "colgroup",
+          { contentEditable: false },
+          ...layout.widths.map((width) => React.createElement("col", { style: { width } })),
+        ),
+      React.createElement("tbody", null, props.children),
+    ),
+  );
+}
+
 /** The draft's images as data: URLs by Content-ID (Go's ComposeState.Images), for DraftImagePlugin. */
 export const DraftImages = createContext<Record<string, string>>({});
 
@@ -262,18 +288,19 @@ export const plugins: AnyPluginConfig[] = [
   linkPlugin,
   ListPlugin.configurePlugin(TaskListPlugin, { enabled: false }),
   BlockquotePlugin,
-  TablePlugin.withComponent((props) =>
-    React.createElement(
-      PlateElement,
-      {
-        ...props,
-        as: "table",
-        className:
-          "my-2 border-collapse [&_td]:border [&_th]:border [&_td]:border-current/40 [&_th]:border-current/40 [&_td]:px-2 [&_th]:px-2 [&_td]:py-1 [&_th]:py-1 [&_th]:font-bold [&_th]:align-top [&_td]:align-top [&_p]:m-0",
+  TablePlugin.withComponent(Table)
+    .configure({
+      parsers: {
+        html: {
+          deserializer: {
+            parse: ({ element, type }) => ({
+              type,
+              colSizes: readColumns(element as HTMLTableElement),
+            }),
+          },
+        },
       },
-      React.createElement("tbody", null, props.children),
-    ),
-  )
+    })
     .configurePlugin(TableRowPlugin, { render: { as: "tr" } })
     .configurePlugin(TableCellPlugin, {
       node: { component: Cell, dangerouslyAllowAttributes: [] },
