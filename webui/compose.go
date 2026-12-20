@@ -317,6 +317,7 @@ func (p *ComposePage) Load(ctx context.Context) (ComposeState, error) {
 	}
 	out := ComposeState{SignatureHTML: sig, Signatures: sigs, Wit: wit, DraftID: d.ID, Accounts: accs, From: d.AccountID, Identity: d.IdentityID, Alias: aliasOf(accs, d), AppleRelay: d.AppleRelay, AppleRelayAlias: d.AppleRelayAlias, To: nz(d.To), Cc: nz(d.Cc), Bcc: nz(d.Bcc),
 		FromAddress: s.fromAddress, FromError: s.fromError, ReplyTo: d.ReplyTo, Subject: d.Subject, Body: pageBody(d, editable), Quote: quoteOf(d, s.quote),
+		CanQuote:    d.SourceMessageID != 0 && (d.Mode == "reply" || d.Mode == "reply_all"),
 		Attachments: attachments(d), Revision: d.Revision, Format: d.Format,
 		UpdatedAt: d.UpdatedAt.UnixMilli(), Theme: ThemeOf(st), Locale: i18n.Language(), FromProgram: d.FromProgram, OpenPGP: pgp}
 	if !d.ScheduledFor.IsZero() {
@@ -630,6 +631,38 @@ func (p *ComposePage) SetSignature(ctx context.Context, id, revision int64) (Cha
 	}
 	s.adopt(d)
 	return changeOf(ctx, svc, d)
+}
+
+// QuoteChange leaves the editable body and its undo history alone.
+type QuoteChange struct {
+	Conflict  bool   `json:"conflict"`
+	Revision  int64  `json:"revision"`
+	UpdatedAt int64  `json:"updatedAt"`
+	Quote     string `json:"quote"`
+	QuoteHTML string `json:"quoteHtml,omitempty"`
+}
+
+// SetQuote removes or restores the original message in the calling window's reply.
+func (p *ComposePage) SetQuote(ctx context.Context, include bool, revision int64) (QuoteChange, error) {
+	_, svc, s, err := p.open(ctx)
+	if err != nil {
+		return QuoteChange{}, err
+	}
+	defer s.mu.Unlock()
+	d, err := svc.SetDraftQuote(ctx, s.draftID, include, revision)
+	if errors.Is(err, core.ErrStaleDraft) {
+		return QuoteChange{Conflict: true}, nil
+	}
+	if err != nil {
+		return QuoteChange{}, keyed(err)
+	}
+	s.adopt(d)
+	images, err := draftImageURLs(ctx, svc, d.ID, mail.CIDs(s.quote))
+	if err != nil {
+		return QuoteChange{}, err
+	}
+	return QuoteChange{Revision: d.Revision, UpdatedAt: d.UpdatedAt.UnixMilli(),
+		Quote: quoteOf(d, s.quote), QuoteHTML: quoteHTMLOf(d, s.quote, images)}, nil
 }
 
 // SetFormat saves the calling window's draft in format, core.FormatHTML or

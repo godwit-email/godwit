@@ -42,6 +42,67 @@ func TestReplyDuringSyncDoesNotWaitForInlineImage(t *testing.T) {
 	require.Empty(t, d.Attachments)
 }
 
+func TestOmitReplyQuote(t *testing.T) {
+	e, id := quotedFixture(t, `<p>original</p><img src="cid:x">`, map[string][]byte{"x": logo(t, 1)})
+	st, err := e.s.GetSettings(bg)
+	require.NoError(t, err)
+	assert.False(t, st.OmitReplyQuote)
+	st.OmitReplyQuote = true
+	_, err = e.s.SetSettings(bg, st)
+	require.NoError(t, err)
+
+	for _, mode := range []string{"reply", "reply_all"} {
+		d, err := e.s.NewDraft(bg, e.acc.ID, mode, id)
+		require.NoError(t, err)
+		ed, quote, sig := mail.SplitDraft(d.HTML)
+		assert.Empty(t, quote)
+		assert.Empty(t, d.Attachments)
+		assert.NotEmpty(t, d.To)
+		assert.Equal(t, id, d.SourceMessageID)
+
+		with, err := e.s.SetDraftQuote(bg, d.ID, true, d.Revision)
+		require.NoError(t, err)
+		body, q, signature := mail.SplitDraft(with.HTML)
+		assert.Equal(t, ed, body)
+		assert.Equal(t, sig, signature)
+		assert.Contains(t, q, "original")
+		require.Len(t, with.Attachments, 1)
+		assert.Equal(t, []string{with.Attachments[0].ContentID}, mail.CIDs(q))
+		_, err = e.s.SetDraftQuote(bg, d.ID, false, d.Revision)
+		assert.ErrorIs(t, err, ErrStaleDraft)
+
+		// Both orders must keep a quoted image out of the outgoing files.
+		if mode == "reply_all" {
+			with.Format = FormatPlain
+			with, err = e.s.SaveDraft(bg, with)
+			require.NoError(t, err)
+		}
+		without, err := e.s.SetDraftQuote(bg, d.ID, false, with.Revision)
+		require.NoError(t, err)
+		assert.Equal(t, plainDraft(d.HTML), plainDraft(without.HTML))
+		assert.Equal(t, d.To, without.To)
+		assert.Equal(t, d.Subject, without.Subject)
+		assert.Equal(t, d.SourceMessageID, without.SourceMessageID)
+		without.Format = FormatPlain
+		plain, err := e.s.SaveDraft(bg, without)
+		require.NoError(t, err)
+		out, err := e.s.prepareOutgoing(bg, plain.ID, plain, nil)
+		require.NoError(t, err)
+		sent, err := mail.Parse(out.raw)
+		require.NoError(t, err)
+		assert.Empty(t, sent.Attachments, "a removed quote's image must never become a file")
+		assert.NotContains(t, sent.Text, "original")
+		assert.Empty(t, sent.HTML)
+		assert.Equal(t, "image-fixture@example.org", sent.InReplyTo)
+	}
+	fwd, err := e.s.NewDraft(bg, e.acc.ID, "forward", id)
+	require.NoError(t, err)
+	assert.Contains(t, fwd.HTML, "original")
+	assert.Len(t, fwd.Attachments, 1)
+	_, err = e.s.SetDraftQuote(bg, fwd.ID, false, fwd.Revision)
+	assert.Error(t, err)
+}
+
 func TestQuotedImagesMissingIsDropped(t *testing.T) {
 	requireQuoteDropsBad(t, `<img src="cid:x">`, nil)
 }

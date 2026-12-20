@@ -24,18 +24,50 @@ const quoteImagesTotalMax = 10 << 20
 // already cached on disk.
 var replyImageTimeout = 1500 * time.Millisecond
 
-// copyQuoteImages makes source image references draft-owned before saving the quote.
-// The source is looked up again through the same account and access scope as buildDraft.
-// Copying is best effort: an image that is missing, invalid, unfetchable or over a
-// limit is left out of the quote, so one bad image never stops a reply. Only
-// storage errors fail, for NewDraft to roll the draft back.
-func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount int64) (Draft, error) {
+// draftQuote marks the attribution and original as read-only for Wit.
+// The outer blockquote is styled away to avoid indenting the content twice.
+func (s *Service) draftQuote(orig *mail.Parsed, format string, st Settings, keep map[string]bool) string {
+	if format == FormatPlain && orig.Text != "" {
+		text := *orig
+		text.HTML = ""
+		orig = &text
+	}
+	lang := cmp.Or(st.ReadingLanguage, st.UILanguage, s.opts.SystemLanguage)
+	return `<blockquote data-godwit="quote" style="margin:0;padding:0;border:0">` + defuseRefs(mail.QuoteHTMLInWithCIDs(orig, lang, keep)) + `</blockquote>`
+}
+
+// populateQuote fills in a new draft's quoted images or restores a removed
+// quote. Only the quote changes, even after switching senders or formats.
+func (s *Service) populateQuote(ctx context.Context, d Draft, sourceAccount int64) (Draft, error) {
 	orig, err := s.sourceMessage(ctx, sourceAccount, d.SourceMessageID)
 	if err != nil {
 		return Draft{}, err
 	}
+	ed, quote, sig := mail.SplitDraft(d.HTML)
+	var keep map[string]bool
+	if d.Format != FormatPlain || d.Mode == "forward" {
+		keep, err = s.copyQuoteImages(ctx, &d, orig)
+		if err != nil {
+			return Draft{}, err
+		}
+	}
+	if keep == nil && quote != "" {
+		return d, nil // buildDraft already made the quote without images
+	}
+	st, err := s.loadSettings(ctx)
+	if err != nil {
+		return Draft{}, err
+	}
+	d.HTML = mail.JoinDraft(ed, s.draftQuote(orig, d.Format, st, keep), sig)
+	return s.saveDraft(ctx, d)
+}
+
+// copyQuoteImages makes source image references draft-owned before saving the quote.
+// Copying is best effort. Advance only through our own attachment revisions:
+// a concurrent change must stop the restore, never be silently adopted.
+func (s *Service) copyQuoteImages(ctx context.Context, d *Draft, orig *mail.Parsed) (map[string]bool, error) {
 	if len(orig.HTML) > 2<<20 {
-		return d, nil // too large to project: keep buildDraft's quote, which has no images
+		return nil, nil // too large to project: keep buildDraft's quote, which has no images
 	}
 	candidates := map[string]bool{}
 	for _, id := range mail.CIDs(orig.HTML) {
@@ -44,17 +76,17 @@ func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount in
 		}
 	}
 	if len(candidates) == 0 {
-		return d, nil
+		return nil, nil
 	}
 	// The compose projection excludes references in scripts and disallowed elements.
 	projected := mail.ProjectQuoteImages(orig.HTML, candidates)
 	ids := mail.CIDs(projected)
 	if len(ids) == 0 {
-		return d, nil
+		return nil, nil
 	}
 	rows, err := s.db.Query(ctx, `SELECT id, content_id, size FROM attachments WHERE message_id = ? AND inline = 1 ORDER BY id`, d.SourceMessageID)
 	if err != nil {
-		return Draft{}, err
+		return nil, err
 	}
 	type source struct{ id, size int64 }
 	sources := map[string]source{}
@@ -110,7 +142,7 @@ func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount in
 		}
 		tried[id] = true
 		if err := ctx.Err(); err != nil {
-			return Draft{}, err
+			return nil, err
 		}
 		src, ok := sources[id]
 		if !ok || ambiguous[id] || src.size > quoteImageBytesMax {
@@ -128,7 +160,7 @@ func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount in
 		}
 		if err != nil {
 			if cerr := ctx.Err(); cerr != nil {
-				return Draft{}, cerr
+				return nil, cerr
 			}
 			continue // offline, not on the server yet, or gone
 		}
@@ -155,8 +187,8 @@ func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount in
 		if err != nil {
 			continue
 		}
-		if _, _, err = s.addAttachment(ctx, d.ID, -1, info.Filename, ct, cid, clean); err != nil {
-			return Draft{}, err
+		if _, d.Revision, err = s.addAttachment(ctx, d.ID, d.Revision, info.Filename, ct, cid, clean); err != nil {
+			return nil, err
 		}
 		total += len(data)
 		remap[id] = cid
@@ -174,19 +206,7 @@ func (s *Service) copyQuoteImages(ctx context.Context, d Draft, sourceAccount in
 	for _, cid := range remap {
 		keep[cid] = true
 	}
-	st, err := s.loadSettings(ctx)
-	if err != nil {
-		return Draft{}, err
-	}
-	lang := cmp.Or(st.ReadingLanguage, st.UILanguage, s.opts.SystemLanguage)
-	quote := `<blockquote data-godwit="quote" style="margin:0;padding:0;border:0">` + defuseRefs(mail.QuoteHTMLInWithCIDs(orig, lang, keep)) + `</blockquote>`
-	d, err = s.GetDraft(ctx, d.ID)
-	if err != nil {
-		return Draft{}, err
-	}
-	ed, _, sig := mail.SplitDraft(d.HTML)
-	d.HTML = mail.JoinDraft(ed, quote, sig)
-	return s.saveDraft(ctx, d)
+	return keep, nil
 }
 
 // readQuoteImage reads a cached source image, false when unreadable or over quoteImageBytesMax.

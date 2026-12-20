@@ -41,6 +41,7 @@ RotateMCPHTTPToken
 SendLater
 SenderAvatar
 SetComposeOpen
+SetDraftQuote
 SetGPGPath
 SetInboxOnly
 SetTimeZone

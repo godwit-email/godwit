@@ -925,6 +925,10 @@ func (cl *Client) SetDraftOpenPGP(ctx context.Context, draftID int64, revision i
 	return call[core.Draft](cl, ctx, "SetDraftOpenPGP", draftID, revision, o)
 }
 
+func (cl *Client) SetDraftQuote(ctx context.Context, id int64, include bool, revision int64) (core.Draft, error) {
+	return call[core.Draft](cl, ctx, "SetDraftQuote", id, include, revision)
+}
+
 func (cl *Client) SetDraftSignature(ctx context.Context, id int64, signatureID int64, revision int64) (core.Draft, error) {
 	return call[core.Draft](cl, ctx, "SetDraftSignature", id, signatureID, revision)
 }

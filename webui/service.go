@@ -74,6 +74,7 @@ type Service interface {
 	SenderAvatar(ctx context.Context, messageID int64, allowRemote bool) (core.Avatar, error)
 	SetConversationModel(ctx context.Context, id int64, ref, effort string) error
 	SetDraftAccount(ctx context.Context, id, accountID, revision int64) (core.Draft, error)
+	SetDraftQuote(ctx context.Context, id int64, include bool, revision int64) (core.Draft, error)
 	SetDraftSignature(ctx context.Context, id, signatureID, revision int64) (core.Draft, error)
 	SetDraftFrom(ctx context.Context, id, accountID, identityID, revision int64) (core.Draft, error)
 	SetDraftModel(ctx context.Context, draftID int64, model string) error

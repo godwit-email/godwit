@@ -63,12 +63,15 @@ const pages: Record<string, { states: string[]; entry: () => Promise<unknown>; s
       const illustrated = `${caption}<img src="cid:${cid}" alt="Company logo">`;
       let revision = 1;
       let followed = false;
+      let quote = fx.compose(mode, true).quote;
       let format = "html"; // the format switch's, as Go would store it
 
       const body = () => (revision > 1 || withBody ? fx.compose(mode, true).body : "");
       const changed = (): BodyChange => {
-        const { accounts, signatures, from, identity, quote, to, cc, bcc, replyTo, subject } =
-          fx.compose(mode, true);
+        const { accounts, signatures, from, identity, to, cc, bcc, replyTo, subject } = fx.compose(
+          mode,
+          true,
+        );
         return {
           revision,
           attachments: [],
@@ -104,6 +107,8 @@ const pages: Record<string, { states: string[]; entry: () => Promise<unknown>; s
       const emit = installFake({
         "ComposePage.Load": async () => ({
           ...fx.compose(mode, withBody),
+          canQuote: true,
+          quote,
           revision,
           scheduledFor,
           ...(state === "image-review" && { body: illustrated, images: { [cid]: fx.logo } }),
@@ -117,7 +122,13 @@ const pages: Record<string, { states: string[]; entry: () => Promise<unknown>; s
             signatureHtml: `<p>Alex Chen<br>Partnerships · Example Co.</p><img src="${fx.logo}">`, // no "-- ": SignatureDelimiter is off by default
           }),
         }),
-        "ComposePage.Latest": async () => ({ ...fx.compose(mode, true), revision, scheduledFor }),
+        "ComposePage.Latest": async () => ({
+          ...fx.compose(mode, true),
+          canQuote: true,
+          quote,
+          revision,
+          scheduledFor,
+        }),
         "ComposePage.WitInfo": async () => ({
           ...fx.compose(mode, false).wit,
           translateOnly: state === "translate",
@@ -168,6 +179,10 @@ const pages: Record<string, { states: string[]; entry: () => Promise<unknown>; s
         "ComposePage.DecideAll": async () => changed(),
         "ComposePage.Finish": async () => changed(),
         "ComposePage.Undo": async () => changed(),
+        "ComposePage.SetQuote": async (include: boolean) => {
+          quote = include ? fx.compose(mode, true).quote : "";
+          return { revision: ++revision, conflict: false, quote, updatedAt: Date.now() };
+        },
         "ComposePage.SetFormat": async (f: string) => {
           format = f;
           revision++;

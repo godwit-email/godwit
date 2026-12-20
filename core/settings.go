@@ -118,6 +118,9 @@ type Settings struct {
 	// text to a mail with no HTML, HTML to one with HTML, whatever
 	// ComposeFormat says; off by default. Forwards keep the default.
 	ReplyInKind bool
+	// OmitReplyQuote starts replies and replies to all without the original
+	// message. Forwards and drafts already written are unaffected.
+	OmitReplyQuote bool
 	// AutoLabel lets the classifier label new Inbox mail; on by default.
 	// A rescan runs either way.
 	AutoLabel bool
