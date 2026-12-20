@@ -16,7 +16,7 @@ import {
 import { type AnyPluginConfig, createSlatePlugin, NodeApi } from "platejs";
 import { createPlatePlugin, PlateElement, type PlateElementProps } from "platejs/react";
 import React, { createContext, useContext } from "react";
-import { CID_SRC, deserialize, safeHref, spreadsheet, toHTML } from "./html";
+import { CID_SRC, cellColor, cellStyle, deserialize, safeHref, spreadsheet, toHTML } from "./html";
 
 /**
  * Owns paste and drop: nothing reaches Plate's parsers or Slate's fragment insert. A Slate
@@ -166,6 +166,45 @@ export const FontFamilyPlugin = createPlatePlugin({
   },
 });
 
+// Spreadsheets also put different text colors inside a single cell.
+const CellColorPlugin = createPlatePlugin({
+  key: "cellColor",
+  node: { isLeaf: true },
+  render: {
+    node: ({ children, leaf }) =>
+      React.createElement(
+        "span",
+        { style: { color: cellColor(leaf.cellColor) ? leaf.cellColor : undefined } },
+        children,
+      ),
+  },
+  parsers: {
+    html: {
+      deserializer: {
+        rules: [{ validStyle: { color: "*" } }],
+        parse: ({ element }) => ({ cellColor: element.style.color }),
+      },
+    },
+  },
+});
+
+function parseCell({ element, type }: { element: HTMLElement; type: string }) {
+  return { type, cellStyle: cellStyle(element.style) };
+}
+
+function Cell(props: PlateElementProps) {
+  const style = cellStyle(props.element.cellStyle);
+  // A spreadsheet can supply only black text or only a light fill. Complete
+  // the pair on the editor's dark canvas without changing the draft.
+  if (style.color && !style.backgroundColor) style.backgroundColor = "white";
+  if (style.backgroundColor && !style.color) style.color = "black";
+  return React.createElement(PlateElement, {
+    ...props,
+    as: props.element.type === "th" ? "th" : "td",
+    style,
+  });
+}
+
 /** The draft's images as data: URLs by Content-ID (Go's ComposeState.Images), for DraftImagePlugin. */
 export const DraftImages = createContext<Record<string, string>>({});
 
@@ -210,7 +249,7 @@ export const DraftImagePlugin = createPlatePlugin({
 /**
  * The compose page formats: paragraph (core), bold, italic, underline, strikethrough,
  * font size, font family, link, bulleted and numbered list (list-classic ul/ol/li/lic),
- * block quote, the draft's images.
+ * block quote, editable tables with cell formatting, the draft's images.
  */
 export const plugins: AnyPluginConfig[] = [
   BoldPlugin,
@@ -219,6 +258,7 @@ export const plugins: AnyPluginConfig[] = [
   StrikethroughPlugin,
   FontSizePlugin,
   FontFamilyPlugin,
+  CellColorPlugin,
   linkPlugin,
   ListPlugin.configurePlugin(TaskListPlugin, { enabled: false }),
   BlockquotePlugin,
@@ -236,12 +276,12 @@ export const plugins: AnyPluginConfig[] = [
   )
     .configurePlugin(TableRowPlugin, { render: { as: "tr" } })
     .configurePlugin(TableCellPlugin, {
-      render: { as: "td" },
-      node: { dangerouslyAllowAttributes: [] },
+      node: { component: Cell, dangerouslyAllowAttributes: [] },
+      parsers: { html: { deserializer: { parse: parseCell } } },
     })
     .configurePlugin(TableCellHeaderPlugin, {
-      render: { as: "th" },
-      node: { dangerouslyAllowAttributes: [] },
+      node: { component: Cell, dangerouslyAllowAttributes: [] },
+      parsers: { html: { deserializer: { parse: parseCell } } },
     }),
   DraftImagePlugin,
   SafePastePlugin,

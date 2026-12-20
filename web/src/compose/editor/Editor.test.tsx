@@ -68,6 +68,50 @@ async function select(box: HTMLElement, from: number, len: number) {
 const last = (f: ReturnType<typeof vi.fn>) => f.mock.calls.at(-1)?.[0] as string;
 
 describe("Editor", () => {
+  it("uses spreadsheet defaults for cells with just one color on the dark canvas", () => {
+    const { box } = setup(
+      '<table><tr><td style="color:black">A</td><td bgcolor="#ddd">B</td><td>C</td></tr></table>',
+    );
+    const [a, b, c] = box.querySelectorAll("td");
+    expect(a.style.backgroundColor).toBe("white");
+    expect(b.style.color).toBe("black");
+    expect(c.style.backgroundColor).toBe("");
+    expect(c.style.color).toBe("");
+  });
+
+  it("shows pasted spreadsheet colors while composing and after reloading the draft", async () => {
+    const { box, onChange, unmount } = setup("<p>replace</p>");
+    await select(box, 0, 7);
+    const html =
+      '<table><tr><td colspan="2" style="background-color:#c00000;color:white;font-size:12pt;font-weight:bold;text-align:left;vertical-align:middle">Heading</td></tr><tr><td style="background-color:#d9d9d9">A</td><td><font color="#ff0000">B</font></td></tr></table>';
+    fireEvent.paste(box, {
+      clipboardData: {
+        files: [],
+        types: ["text/html"],
+        getData: (type: string) => (type === "text/html" ? html : ""),
+      },
+    });
+    const check = (root: HTMLElement) => {
+      const heading = root.querySelector("td");
+      expect(heading).toHaveAttribute("colspan", "2");
+      expect(heading?.style.backgroundColor).toBe("rgb(192, 0, 0)");
+      expect(heading?.style.color).toBe("white");
+      expect(heading?.style.fontSize).toBe("12pt");
+      expect(heading?.style.fontWeight).toBe("bold");
+      expect(heading?.style.textAlign).toBe("left");
+      expect(heading?.style.verticalAlign).toBe("middle");
+      expect(root.querySelectorAll("td")[1].style.backgroundColor).toBe("rgb(217, 217, 217)");
+      expect(root.querySelectorAll("td")[2].querySelector('[style*="color"]')).toHaveStyle({
+        color: "rgb(255, 0, 0)",
+      });
+    };
+    await waitFor(() => expect(last(onChange)).toContain("<table"));
+    check(box);
+    const saved = last(onChange);
+    unmount();
+    check(setup(saved).box);
+  });
+
   it("⌘B toggles bold on a selection", async () => {
     const { box, onChange } = setup();
     await select(box, 0, 5);

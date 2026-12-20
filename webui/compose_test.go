@@ -787,7 +787,7 @@ func TestComposeTableSaveReloadSend(t *testing.T) {
 	d := f.draft(t, "new", 0)
 	f.c.Attach(1, d.ID)
 	const body = `<table border="1" cellpadding="4" cellspacing="0"><tbody>` +
-		`<tr><th>Item</th><th colspan="2">Details</th></tr>` +
+		`<tr><th style="background-color: rgb(23, 105, 170); color: white; text-align: center">Item</th><th colspan="2">Details</th></tr>` +
 		`<tr><td><p>Tea</p></td><td></td><td><p></p></td></tr></tbody></table>`
 	res, err := f.page.Save(f.ctx(1), ComposeEdit{To: []string{"bob@example.com"}, Subject: "Order", Body: body, Revision: d.Revision})
 	require.NoError(t, err)

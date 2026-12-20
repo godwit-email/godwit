@@ -187,6 +187,51 @@ describe("paste", () => {
     expect(paste({ html: "<script>1</script>", text: "a\nb" })).toBe("<p>xa</p><p>b</p>");
   });
 
+  it("keeps the pasted header background", () => {
+    const out = paste({
+      html: '<table><tr><th style="background-color:#1769aa">进度</th></tr></table>',
+    });
+    expect(out).toContain("background-color: rgb(23, 105, 170)");
+    expect(round(out)).toBe(out);
+  });
+
+  it("preserves Tencent Docs styled merged cells and inline font colors", () => {
+    const html = `<table><tr><td colspan="7" style="background-color:rgb(192,0,0);color:rgb(255,255,255);font-size:12pt;font-weight:bold;text-align:left;vertical-align:middle;width:2000px">Title</td></tr>
+      <tr><td style="background:#d9d9d9;color:black;text-align:center">Header</td><td colspan="6"><font style="color:rgb(255,0,0);font-weight:bold">Note</font></td></tr></table>`;
+    const out = paste({ html });
+    expect(out).toContain('colspan="7"');
+    expect(out).toContain("background-color: rgb(192, 0, 0)");
+    expect(out).toContain("color: rgb(255, 255, 255)");
+    expect(out).toContain("font-size: 12pt");
+    expect(out).toContain("font-weight: bold");
+    expect(out).toContain("vertical-align: middle");
+    expect(out).toContain("text-align: left");
+    expect(out).toContain("text-align: center");
+    expect(out).toContain("background-color: rgb(217, 217, 217)");
+    expect(out).toContain('<span style="color: rgb(255, 0, 0)"><strong>Note</strong></span>');
+    expect(out).not.toContain("2000px");
+    expect(round(out)).toBe(out);
+  });
+
+  it("drops unsafe, invisible and layout styles from HTML and clipboard fragments", () => {
+    const html =
+      '<table><tr><td style="color:transparent;position:fixed;background-image:url(https://tracker.example);text-align:var(--x);font-size:0"><span style="color:var(--x)">ok</span></td></tr></table>';
+    expect(paste({ html })).not.toMatch(/tracker|url\(|fixed|transparent|var\(|font-size/);
+    const cellStyle = {
+      color: 'red" onclick="x',
+      backgroundColor: "url(https://tracker.example)",
+      fontSize: "0px",
+      textAlign: ["left"],
+      verticalAlign: "top;display:none",
+    };
+    const td = { type: "td", cellStyle, children: [{ text: "ok", cellColor: cellStyle.color }] };
+    const table = { type: "table", children: [{ type: "tr", children: [td] }] };
+    expect(toHTML([table])).not.toMatch(/onclick|url\(|tracker|display|font-size|text-align/);
+    expect(paste({ fragment: [table] })).not.toMatch(
+      /onclick|url\(|tracker|display|font-size|text-align/,
+    );
+  });
+
   it("keeps spreadsheet rows, merged headers, empty cells and safe formatting across reload", () => {
     const html = `<table onclick="bad()"><thead><tr><th colspan="2">Header</th></tr></thead>
       <tbody><tr><td style="background:url(https://tracker.example)"><b>A</b></td><td></td></tr>
