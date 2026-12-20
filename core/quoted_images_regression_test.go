@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/godwit-email/godwit/core/mail"
+	"github.com/godwit-email/godwit/core/store"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -110,4 +111,50 @@ func TestQuoteExpiredFetchTimeoutStillCopiesCachedImages(t *testing.T) {
 	assert.Equal(t, []string{d.Attachments[0].ContentID}, mail.CIDs(d.HTML))
 	assert.NotContains(t, d.HTML, "cid:uncached")
 	assert.Zero(t, e.count(t, "SELECT count(*) FROM attachments WHERE message_id = ? AND trim(content_id, '<>') = 'uncached' AND cache_path IS NOT NULL", id), "uncached image was skipped")
+}
+
+func TestQuoteExpiredFetchTimeoutOriginalBackedDoesNotBlockOnLock(t *testing.T) {
+	extracted := logo(t, 1)
+	unextracted := logo(t, 2)
+	e, id := quotedFixture(t, `<p>hi</p><img src="cid:extracted"><img src="cid:unextracted">`, map[string][]byte{
+		"extracted":   extracted,
+		"unextracted": unextracted,
+	})
+	const hash = "original-hash"
+	_, err := e.s.db.Execute(bg, "UPDATE messages SET content_hash = ? WHERE id = ?", hash, id)
+	require.NoError(t, err)
+	rows, err := e.s.db.Query(bg, "SELECT part FROM attachments WHERE message_id = ? AND trim(content_id, '<>') = 'extracted'", id)
+	require.NoError(t, err)
+	require.Len(t, rows.Values, 1)
+	partPath := filepath.Join(e.s.archivePartsDir(e.acc.ID, hash), store.Str(rows.Values[0][0]))
+	require.NoError(t, os.MkdirAll(filepath.Dir(partPath), 0o700))
+	require.NoError(t, os.WriteFile(partPath, extracted, 0o600))
+	rows, err = e.s.db.Query(bg, "SELECT part FROM attachments WHERE message_id = ? AND trim(content_id, '<>') = 'unextracted'", id)
+	require.NoError(t, err)
+	require.Len(t, rows.Values, 1)
+	unextractedPath := filepath.Join(e.s.archivePartsDir(e.acc.ID, hash), store.Str(rows.Values[0][0]))
+
+	prev := replyImageTimeout
+	replyImageTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { replyImageTimeout = prev })
+
+	// Hold the account lock so any blocking lockAccount call on the parent
+	// context stalls until the 5s deadline expires.
+	unlock, err := e.s.lockAccount(bg, e.acc.ID)
+	require.NoError(t, err)
+	defer unlock()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	d, err := e.s.NewDraft(ctx, e.acc.ID, "reply", id)
+	elapsed := time.Since(start)
+	require.NoError(t, err)
+	assert.Less(t, elapsed, 2*time.Second, "fallback must not wait on the account lock after replyImageTimeout")
+	require.Len(t, d.Attachments, 1, "the already-extracted original part is still copied")
+	assert.Equal(t, []string{d.Attachments[0].ContentID}, mail.CIDs(d.HTML))
+	assert.NotContains(t, d.HTML, "cid:unextracted")
+	assert.Contains(t, d.HTML, "hi")
+	_, err = os.Stat(unextractedPath)
+	assert.True(t, os.IsNotExist(err), "unextracted part must not be written while account lock is held")
 }
