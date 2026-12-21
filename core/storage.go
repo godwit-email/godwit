@@ -243,27 +243,62 @@ func (s *Service) storageQuota(ctx context.Context, accountID int64) *Quota {
 	if ok && time.Since(read.at) < storageQuotaFresh {
 		return read.q
 	}
-	var q *Quota
 	recv, release, err := s.dialAccount(ctx, accountID)
-	if err == nil {
-		if qr, ok := recv.(backend.QuotaReader); ok {
-			if got, err := qr.Quota(ctx); err == nil {
-				q = &Quota{Used: got.Used, Limit: got.Limit}
-			} else if !errors.Is(err, backend.ErrUnsupported) {
-				slog.Info("could not read the account's quota", "account", accountID, "err", err)
-			}
+	if err != nil {
+		if errors.Is(err, ErrLocalArchive) {
+			s.keepQuota(accountID, nil)
 		}
-		release()
-	} else if !errors.Is(err, ErrLocalArchive) {
-		return q // unreachable now: ask again next time
+		return nil // unreachable now: ask again next time
 	}
+	defer release()
+	return s.readQuota(ctx, accountID, recv)
+}
+
+// readQuota reads the account's quota on recv, a session already signed
+// in, and keeps it for storageQuota and Quotas.
+func (s *Service) readQuota(ctx context.Context, accountID int64, recv backend.Receiver) *Quota {
+	var q *Quota
+	if qr, ok := recv.(backend.QuotaReader); ok {
+		if got, err := qr.Quota(ctx); err == nil {
+			q = &Quota{Used: got.Used, Limit: got.Limit}
+		} else if !errors.Is(err, backend.ErrUnsupported) {
+			slog.Info("could not read the account's quota", "account", accountID, "err", err)
+		}
+	}
+	s.keepQuota(accountID, q)
+	return q
+}
+
+func (s *Service) keepQuota(accountID int64, q *Quota) {
 	s.storage.mu.Lock()
+	defer s.storage.mu.Unlock()
 	if s.storage.quotas == nil {
 		s.storage.quotas = map[int64]quotaRead{}
 	}
 	s.storage.quotas[accountID] = quotaRead{q, time.Now()}
-	s.storage.mu.Unlock()
-	return q
+}
+
+// quotaStale says whether the account's quota is due to be read again.
+func (s *Service) quotaStale(accountID int64) bool {
+	s.storage.mu.Lock()
+	defer s.storage.mu.Unlock()
+	read, ok := s.storage.quotas[accountID]
+	return !ok || time.Since(read.at) >= storageQuotaFresh
+}
+
+// Quotas are the quotas of the accounts whose servers report one, as last
+// read (a sync round reads them, at most every storageQuotaFresh): it asks
+// no server, for 邮箱快满了 over the mail list. Godwit's own interface only.
+func (s *Service) Quotas(ctx context.Context) (map[int64]Quota, error) {
+	s.storage.mu.Lock()
+	defer s.storage.mu.Unlock()
+	out := map[int64]Quota{}
+	for id, r := range s.storage.quotas {
+		if r.q != nil && r.q.Limit > 0 {
+			out[id] = *r.q
+		}
+	}
+	return out, nil
 }
 
 // StartStorageAnalysis imports, in the background, all of the account's mail

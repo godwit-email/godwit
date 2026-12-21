@@ -345,6 +345,8 @@ var uiOnly = map[string]bool{
 	// mail's protection; 立即释放 ends a batch's hold (ADR 0071). Only the user's click gives them:
 	// programs and mcp delete through DeleteMail's hold, and OpenCleanup asks the user here.
 	"ConfirmCleanup": true, "FinalizeDelete": true,
+	// The quotas as last read, for 邮箱快满了; programs read StorageUsage.
+	"Quotas": true,
 }
 
 // Expose picks the *core.Service methods callable by the full role: every

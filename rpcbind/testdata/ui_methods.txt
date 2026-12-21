@@ -35,6 +35,7 @@ OpenThread
 PluginReadme
 PrepareModelStream
 PreviewAccountImportFile
+Quotas
 RawMessageFile
 RecentLog
 RemoveAppAndWitDeadlines

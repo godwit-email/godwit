@@ -218,6 +218,7 @@ type Service interface {
 	StarredCounts(ctx context.Context) (map[int64]int, int, error)
 	// 空间占用 (ADR 0071).
 	StorageUsage(ctx context.Context, accountID int64) (core.StorageReport, error)
+	Quotas(ctx context.Context) (map[int64]core.Quota, error)
 	StartStorageAnalysis(ctx context.Context, accountID int64) error
 	// The cleanup lists and record (ADR 0071).
 	GetCleanupList(ctx context.Context, id int64) (core.CleanupList, error)

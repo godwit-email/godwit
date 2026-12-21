@@ -86,9 +86,7 @@ func TestCleanupConfirm(t *testing.T) {
 	if !batch.Confirmed || batch.Messages != 3 {
 		t.Fatalf("batch %+v, want the three of Shop News confirmed", batch)
 	}
-	if h.tt.HasText("删除这些邮件？") {
-		t.Fatal("the window stays after 删除")
-	}
+	h.until("the window closes after 删除", func() bool { return !h.tt.HasText("删除这些邮件？") })
 	h.see("已永久删除 3 封邮件")
 	h.click("撤销")
 	h.see("已撤销 3 封邮件")

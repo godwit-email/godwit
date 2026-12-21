@@ -1035,6 +1035,9 @@ func (s *Service) syncAccount(ctx context.Context, accountID int64, explicit boo
 		return err
 	}
 	defer release()
+	if s.quotaStale(accountID) { // on this session: no sign-in of its own
+		s.readQuota(ctx, accountID, recv)
+	}
 	// Purge and archive undo deadlines wake the worker again.
 	defer s.wakeForOps(ctx, accountID, s.clk().Now())
 	// Queued first, so this round's push expunges and its fetch drops the rows.

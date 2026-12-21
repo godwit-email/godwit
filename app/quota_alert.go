@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/core"
-	"github.com/godwit-email/godwit/core/auth"
 	"github.com/godwit-email/godwit/internal/i18n"
 	"github.com/godwit-email/godwit/internal/kit"
 	"github.com/godwit-email/godwit/internal/live"
@@ -17,30 +16,18 @@ import (
 // 邮箱快满了 (core reads a server's at most every storageQuotaFresh).
 const quotaEvery = 10 * time.Minute
 
-// readQuotas reads the quota of each mailbox on a server, at most every
-// quotaEvery.
-// shortcut: StorageUsage counts all of an account's mail to give its quota;
-// a quota-only core method would spare that, if it shows in a profile.
+// readQuotas reads the mailboxes' quotas as core last read them, at most
+// every quotaEvery: it signs in to no server.
 func (a *App) readQuotas() {
 	now := a.clock.Now()
 	if len(a.accounts) == 0 || (!a.quotaAt.IsZero() && now.Sub(a.quotaAt) < quotaEvery) {
 		return
 	}
 	a.quotaAt = now
-	var ids []int64
-	for _, acc := range a.accounts {
-		if !isArchive(acc) && acc.Receiving.Protocol != auth.POP3 {
-			ids = append(ids, acc.ID)
-		}
-	}
-	got := map[int64]core.Quota{}
-	a.do(func(ctx context.Context) error {
-		for _, id := range ids {
-			if r, err := a.svc.StorageUsage(ctx, id); err == nil && r.Quota != nil && r.Quota.Limit > 0 {
-				got[id] = *r.Quota
-			}
-		}
-		return nil
+	var got map[int64]core.Quota
+	a.do(func(ctx context.Context) (err error) {
+		got, err = a.svc.Quotas(ctx)
+		return err
 	}, func(error) { a.quotas = got })
 }
 

@@ -689,6 +689,10 @@ func (cl *Client) QuickReplies(ctx context.Context, messageID int64) ([]core.Qui
 	return call[[]core.QuickReply](cl, ctx, "QuickReplies", messageID)
 }
 
+func (cl *Client) Quotas(ctx context.Context) (map[int64]core.Quota, error) {
+	return call[map[int64]core.Quota](cl, ctx, "Quotas")
+}
+
 func (cl *Client) RawMessageFile(ctx context.Context, messageID int64) (string, error) {
 	return call[string](cl, ctx, "RawMessageFile", messageID)
 }
