@@ -1156,10 +1156,22 @@ var ErrPurgeTooLate = errors.New("cannot undo: messages already permanently dele
 // the push waits UndoPurgeWindow for an UndoPurge. A move out of Trash/Junk
 // before the push cancels it, and the fetch after the push drops the rows.
 // In a local archive they and their originals are deleted at once, with no
-// undo (ADR 0036). Called by a program (the full role), it is DeleteMail:
-// held, protected mail kept (ADR 0071).
+// undo (ADR 0036). Called by a program (the full role) on other accounts, it
+// is DeleteMail: held, protected mail kept (ADR 0071).
 func (s *Service) DeleteForever(ctx context.Context, ids []int64) error {
-	if byProgram(ctx) { // as for the user, only mail in Trash or Junk
+	holds := false
+	if byProgram(ctx) && len(ids) > 0 {
+		r, err := s.db.Query(ctx, "SELECT account_id FROM messages WHERE id = ?", ids[0])
+		if err != nil {
+			return err
+		}
+		if len(r.Values) > 0 {
+			if holds, err = s.programHolds(ctx, store.Int(r.Values[0][0])); err != nil {
+				return err
+			}
+		}
+	}
+	if holds { // as for the user, only mail in Trash or Junk
 		r, err := s.db.Query(ctx, "SELECT DISTINCT l.message_id FROM message_locations l JOIN folders f ON f.id = l.folder_id WHERE l.shown = 1 AND f.role IN ('trash', 'junk') AND l.message_id IN ("+sqlList(ids)+")")
 		if err != nil {
 			return err
@@ -1219,11 +1231,11 @@ func (s *Service) DeleteForever(ctx context.Context, ids []int64) error {
 // being deleted is left to its own purge. On an error it returns those queued
 // before it. A local archive's Trash is emptied at once, as DeleteForever
 // does there, and the IDs are nil: nothing is left to undo. Called by a
-// program, its mail is held as DeleteMail holds it, and the IDs are nil:
-// UndoCleanup takes it back.
+// program on another account, its mail is held as DeleteMail holds it, and
+// the IDs are nil: UndoCleanup takes it back.
 func (s *Service) EmptyFolder(ctx context.Context, folderID int64) ([]int64, error) {
 	if byProgram(ctx) {
-		r, err := s.db.Query(ctx, "SELECT role FROM folders WHERE id = ?", folderID)
+		r, err := s.db.Query(ctx, "SELECT role, account_id FROM folders WHERE id = ?", folderID)
 		if err != nil {
 			return nil, err
 		}
@@ -1233,15 +1245,21 @@ func (s *Service) EmptyFolder(ctx context.Context, folderID int64) ([]int64, err
 		if role := store.Str(r.Values[0][0]); role != "trash" && role != "junk" {
 			return nil, fmt.Errorf("cannot empty folder with role %q", role)
 		}
-		cs, err := s.pickMail(ctx, nil, &MailFilter{FolderID: folderID})
+		holds, err := s.programHolds(ctx, store.Int(r.Values[0][1]))
 		if err != nil {
 			return nil, err
 		}
-		ids := make([]int64, len(cs))
-		for i, c := range cs {
-			ids[i] = c.id
+		if holds {
+			cs, err := s.pickMail(ctx, nil, &MailFilter{FolderID: folderID})
+			if err != nil {
+				return nil, err
+			}
+			ids := make([]int64, len(cs))
+			for i, c := range cs {
+				ids[i] = c.id
+			}
+			return nil, s.programDelete(ctx, ids, "EmptyFolder")
 		}
-		return nil, s.programDelete(ctx, ids, "EmptyFolder")
 	}
 	s.editMu.Lock()
 	defer s.editMu.Unlock()

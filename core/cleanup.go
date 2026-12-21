@@ -260,6 +260,17 @@ func byProgram(ctx context.Context) bool {
 	return src == AuditLocalAPI && uiSessionFromContext(ctx) == nil
 }
 
+// programHolds says whether a program's permanent delete of account acc's
+// mail goes to the hold: not in a local archive, which has no server Trash
+// to hold it in and deletes at once, as for the user (ADR 0036).
+func (s *Service) programHolds(ctx context.Context, acc int64) (bool, error) {
+	if !byProgram(ctx) {
+		return false, nil
+	}
+	local, err := s.localArchive(ctx, acc)
+	return !local, err
+}
+
 // programDelete is DeleteForever and EmptyFolder for a program: DeleteMail.
 func (s *Service) programDelete(ctx context.Context, ids []int64, what string) error {
 	if len(ids) == 0 {
