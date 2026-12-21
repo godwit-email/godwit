@@ -10,18 +10,20 @@ import (
 // ModelsDevURL is models.dev's catalog of providers and their models.
 const ModelsDevURL = "https://models.dev/api.json"
 
-// ModelCatalog is what models.dev says of models: their display names and
-// context windows, by provider, and its providers by API host. A nil one
-// knows none.
+// ModelCatalog is what models.dev says of models: their display names,
+// context windows and output limits, by provider, and its providers by API
+// host. A nil one knows none.
 type ModelCatalog struct {
-	byHost map[string]string
-	models map[string]map[string]CatalogModel
+	byHost  map[string]string
+	models  map[string]map[string]CatalogModel
+	outputs bool // read some model's output limit
 }
 
 // CatalogModel is a model as models.dev lists it.
 type CatalogModel struct {
 	Name    string
 	Context int // tokens; 0 unknown
+	Output  int // the most tokens it answers in; 0 unknown
 }
 
 // modelsDev is the part of models.dev's api.json ModelCatalog reads.
@@ -31,6 +33,7 @@ type modelsDev map[string]struct {
 		Name  string `json:"name,omitempty"`
 		Limit struct {
 			Context int `json:"context"`
+			Output  int `json:"output,omitempty"`
 		} `json:"limit"`
 	} `json:"models"`
 }
@@ -69,12 +72,17 @@ func ParseModelCatalog(data []byte) (c *ModelCatalog, trimmed []byte, err error)
 		}
 		c.models[id] = map[string]CatalogModel{}
 		for m, v := range p.Models {
-			c.models[id][m] = CatalogModel{Name: v.Name, Context: v.Limit.Context}
+			c.models[id][m] = CatalogModel{Name: v.Name, Context: v.Limit.Context, Output: v.Limit.Output}
+			c.outputs = c.outputs || v.Limit.Output > 0
 		}
 	}
 	trimmed, err = json.Marshal(md)
 	return c, trimmed, err
 }
+
+// ListsOutput reports whether the catalog read any model's output limit: a
+// copy cached before it read them has none, and is fetched again.
+func (c *ModelCatalog) ListsOutput() bool { return c != nil && c.outputs }
 
 // vendorPrefixes name the provider a model ID's prefix belongs to, for a
 // service models.dev does not know, such as a proxy.

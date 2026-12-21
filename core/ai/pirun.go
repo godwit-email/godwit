@@ -52,10 +52,10 @@ func (r *runner) runPi(req Request) Result {
 
 	preq := pi.Request{API: piAPI(req.Model), BaseURL: req.Model.BaseURL, Model: req.Model.Model, APIKey: req.Model.APIKey,
 		System: req.System, Prompt: req.Prompt, Effort: req.Effort, Session: req.Session}
-	if req.Model.Kind == KindAnthropic { // max_tokens is required: Genkit's default, raised by the thinking budget
+	if req.Model.Kind == KindAnthropic { // max_tokens is required: anthropicAnswerRoom, raised by the thinking budget or the model's own output limit
 		preq.BaseURL = AnthropicBase(req.Model.BaseURL)
 		preq.ThinkingBudget = thinkingBudget[req.Effort]
-		preq.MaxTokens = preq.ThinkingBudget + 4096
+		preq.MaxTokens = max(preq.ThinkingBudget+anthropicAnswerRoom, int64(req.Model.MaxOutput))
 	}
 	var reply strings.Builder
 	emit := func(kind, text string) {
