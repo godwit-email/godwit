@@ -257,6 +257,7 @@ type Service struct {
 	labelQuiet        quietSince                 // its last look found no work (pollWait)
 	summaryWake       chan struct{}              // wakes 收到就总结's summarizer
 	securityMu        sync.Mutex                 // scan admission and progress scope
+	storage           storageState               // storage analyses running and quotas read (ADR 0071)
 	securityRunning   bool
 	securitySyncs     int
 	securitySince     int64

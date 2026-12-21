@@ -356,7 +356,7 @@ func TestAskNoSendTool(t *testing.T) {
 		"archive_mail", "ask_user_question", "classify_mail", "create_draft", "create_skill", "delete_draft", "edit_draft", "forward_mail",
 		"get_account_profile", "get_all_links", "get_draft", "get_message", "get_thread", "list_drafts", "list_rules", "list_skills", "mark_as_read",
 		"mark_as_spam", "mark_as_unread", "move_to_trash", "open_link_in_browser", "propose_rule", "read_attachment",
-		"read_skill_file", "reply_to_mail", "search_contacts", "search_mail", "set_reply_deadline", "star_mail", "unstar_mail", "unsubscribe", "use_skill",
+		"read_skill_file", "reply_to_mail", "search_contacts", "search_mail", "set_reply_deadline", "star_mail", "storage_usage", "unstar_mail", "unsubscribe", "use_skill",
 	}, names)
 	for _, n := range names {
 		assert.NotContains(t, n, "send")

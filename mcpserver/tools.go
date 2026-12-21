@@ -28,6 +28,8 @@ var tools = []tool{
 		`{"type":"object","additionalProperties":false}`, listAccounts},
 	{"list_folders", "List an account's folders with their IDs, roles and unread counts.", true,
 		`{"type":"object","properties":{"account_id":{"type":"integer","minimum":1}},"required":["account_id"],"additionalProperties":false}`, listFolders},
+	{"storage_usage", "What takes an account's space on its mail server: the quota (when the server reports one), and the size of the mail Godwit stores by folder, attachment kind, top senders and largest messages. When covers all mail is no, only the mail synced to this device was counted: the user can count all of it in Godwit's Settings > Storage. It only reads.", true,
+		`{"type":"object","properties":{"account_id":{"type":"integer","minimum":1}},"required":["account_id"],"additionalProperties":false}`, storageUsage},
 	{"list_threads", "List conversations, newest first, in one folder (folder_id) or across every account's inbox or starred mail (unified); give exactly one. Pass next_cursor back as cursor for the next page.", true,
 		`{"type":"object","properties":{"folder_id":{"type":"integer","minimum":1},"unified":{"type":"string","enum":["inbox","starred"]},"cursor":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":50}},"additionalProperties":false}`, listThreads},
 	{"list_views", "List the user's views (saved lists of the conversations that meet a view's conditions, such as the built-in To handle): each view's ID and name, its groups, and how many of its conversations have unread mail. Read one with list_view_threads.", true,
@@ -143,6 +145,61 @@ func listFolders(ctx context.Context, c *rpc.Client, args json.RawMessage) (stri
 		fmt.Fprintf(&b, " · %d unread\n", f.Unread)
 	}
 	return orNone(b.String(), "no folders"), nil
+}
+
+func storageUsage(ctx context.Context, c *rpc.Client, args json.RawMessage) (string, error) {
+	var a struct {
+		AccountID int64 `json:"account_id"`
+	}
+	if err := decode(args, &a); err != nil {
+		return "", err
+	}
+	var r core.StorageReport
+	if err := c.Call(ctx, "StorageUsage", &r, a.AccountID); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if r.Quota != nil {
+		fmt.Fprintf(&b, "quota · %s of %s used\n", size(r.Quota.Used), size(r.Quota.Limit))
+	}
+	fmt.Fprintf(&b, "stored mail · %d messages · %s · attachments %s · covers all mail %s\n", r.Messages, size(r.Bytes), size(r.AttachmentBytes), yesNo(!r.Analysis.Done.IsZero()))
+	for _, f := range r.Folders {
+		fmt.Fprintf(&b, "folder %d · %q · %d messages · %s · attachments %s\n", f.FolderID, f.Name, f.Messages, size(f.Bytes), size(f.AttachmentBytes))
+	}
+	for _, k := range r.Attachments {
+		fmt.Fprintf(&b, "attachments · %s · %d files in %d messages · %s\n", k.Kind, k.Files, k.Messages, size(k.Bytes))
+	}
+	for i, u := range r.Senders {
+		fmt.Fprintf(&b, "sender %d · %d messages · %s\n", i+1, u.Messages, size(u.Bytes))
+		untrusted(&b, fmt.Sprintf("sender-%d", i+1), "from", strings.TrimSpace(u.Name+" <"+u.Address+">"))
+	}
+	for _, m := range r.Largest {
+		fmt.Fprintf(&b, "large message %d · %s · %d attachments · %s\n", m.ID, size(m.Bytes), m.Attachments, stamp(m.Date))
+		id := fmt.Sprintf("message-%d", m.ID)
+		untrusted(&b, id, "from", m.From)
+		untrusted(&b, id, "subject", m.Subject)
+	}
+	return b.String(), nil
+}
+
+// size is n bytes for a reader: 1.2 GB.
+func size(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	v, unit := float64(n)/1024, 0
+	for v >= 1024 && unit < 3 {
+		v /= 1024
+		unit++
+	}
+	return fmt.Sprintf("%.1f %cB", v, "KMGT"[unit])
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
 }
 
 func listThreads(ctx context.Context, c *rpc.Client, args json.RawMessage) (string, error) {

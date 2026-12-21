@@ -41,6 +41,10 @@ const (
 // sent from, a draft write like SetDraftFrom: it sends nothing and asks
 // SimpleLogin nothing (the send that follows makes the reverse aliases,
 // under RequestMCPSend's rules).
+// StorageUsage reads what takes an account's space from stored mail (ADR
+// 0071) and asks the account's own server for its quota, which only changes
+// nothing; for an account given in part it counts the scope's mail and gives
+// no quota.
 var mcpMethods = map[string]bool{
 	"ListAccounts": true, "ListFolders": true, "ListThreads": true, "GetThread": true,
 	"ListMessages": true, "GetMessageText": true, "Search": true, "SearchContacts": true, "FindMessagesByMessageID": true,
@@ -49,6 +53,7 @@ var mcpMethods = map[string]bool{
 	"SavedViews": true, "ViewContents": true, "ViewGroupPage": true,
 	"RequestMCPSend": true, "SetThreadDeadline": true, "AddAttachmentAt": true,
 	"SetDraftOpenPGP": true, "ListSimpleLoginAliases": true, "SetDraftSimpleLoginAlias": true,
+	"StorageUsage": true,
 }
 
 // mcpDraftModes are the NewDraft modes the mcp role may use; forward is not

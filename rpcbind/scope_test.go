@@ -257,6 +257,8 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 			func(w bool) []any { return []any{pick(w, bDraft.ID), 0, rev()} },
 			func(w bool) []any { return []any{pick(w, cDraft.ID), 1, revOf(cDraft.ID)} },
 		},
+		// An account given in part counts the scope's mail and has no quota.
+		"StorageUsage":  {func(w bool) []any { return []any{pick(w, b.ID)} }, func(bool) []any { return []any{c.ID} }},
 		"SavedViews":    {func(bool) []any { return nil }},
 		"ViewContents":  {func(bool) []any { return []any{viewID, 50} }},
 		"ViewGroupPage": {func(bool) []any { return []any{viewID, core.ViewGroupOther, "", 50} }},

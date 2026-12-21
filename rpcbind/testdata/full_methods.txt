@@ -261,8 +261,11 @@ SimpleLogin
 SimpleLoginAliasOptions
 SimpleLoginMailboxes
 StarredCounts
+StartStorageAnalysis
 StopRescan
 StopSecurityRescan
+StopStorageAnalysis
+StorageUsage
 StoredHTML
 Subscribe
 SubscribeConversation

@@ -1229,6 +1229,10 @@ var Migrations = [][]string{{
 		encrypt INTEGER NOT NULL DEFAULT 0)`,
 	`ALTER TABLE drafts ADD COLUMN openpgp_sign INTEGER`,
 	`ALTER TABLE drafts ADD COLUMN openpgp_encrypt TEXT`,
+}, {
+	// When a storage analysis (ADR 0071) last imported all of an account's
+	// mail, in Unix seconds; 0 never.
+	`ALTER TABLE accounts ADD COLUMN storage_analyzed_at INTEGER NOT NULL DEFAULT 0`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

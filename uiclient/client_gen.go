@@ -1033,12 +1033,24 @@ func (cl *Client) StarredCounts(ctx context.Context) (map[int64]int, int, error)
 	return call2[map[int64]int, int](cl, ctx, "StarredCounts")
 }
 
+func (cl *Client) StartStorageAnalysis(ctx context.Context, accountID int64) error {
+	return callErr(cl, ctx, "StartStorageAnalysis", accountID)
+}
+
 func (cl *Client) StopRescan(ctx context.Context) error {
 	return callErr(cl, ctx, "StopRescan")
 }
 
 func (cl *Client) StopSecurityRescan(ctx context.Context) error {
 	return callErr(cl, ctx, "StopSecurityRescan")
+}
+
+func (cl *Client) StopStorageAnalysis(ctx context.Context, accountID int64) error {
+	return callErr(cl, ctx, "StopStorageAnalysis", accountID)
+}
+
+func (cl *Client) StorageUsage(ctx context.Context, accountID int64) (core.StorageReport, error) {
+	return call[core.StorageReport](cl, ctx, "StorageUsage", accountID)
 }
 
 func (cl *Client) StoredHTML(ctx context.Context, id int64) (string, error) {
