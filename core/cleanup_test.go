@@ -244,6 +244,26 @@ func TestFinalizeDelete(t *testing.T) {
 }
 
 // A program's DeleteForever holds the mail too.
+// A program's DeleteForever across accounts is refused, whichever comes first.
+func TestProgramDeleteForeverMixedAccounts(t *testing.T) {
+	useTestClock(t)
+	e := newSyncEnv(t)
+	e.put(t, "Trash", oldMsg("m@x", "news@shop.example"))
+	e.sync(t)
+	acc, err := e.s.AddLocalArchive(bg, "旧邮件")
+	require.NoError(t, err)
+	inbox := e.count(t, "SELECT id FROM folders WHERE account_id = ? AND role = 'inbox'", acc.ID)
+	p := filepath.Join(t.TempDir(), "a.eml")
+	require.NoError(t, os.WriteFile(p, []byte(oldMsg("a@x", "news@shop.example")), 0o644))
+	_, err = e.s.ImportEML(bg, acc.ID, int64(inbox), []string{p})
+	require.NoError(t, err)
+	require.NoError(t, e.s.Delete(bg, []int64{e.idOf(t, "a@x")}))
+
+	require.Error(t, e.s.DeleteForever(asProgram(), []int64{e.idOf(t, "m@x"), e.idOf(t, "a@x")}))
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE id = ?", e.idOf(t, "a@x")))
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM cleanup_batches"))
+}
+
 func TestProgramDeleteForeverHolds(t *testing.T) {
 	useTestClock(t)
 	e := newSyncEnv(t)

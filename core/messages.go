@@ -1165,9 +1165,12 @@ func (s *Service) DeleteForever(ctx context.Context, ids []int64) error {
 		if ids, err = s.resolve(ctx, ids); err != nil { // a merged message's old ID
 			return err
 		}
-		r, err := s.db.Query(ctx, "SELECT account_id FROM messages WHERE id = ?", ids[0])
+		r, err := s.db.Query(ctx, "SELECT DISTINCT account_id FROM messages WHERE id IN ("+sqlList(ids)+")")
 		if err != nil {
 			return err
+		}
+		if len(r.Values) > 1 { // as targets refuses them, before choosing the hold by one of them
+			return errors.New("the messages belong to different accounts")
 		}
 		if len(r.Values) > 0 {
 			if holds, err = s.programHolds(ctx, store.Int(r.Values[0][0])); err != nil {

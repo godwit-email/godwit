@@ -1259,17 +1259,16 @@ func (s *Service) sweepLocalHolds() {
 	}
 	s.localHoldStop = nil
 	s.localHoldMu.Unlock()
-	s.editMu.Lock() // an undo cancels a purge under it
+	s.editMu.Lock() // an undo cancels a purge under it; before the account lock, as DeleteForever takes them
+	defer s.editMu.Unlock()
 	now := s.clk().Now()
 	r, err := s.db.Query(ctx, `SELECT o.account_id, o.message_id, json_extract(o.payload, '$.due_at') FROM ops o JOIN accounts a ON a.id = o.account_id
 		WHERE a.kind = ? AND o.kind = 'purge' AND o.state = 'pending' AND o.message_id IS NOT NULL`, KindLocalArchive)
 	if err != nil {
-		s.editMu.Unlock()
 		slog.Warn("local holds", "err", err)
 		return
 	}
 	due := map[int64][]target{}
-	var ids []int64
 	var next time.Time
 	for _, v := range r.Values {
 		at := time.UnixMilli(store.Int(v[2]))
@@ -1279,21 +1278,24 @@ func (s *Service) sweepLocalHolds() {
 			}
 			continue
 		}
-		acc, id := store.Int(v[0]), store.Int(v[1])
-		due[acc], ids = append(due[acc], target{id: id}), append(ids, id)
+		acc := store.Int(v[0])
+		due[acc] = append(due[acc], target{id: store.Int(v[1])})
 	}
-	if len(ids) > 0 {
-		_, err = s.db.Execute(ctx, "DELETE FROM ops WHERE kind = 'purge' AND message_id IN ("+sqlList(ids)+")")
-	}
-	s.editMu.Unlock()
-	if err == nil {
-		for acc, ts := range due {
-			if err := s.deleteLocal(ctx, acc, ts); err != nil {
-				slog.Warn("local holds", "account", acc, "err", err)
+	for acc, ts := range due {
+		// The mail first: its purge, left without a message, goes after. A
+		// failure keeps both, held, for the next sweep.
+		err := s.deleteLocal(ctx, acc, ts)
+		if err == nil {
+			_, err = s.db.Execute(ctx, "DELETE FROM ops WHERE account_id = ? AND kind = 'purge' AND message_id IS NULL", acc)
+		}
+		if err != nil {
+			slog.Warn("local holds", "account", acc, "err", err)
+			if retry := now.Add(time.Minute); next.IsZero() || retry.Before(next) {
+				next = retry
 			}
 		}
 	}
-	if len(ids) > 0 {
+	if len(due) > 0 {
 		s.bus.Publish(events.Event{Type: events.CleanupChanged})
 	}
 	if !next.IsZero() {
