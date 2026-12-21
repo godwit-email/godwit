@@ -83,7 +83,7 @@ func settingsParent(sec string) string {
 	switch {
 	case strings.HasPrefix(sec, "signature:"):
 		return "signatures"
-	case strings.HasPrefix(sec, "storage:"):
+	case strings.HasPrefix(sec, "storage:"), sec == "cleanup":
 		return "storage"
 	case sec == "masklog":
 		return "masking"
@@ -119,6 +119,9 @@ func (p *settingsPage) Breadcrumb() (parent, current string, ok bool) {
 	}
 	if acc, ok := p.storage.account(sec); ok {
 		return pageName("storage"), accountAddr(acc), true
+	}
+	if sec == "cleanup" {
+		return pageName("storage"), pageName(sec), true
 	}
 	return "", "", false
 }

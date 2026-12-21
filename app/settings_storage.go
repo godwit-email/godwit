@@ -26,17 +26,27 @@ import (
 // with the analysis that imports the mail the sync range left out.
 type storageView struct {
 	a       *App
-	reports map[int64]core.StorageReport // by account; absent until read
-	reads   map[int64]int                // by account, the reads started: an older read's answer, arriving late, is dropped
-	cache   int64                        // the attachments downloaded, all accounts; -1 until read
-	archive int64                        // the local archives' and POP3 accounts' originals; -1 until read
-	poll    func()                       // stops the next read of an analysis under way
-	busy    bool                         // a start or stop of the analysis runs
+	reports map[int64]core.StorageReport                                           // by account; absent until read
+	reads   map[int64]int                                                          // by account, the reads started: an older read's answer, arriving late, is dropped
+	cache   int64                                                                  // the attachments downloaded, all accounts; -1 until read
+	archive int64                                                                  // the local archives' and POP3 accounts' originals; -1 until read
+	poll    func()                                                                 // stops the next read of an analysis under way
+	busy    bool                                                                   // a start or stop of the analysis runs
 	read    func(ctx context.Context, accountID int64) (core.StorageReport, error) // tests swap it
+
+	// The cleanup record (settings_cleanup.go).
+	batches     []core.CleanupBatch
+	records     map[int64]core.CleanupBatch // by batch: its messages, of those holding mail or open
+	cleanupRead bool
+	opened      map[int64]bool // the batches open on the record
+	filter      string         // the record's tile: "", held, done or deleted
+	release     cleanupRelease
+	pick        undoPick
 }
 
 func newStorageView(a *App) *storageView {
-	return &storageView{a: a, reports: map[int64]core.StorageReport{}, reads: map[int64]int{}, cache: -1, archive: -1, read: a.svc.StorageUsage}
+	return &storageView{a: a, reports: map[int64]core.StorageReport{}, reads: map[int64]int{}, cache: -1, archive: -1, read: a.svc.StorageUsage,
+		records: map[int64]core.CleanupBatch{}, opened: map[int64]bool{}}
 }
 
 const (
@@ -74,6 +84,10 @@ func (v *storageView) mailboxes() (out []core.Account) {
 // load reads what the page sec shows: every mailbox's report and this
 // computer's files, or one account's report.
 func (v *storageView) load(sec string) {
+	v.readCleanup()
+	if sec == "cleanup" {
+		return
+	}
 	if acc, ok := v.account(sec); ok {
 		v.readReport(acc.ID)
 		return
@@ -161,26 +175,36 @@ func (v *storageView) analyze(id int64, on bool) {
 	})
 }
 
-// page is the page sec: an account's breakdown, or the overview.
-func (v *storageView) page(sec string) {
+// page is the page sec: an account's breakdown, the cleanup record, or the
+// overview, with cleanup, its 清理 section.
+func (v *storageView) page(sec string, cleanup func()) {
 	if acc, ok := v.account(sec); ok {
 		v.accountPage(acc)
 		return
 	}
-	v.overview()
+	if sec == "cleanup" {
+		v.cleanupPage()
+		return
+	}
+	v.overview(cleanup)
 }
 
 // overview is 空间占用: a row per mailbox with its quota, each opening its
-// breakdown, then what Godwit keeps on this computer.
-func (v *storageView) overview() {
+// breakdown, and the mail waiting to be deleted; 清理 (cleanup); then what
+// Godwit keeps on this computer.
+func (v *storageView) overview(cleanup func()) {
 	pageHeading(pageName("storage"), i18n.T("settings.storage.sub"))
 	var rows []func()
 	for _, acc := range v.mailboxes() {
 		rows = append(rows, func() { v.mailboxRow(acc) })
 	}
+	if h := v.held(0); h.n > 0 {
+		rows = append(rows, func() { v.heldRow(h, true) })
+	}
 	if len(rows) > 0 {
 		settingsSection(i18n.T("settings.storage.mailboxes"), i18n.T("settings.storage.mailboxes.foot"), rows...)
 	}
+	cleanup()
 	local := []func(){sizeRow(i18n.T("settings.storage.downloads"), i18n.T("settings.storage.downloads.help"), v.cache)}
 	if v.archive > 0 {
 		local = append(local, sizeRow(i18n.T("settings.storage.originals"), i18n.T("settings.storage.originals.help"), v.archive))
@@ -299,6 +323,9 @@ func (v *storageView) usageSection(acc core.Account, r core.StorageReport) {
 			})
 		})
 	}}
+	if h := v.held(acc.ID); h.n > 0 {
+		rows = append(rows, func() { v.heldRow(h, false) })
+	}
 	if !isArchive(acc) && acc.Receiving.Protocol != auth.POP3 { // their mail is all on this computer
 		rows = append(rows, func() { v.analysisRow(acc, r) })
 	}

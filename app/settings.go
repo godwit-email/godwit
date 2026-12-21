@@ -270,7 +270,7 @@ func (p *settingsPage) refresh(hints []events.Event) {
 		}
 	case sec == "masklog" && hints == nil:
 		p.readMaskLog()
-	case settingsParent(sec) == "storage" && hints == nil:
+	case settingsParent(sec) == "storage" && (hints == nil || slices.ContainsFunc(hints, func(ev events.Event) bool { return ev.Type == events.CleanupChanged })):
 		p.storage.load(sec)
 	case sec == "rules" && hints == nil:
 		p.rules.closeEditor()
@@ -306,6 +306,9 @@ func (p *settingsPage) Title() (string, string) {
 	}
 	if acc, ok := p.storage.account(sec); ok {
 		return i18n.T("settings.heading"), pageName("storage") + " · " + accountAddr(acc)
+	}
+	if sec == "cleanup" {
+		return i18n.T("settings.heading"), pageName("storage") + " · " + pageName(sec)
 	}
 	return i18n.T("settings.heading"), pageName(settingsParent(sec))
 }
@@ -404,7 +407,7 @@ func (p *settingsPage) content(th *ui.Theme) {
 					case sec == "rules":
 						p.rules.view()
 					case settingsParent(sec) == "storage":
-						p.storage.page(sec)
+						p.storage.page(sec, p.cleanupSection)
 					case sec == "skills":
 						p.ext.skillsPage()
 					case sec == "plugins":
