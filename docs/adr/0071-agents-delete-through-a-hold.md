@@ -23,9 +23,12 @@ status: proposed
 - **按来源设上限。** Wit、`mcp`、`full` 三个来源各自在 24 小时内最多放入待删除 5 GB 或 2 万封。一次请求超过剩余额度时，整个请求变成一次确认：Wit 在对话里显示审批卡片；`mcp` 和 `full` 照 [0023](0023-mcp-send-setting.md) 的做法，Godwit 把确认窗口提到最前并发一条不含邮件内容的通知，工具立刻返回「等待用户在 Godwit 中确认」。卡片写总封数、总大小、前 5 个发件人和几封样例。第一次大扫除通常会碰到一次上限，这是正常流程里唯一一次要用户点的地方。
 - **回执由 core 生成。** `DeleteReceipt` 带批次 ID、封数、字节数、前几个发件人、按原因分的跳过数和最终删除日期。工具描述要求 AI 原样告诉用户。每一批都发一条系统通知（「Claude 删除了 1240 封邮件（3.2 GB），12 月 28 日最终删除」），点通知打开清理记录。100 封或 500 MB 以上的批次，在最终删除前 24 小时再通知一次。
 - **清理记录。** 每一批存来源（`wit`、`mcp`、`full`）、对话或客户端、AI 给的理由（标为 AI 的说法）、创建和到期时间、封数和字节数，以及每封邮件的发件人、主题、日期、大小和原来的文件夹。最终删除后保留 30 天，所以用户问「你删了什么」时，Wit 答得上来。用户在清理记录里可以撤销整批或其中几封，也可以点「立即释放」让这一批马上最终删除。
-- **撤销谁都能做，提前删除只有用户能做。** `UndoDelete(batchID, ids)` 取消还没推送的永久删除，并把邮件移回原来的文件夹（今天的 `UndoPurge` 只让邮件重新出现在废纸篓里）。它在 `full` 和 `mcp` 里，Wit 也有 `undo_delete`：撤销伤不到用户，AI 删错了应该能自己改。`FinalizeDelete(batchID)` 是 `uiOnly`。
+- **撤销谁都能做，提前删除只有用户能做。** `UndoCleanup(batchID, ids)` 取消还没推送的永久删除，并把邮件移回原来的文件夹（今天的 `UndoPurge` 只让邮件重新出现在废纸篓里）。它在 `full` 和 `mcp` 里，Wit 也有 `undo_cleanup`：撤销伤不到用户，AI 删错了应该能自己改。`FinalizeDelete(batchID)` 是 `uiOnly`。
 - **一个设置。** 「AI 删除邮件」：「不允许 / 允许，到期后最终删除」，默认「允许」。它管 Wit 和 `mcp`。`full` 代表用户自己的程序（[0002](0002-single-owner-local-api.md)），不受这个设置限制，但同样走待删除、受保护邮件、上限和审计；非界面来源调用 `DeleteForever` 和 `EmptyFolder` 也改走待删除。只有界面里用户亲手点的永久删除还是 10 秒撤销。插件的权限不变，这里不给插件删除。
-- **能撤销的整理操作不再逐次审批。** Wit 的 `move_to_trash`、`archive_mail`、`mark_as_spam`、`mark_as_read`、`mark_as_unread`、`star_mail`、`unstar_mail` 都能撤销，而且比永久删除轻；永久删除都不问了，它们还每次弹卡片就说不通。它们照常记审计。会外发的工具（`unsubscribe`、`open_link_in_browser`、`reply_to_mail`、`forward_mail`）和审批规则都不变。
+- **整理操作先能撤销，再不逐次审批。** 永久删除都不问了，比它轻的整理操作还每次弹卡片就说不通。但今天 Wit 的 `archive_mail`、`mark_as_spam` 直接调用 `MoveToRole`，`move_to_trash` 调用 `Delete`，都不记原来的文件夹，没有撤销（`core/deadline_test.go` 里这条路径就标着 no undo）。所以：
+  - `move_to_trash`、`archive_mail`、`mark_as_spam`、`mark_as_read`、`mark_as_unread`、`star_mail` 每次调用也写一批清理记录，存每封邮件原来的文件夹和标记，`UndoCleanup` 把它们恢复原样。这条撤销路径做好并有测试以后，才去掉这几个工具的逐次审批；它们照常记审计。
+  - `unstar_mail` 保留逐次审批：取消星标会让邮件失去保护，先取消星标再删除就绕过了受保护邮件。
+  - 会外发的工具（`unsubscribe`、`open_link_in_browser`、`reply_to_mail`、`forward_mail`）和它们的审批不变。
 
 ## 外发
 
@@ -55,7 +58,7 @@ AGENTS.md 把外发定义为「邮件或数据离开本机：一次发送，或�
 - 本机归档账户（[0036](0036-local-archive-account.md)）的 `DeleteForever` 今天立即删除、不能撤销。AI 和程序删除归档里的邮件时，要先在本地隐藏，到期再 `deleteLocal`。
 - 筛选条件只在 Godwit 已存的邮件里求。每个文件夹默认只同步最新 2000 封，更早的大邮件要先由存储分析或「加载更早的邮件」导入，才删得到。
 - 每一批写一行审计，和放入待删除在同一个事务里，只记生效的，被拒的调用不留行（[0003](0003-no-extension-can-send.md) 的写法）。设置里放宽「AI 删除邮件」或缩短待删除期，由 `full` 调用时同样记审计。
-- 要改的接口：`rpc/roles.go` 的 `mcpMethods` 加 `DeleteMail`、`UndoDelete` 和读清理记录的方法，并改写它「不能删除」的注释；`core/wit.go` 的 `askTools` 加 `delete_mail`、`undo_delete`，网关对它们和上面的整理工具放行并记审计；`rpcbind/testdata` 的两份方法清单跟着变；`rpcbind/server_test.go` 加一条通过本机 API 调 `DeleteMail` 并断言审计行的测试；[0045](0045-mcp-access-scope.md) 的范围测试加删除的情况。
+- 要改的接口：`rpc/roles.go` 的 `mcpMethods` 加 `DeleteMail`、`UndoCleanup` 和读清理记录的方法，并改写它「不能删除」的注释；`core/wit.go` 的 `askTools` 加 `delete_mail`、`undo_cleanup`，网关对它们和上面的整理工具放行并记审计；`rpcbind/testdata` 的两份方法清单跟着变；`rpcbind/server_test.go` 加一条通过本机 API 调 `DeleteMail` 并断言审计行的测试；[0045](0045-mcp-access-scope.md) 的范围测试加删除的情况。
 - 设置文案（中文）：
   - 标题「AI 删除邮件」，选项「不允许 / 允许，到期后最终删除」；「待删除期」选项「3 天 / 7 天 / 30 天」。
   - 说明：「Wit 和通过 MCP 接入的 AI 工具可以替你删除邮件。删除的邮件先放进待删除，到期才最终删除，期间可以在清理记录里撤销。加星标、回复过、写过信的人发来的和 30 天内的邮件，AI 删不了。」
