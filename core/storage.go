@@ -346,11 +346,12 @@ func (s *Service) StartStorageAnalysis(ctx context.Context, accountID int64) err
 }
 
 // analyze loads every folder's older mail until the server has no more;
-// false when it stopped first.
+// false when it stopped first or a folder could not be loaded.
 func (s *Service) analyze(ctx context.Context, acc Account, folders []Folder, run *storageRun) bool {
 	if acc.Kind == KindLocalArchive || acc.Receiving.Protocol == "pop3" { // all their mail is here already
 		return true
 	}
+	complete := true
 	for _, f := range folders {
 		s.storage.mu.Lock()
 		run.folder = f.Name
@@ -361,7 +362,8 @@ func (s *Service) analyze(ctx context.Context, acc Account, folders []Folder, ru
 			if ctx.Err() != nil {
 				return false
 			}
-			if err != nil {
+			if err != nil { // its older mail is not here: the analysis is not done, the next one tries again
+				complete = false
 				if !errors.Is(err, ErrNotSynced) {
 					slog.Info("storage analysis: a folder could not be loaded", "account", acc.ID, "folder", f.ID, "err", err)
 				}
@@ -375,7 +377,7 @@ func (s *Service) analyze(ctx context.Context, acc Account, folders []Folder, ru
 			}
 		}
 	}
-	return true
+	return complete
 }
 
 func (s *Service) storedCount(ctx context.Context, accountID int64) int {

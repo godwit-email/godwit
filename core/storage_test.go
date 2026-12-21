@@ -112,3 +112,20 @@ func TestWitStorageUsage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, e.idOf(t, "big@x"), id)
 }
+
+// An analysis that could not load a folder's older mail is not done: the
+// report does not say it counts all mail.
+func TestStorageAnalysisIncompleteFolder(t *testing.T) {
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", msg("a@x"))
+	e.sync(t)
+	_, err := e.s.db.Execute(bg, "INSERT INTO folders(account_id, name) VALUES (?, 'Ghost')", e.acc.ID) // listed, never synced
+	require.NoError(t, err)
+	require.NoError(t, e.s.StartStorageAnalysis(bg, e.acc.ID))
+	var r StorageReport
+	require.Eventually(t, func() bool {
+		r, err = e.s.StorageUsage(bg, e.acc.ID)
+		return err == nil && !r.Analysis.Running
+	}, 10*time.Second, 20*time.Millisecond)
+	assert.True(t, r.Analysis.Done.IsZero())
+}
