@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -66,7 +67,6 @@ const (
 	ProtectRecent   = "recent"  // received in the last 30 days
 	// skipped, not protected: mail only this computer keeps (a local
 	// archive's) cannot be held yet.
-	SkipLocalArchive = "local_archive"
 )
 
 // What one source may hold in 24 hours; vars for tests.
@@ -120,7 +120,7 @@ type DeleteReceipt struct {
 	Messages int
 	Bytes    int64
 	Senders  []string       // the senders of the most mail, a few
-	Skipped  map[string]int `json:",omitempty"` // by Protect* or SkipLocalArchive
+	Skipped  map[string]int `json:",omitempty"` // by Protect*
 	Due      time.Time      // when it is deleted for good
 	// TrashOnly counts mail moved to Trash only: its server cannot delete for good.
 	TrashOnly int `json:",omitempty"`
@@ -544,13 +544,10 @@ func (s *Service) hold(ctx context.Context, b heldBatch, cs []candidate) (Delete
 	accs := slices.Sorted(maps.Keys(byAcc))
 	var errs []error
 	for _, acc := range accs {
-		n, bytes, trashOnly, skip, stmts, ts, err := s.holdWrites(ctx, acc, r.BatchID, byAcc[acc], b.due, now)
+		n, bytes, trashOnly, stmts, ts, err := s.holdWrites(ctx, acc, r.BatchID, byAcc[acc], b.due, now)
 		if err != nil {
 			errs = append(errs, err)
 			continue
-		}
-		if skip > 0 {
-			r.Skipped[SkipLocalArchive] += skip
 		}
 		if n == 0 {
 			continue
@@ -570,6 +567,7 @@ func (s *Service) hold(ctx context.Context, b heldBatch, cs []candidate) (Delete
 		r.Messages, r.Bytes, r.TrashOnly = r.Messages+n, r.Bytes+bytes, r.TrashOnly+trashOnly
 		s.wakeForOps(ctx, acc, now)
 	}
+	s.armLocalHolds(b.due)
 	if r.Messages == 0 {
 		_, derr := s.db.Execute(ctx, "DELETE FROM cleanup_batches WHERE id = ?", r.BatchID)
 		r.BatchID = 0
@@ -587,24 +585,7 @@ func (s *Service) hold(ctx context.Context, b heldBatch, cs []candidate) (Delete
 }
 
 // holdWrites are the statements that hold an account's mail, and what they hold.
-func (s *Service) holdWrites(ctx context.Context, acc, batch int64, cs []candidate, due, now time.Time) (n int, bytes int64, trashOnly, skip int, stmts []sqlite.Statement, ts []target, err error) {
-	if local, err := s.localArchive(ctx, acc); err != nil || local {
-		// shortcut: a local archive has no Trash on a server to hold mail in; hide it locally and deleteLocal at due when users ask for it.
-		return 0, 0, 0, len(cs), nil, nil, err
-	}
-	trash, err := s.roleFolder(ctx, acc, "trash")
-	if err != nil {
-		return 0, 0, 0, 0, nil, nil, err
-	}
-	junk, _, err := mailsync.RoleFolder(ctx, s.db, acc, "junk")
-	if err != nil {
-		return 0, 0, 0, 0, nil, nil, err
-	}
-	a, err := s.account(ctx, acc)
-	if err != nil {
-		return 0, 0, 0, 0, nil, nil, err
-	}
-	canPurge := a.Unsupported(backend.FeaturePurge) == ""
+func (s *Service) holdWrites(ctx context.Context, acc, batch int64, cs []candidate, due, now time.Time) (n int, bytes int64, trashOnly int, stmts []sqlite.Statement, ts []target, err error) {
 	ids := make([]int64, len(cs))
 	info := map[int64]candidate{}
 	for i, c := range cs {
@@ -612,8 +593,35 @@ func (s *Service) holdWrites(ctx context.Context, acc, batch int64, cs []candida
 	}
 	_, ts, err = s.targets(ctx, ids)
 	if err != nil {
-		return 0, 0, 0, 0, nil, nil, err
+		return 0, 0, 0, nil, nil, err
 	}
+	record := func(m target, after int64) sqlite.Statement {
+		c := info[m.id]
+		n, bytes = n+1, bytes+c.size
+		return sqlite.Statement{SQL: `INSERT INTO cleanup_items(batch_id, message_id, account_id, from_addr, subject, date, size, folder_id, flags, after_folder_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, Args: []any{batch, m.id, acc, c.from, c.subject, c.date, c.size, m.folder, m.flags, after}}
+	}
+	if local, err := s.localArchive(ctx, acc); err != nil || local {
+		// No server Trash: the mail stays where it is, hidden by its purge,
+		// which sweepLocalHolds carries out at due (no worker claims it).
+		for _, m := range ts {
+			stmts = append(stmts, record(m, m.folder), mailsync.QueuePurgeNow(acc, m.id, m.folder, "local", due))
+		}
+		return n, bytes, 0, stmts, ts, err
+	}
+	trash, err := s.roleFolder(ctx, acc, "trash")
+	if err != nil {
+		return 0, 0, 0, nil, nil, err
+	}
+	junk, _, err := mailsync.RoleFolder(ctx, s.db, acc, "junk")
+	if err != nil {
+		return 0, 0, 0, nil, nil, err
+	}
+	a, err := s.account(ctx, acc)
+	if err != nil {
+		return 0, 0, 0, nil, nil, err
+	}
+	canPurge := a.Unsupported(backend.FeaturePurge) == ""
 	var move []target
 	for _, m := range ts {
 		folder, role := trash, "trash"
@@ -624,19 +632,16 @@ func (s *Service) holdWrites(ctx context.Context, acc, batch int64, cs []candida
 		default:
 			move = append(move, m)
 		}
-		c := info[m.id]
-		stmts = append(stmts, sqlite.Statement{SQL: `INSERT INTO cleanup_items(batch_id, message_id, account_id, from_addr, subject, date, size, folder_id, flags, after_folder_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, Args: []any{batch, m.id, acc, c.from, c.subject, c.date, c.size, m.folder, m.flags, folder}})
+		stmts = append(stmts, record(m, folder))
 		if canPurge {
 			stmts = append(stmts, mailsync.QueuePurgeNow(acc, m.id, folder, role, due))
 		} else {
 			trashOnly++
 		}
-		n, bytes = n+1, bytes+c.size
 	}
 	_, moves := moveWrites(acc, move, 0, trash, true, now)
 	// the moves first: a purge queued before its move would wait on nothing, and the move's CancelPurges would undo it
-	return n, bytes, trashOnly, 0, append(moves, stmts...), ts, nil
+	return n, bytes, trashOnly, append(moves, stmts...), ts, nil
 }
 
 func (s *Service) batchSenders(ctx context.Context, batch int64) ([]string, error) {
@@ -1129,6 +1134,7 @@ func (s *Service) FinalizeDelete(ctx context.Context, id int64) error {
 			s.wakeForOps(ctx, acc, now)
 			s.wakeWorker(acc)
 		}
+		s.sweepLocalHolds() // a local archive's has no worker
 	}
 	s.bus.Publish(events.Event{Type: events.CleanupChanged})
 	return nil
@@ -1224,4 +1230,70 @@ func (s *Service) triageState(ctx context.Context, ids []int64) (map[int64]triag
 			from: store.Str(v[5]), subject: store.Str(v[6]), flags: store.Str(v[7])}
 	}
 	return out, nil
+}
+
+// armLocalHolds makes sweepLocalHolds run at due, unless it runs sooner.
+func (s *Service) armLocalHolds(due time.Time) {
+	s.localHoldMu.Lock()
+	defer s.localHoldMu.Unlock()
+	if s.localHoldStop != nil && !s.localHoldAt.After(due) {
+		return
+	}
+	if s.localHoldStop != nil {
+		s.localHoldStop()
+	}
+	s.localHoldAt, s.localHoldStop = due, s.clk().AfterFunc(due.Sub(s.clk().Now()), s.sweepLocalHolds)
+}
+
+// sweepLocalHolds deletes local archives' held mail whose hold has ended
+// (ADR 0071), as their emptied Trash is deleted (ADR 0036), and arms itself
+// for the next hold to end.
+func (s *Service) sweepLocalHolds() {
+	ctx := context.Background()
+	s.localHoldMu.Lock()
+	if s.localHoldStop != nil {
+		s.localHoldStop()
+	}
+	s.localHoldStop = nil
+	s.localHoldMu.Unlock()
+	s.editMu.Lock() // an undo cancels a purge under it
+	now := s.clk().Now()
+	r, err := s.db.Query(ctx, `SELECT o.account_id, o.message_id, json_extract(o.payload, '$.due_at') FROM ops o JOIN accounts a ON a.id = o.account_id
+		WHERE a.kind = ? AND o.kind = 'purge' AND o.state = 'pending' AND o.message_id IS NOT NULL`, KindLocalArchive)
+	if err != nil {
+		s.editMu.Unlock()
+		slog.Warn("local holds", "err", err)
+		return
+	}
+	due := map[int64][]target{}
+	var ids []int64
+	var next time.Time
+	for _, v := range r.Values {
+		at := time.UnixMilli(store.Int(v[2]))
+		if at.After(now) {
+			if next.IsZero() || at.Before(next) {
+				next = at
+			}
+			continue
+		}
+		acc, id := store.Int(v[0]), store.Int(v[1])
+		due[acc], ids = append(due[acc], target{id: id}), append(ids, id)
+	}
+	if len(ids) > 0 {
+		_, err = s.db.Execute(ctx, "DELETE FROM ops WHERE kind = 'purge' AND message_id IN ("+sqlList(ids)+")")
+	}
+	s.editMu.Unlock()
+	if err == nil {
+		for acc, ts := range due {
+			if err := s.deleteLocal(ctx, acc, ts); err != nil {
+				slog.Warn("local holds", "account", acc, "err", err)
+			}
+		}
+	}
+	if len(ids) > 0 {
+		s.bus.Publish(events.Event{Type: events.CleanupChanged})
+	}
+	if !next.IsZero() {
+		s.armLocalHolds(next)
+	}
 }

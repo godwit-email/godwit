@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -390,4 +392,41 @@ func TestEmptyFolderRolesAndHeldMail(t *testing.T) {
 	e.sync(t)
 	e.sync(t)
 	assert.Empty(t, e.onServer(t, "Trash"), "the held mail went with the rest")
+}
+
+// A local archive has no server Trash: AI's delete hides its mail, undo
+// shows it again, and the mail is deleted for good, original and all, when
+// its hold ends.
+func TestDeleteMailHoldsLocalArchive(t *testing.T) {
+	clock := useTestClock(t)
+	e := newSyncEnv(t)
+	acc, err := e.s.AddLocalArchive(bg, "旧邮件")
+	require.NoError(t, err)
+	inbox := e.count(t, "SELECT id FROM folders WHERE account_id = ? AND role = 'inbox'", acc.ID)
+	var paths []string
+	for _, id := range []string{"a@x", "b@x"} {
+		p := filepath.Join(t.TempDir(), id+".eml")
+		require.NoError(t, os.WriteFile(p, []byte(oldMsg(id, "news@shop.example")), 0o644))
+		paths = append(paths, p)
+	}
+	_, err = e.s.ImportEML(bg, acc.ID, int64(inbox), paths)
+	require.NoError(t, err)
+	a, b := e.idOf(t, "a@x"), e.idOf(t, "b@x")
+
+	r, err := e.s.DeleteMail(WithExternalSource(bg, AuditMCP), DeleteRequest{IDs: []int64{a, b}})
+	require.NoError(t, err)
+	assert.Equal(t, 2, r.Messages)
+	assert.Zero(t, e.shown(t, "a@x")+e.shown(t, "b@x"), "hidden at once")
+	u, err := e.s.UndoCleanup(bg, r.BatchID, []int64{b})
+	require.NoError(t, err)
+	assert.Equal(t, 1, u.Restored)
+	assert.Equal(t, 1, e.shown(t, "b@x"))
+
+	clock.Advance(time.Until(r.Due) + time.Hour)
+	require.Eventually(t, func() bool { return e.count(t, "SELECT count(*) FROM messages WHERE id = ?", a) == 0 }, 5*time.Second, 10*time.Millisecond)
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM messages WHERE id = ?", b), "the undone one stays")
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM ops WHERE account_id = ? AND state = 'pending'", acc.ID))
+	rec, err := e.s.CleanupRecord(bg, r.BatchID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, rec.Deleted)
 }

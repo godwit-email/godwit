@@ -1282,6 +1282,15 @@ var Migrations = [][]string{{
 		protected TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (list_id, message_id)
 	)`,
+}, {
+	// A local archive's mail held to be deleted (ADR 0071) waits as a purge
+	// of role local, which hides it; no worker claims it, core deletes it at
+	// its due_at. Every other op there is still dropped (ADR 0036).
+	`DROP TRIGGER ops_local_archive`,
+	`CREATE TRIGGER ops_local_archive BEFORE INSERT ON ops
+		WHEN (SELECT kind FROM accounts WHERE id = NEW.account_id) = 'local_archive'
+			AND NOT (NEW.kind = 'purge' AND json_extract(NEW.payload, '$.role') = 'local')
+		BEGIN SELECT RAISE(IGNORE); END`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

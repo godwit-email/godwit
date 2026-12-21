@@ -281,9 +281,12 @@ type Service struct {
 	registryMu        sync.Mutex         // registry cache writes; registryErr
 	registryErr       string             // why the last registry refresh failed; "" it did not
 
-	serverDraftMu    sync.Mutex // server_drafts decisions: a sync's server drafts step, a take-over; before editMu
-	deleteMu         sync.Mutex // DeleteMail's cap check and its hold, so concurrent deletes cannot pass the cap together; before editMu
-	serverDraftFlush sync.Map   // draft IDs (int64) to store at the next round, without waiting ServerDraftIdle
+	serverDraftMu    sync.Mutex  // server_drafts decisions: a sync's server drafts step, a take-over; before editMu
+	deleteMu         sync.Mutex  // DeleteMail's cap check and its hold, so concurrent deletes cannot pass the cap together; before editMu
+	localHoldMu      sync.Mutex  // guards localHoldAt and localHoldStop
+	localHoldAt      time.Time   // when the armed sweepLocalHolds runs
+	localHoldStop    func() bool // stops it
+	serverDraftFlush sync.Map    // draft IDs (int64) to store at the next round, without waiting ServerDraftIdle
 
 	catalog     atomic.Pointer[ai.ModelCatalog] // models.dev's (modelcatalog.go); nil knows none
 	catalogTry  atomic.Int64                    // when a fetch last started, Unix nanoseconds
@@ -524,6 +527,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 			s.startWorker(a.ID)
 		}
 	}
+	go s.sweepLocalHolds() // holds that ended while Godwit was closed (ADR 0071)
 	perftrace.Mark("core.start_workers")
 	s.startAddressBookSync()
 	perftrace.Mark("core.address_books")
@@ -547,6 +551,11 @@ func (s *Service) Close() error {
 		s.callsMu.Unlock()
 		s.stopCalls(func(int64) bool { return true })
 		s.stopPlugins()
+		s.localHoldMu.Lock()
+		if s.localHoldStop != nil {
+			s.localHoldStop()
+		}
+		s.localHoldMu.Unlock()
 		s.stopMCP()    // after stopCalls: nothing connects any more
 		s.endStreams() // every run, resumes included, has published its end
 		s.closeOAuth()
