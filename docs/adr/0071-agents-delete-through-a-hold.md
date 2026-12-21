@@ -24,7 +24,7 @@ status: proposed
 - **回执由 core 生成。** `DeleteReceipt` 带批次 ID、封数、字节数、前几个发件人、按原因分的跳过数和最终删除日期。工具描述要求 AI 原样告诉用户。每一批都发一条系统通知（「Claude 删除了 1240 封邮件（3.2 GB），12 月 28 日最终删除」），点通知打开清理记录。100 封或 500 MB 以上的批次，在最终删除前 24 小时再通知一次。
 - **清理记录。** 每一批存来源（`wit`、`mcp`、`full`）、对话或客户端、AI 给的理由（标为 AI 的说法）、创建和到期时间、封数和字节数，以及每封邮件的发件人、主题、日期、大小和原来的文件夹。最终删除后保留 30 天，所以用户问「你删了什么」时，Wit 答得上来。用户在清理记录里可以撤销整批或其中几封，也可以点「立即释放」让这一批马上最终删除。
 - **撤销谁都能做，提前删除只有用户能做。** `UndoDelete(batchID, ids)` 取消还没推送的永久删除，并把邮件移回原来的文件夹（今天的 `UndoPurge` 只让邮件重新出现在废纸篓里）。它在 `full` 和 `mcp` 里，Wit 也有 `undo_delete`：撤销伤不到用户，AI 删错了应该能自己改。`FinalizeDelete(batchID)` 是 `uiOnly`。
-- **一个设置。** 「AI 删除邮件」：「不允许 / 允许，到期后最终删除」，默认「允许」。它管 Wit 和 `mcp`。`full` 代表用户自己的程序（[0002](0002-single-owner-local-api.md)），不受这个设置限制，但同样走待删除、受保护邮件、上限和审计；非界面来源调用 `DeleteForever` 和 `EmptyFolder` 也改走待删除。只有界面里用户亲手点的永久删除还是 10 秒撤销。
+- **一个设置。** 「AI 删除邮件」：「不允许 / 允许，到期后最终删除」，默认「允许」。它管 Wit 和 `mcp`。`full` 代表用户自己的程序（[0002](0002-single-owner-local-api.md)），不受这个设置限制，但同样走待删除、受保护邮件、上限和审计；非界面来源调用 `DeleteForever` 和 `EmptyFolder` 也改走待删除。只有界面里用户亲手点的永久删除还是 10 秒撤销。插件的权限不变，这里不给插件删除。
 - **能撤销的整理操作不再逐次审批。** Wit 的 `move_to_trash`、`archive_mail`、`mark_as_spam`、`mark_as_read`、`mark_as_unread`、`star_mail`、`unstar_mail` 都能撤销，而且比永久删除轻；永久删除都不问了，它们还每次弹卡片就说不通。它们照常记审计。会外发的工具（`unsubscribe`、`open_link_in_browser`、`reply_to_mail`、`forward_mail`）和审批规则都不变。
 
 ## 外发
