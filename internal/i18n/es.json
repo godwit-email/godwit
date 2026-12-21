@@ -2089,6 +2089,7 @@
   "cleanup_who_full": "Tu programa",
   "cleanup_notify": "{arg1} eliminó {arg2} ({arg3}); se borran para siempre el {arg4}",
   "cleanup_notify_ask": "Una herramienta de IA ha preparado una lista de limpieza para que la confirmes",
+  "cleanup_remind": "{arg2} ({arg3}) eliminados por {arg1} se eliminarán definitivamente mañana. Aún puedes deshacerlo.",
   "settings_cleanup": "Registro de limpieza",
   "settings_cleanup_sub": "Aquí queda registrado lo que eliminan la IA y los programas. Lo que no confirmaste espera primero y sale del servidor al terminar el plazo; después solo queda el registro, 30 días.",
   "settings_cleanup_all": "Todo",

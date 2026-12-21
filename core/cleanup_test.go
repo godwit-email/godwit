@@ -295,3 +295,99 @@ func TestWitDeleteMailAndUndo(t *testing.T) {
 	require.Len(t, rs, 1)
 	assert.JSONEq(t, `{"restored":1,"changed_since":0,"already_deleted":0}`, string(rs[0].Result.Output))
 }
+
+// A program's picks on OpenCleanup never check protected mail, nor a part
+// of a sender's row: the window shows all that its 删除 deletes.
+func TestOpenCleanupPicksOnlyWhatShows(t *testing.T) {
+	useTestClock(t)
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", oldMsg("a@x", "news@shop.example"))
+	e.put(t, "INBOX", oldMsg("b@x", "news@shop.example"))
+	e.put(t, "INBOX", oldMsg("c@x", "deals@deals.example"))
+	e.putFlagged(t, "INBOX", oldMsg("starred@x", "bank@bank.example"), imap.FlagFlagged)
+	e.sync(t)
+	a, b, c, starred := e.idOf(t, "a@x"), e.idOf(t, "b@x"), e.idOf(t, "c@x"), e.idOf(t, "starred@x")
+	mcp := WithExternalSource(bg, AuditMCP)
+	l, err := e.s.ProposeCleanup(mcp, ProposeRequest{IDs: []int64{a, b, c, starred}, Reason: "old"})
+	require.NoError(t, err)
+	_ = e.s.OpenCleanup(mcp, l.ID, []int64{a, c, starred}) // no window in a test; the picks are kept
+	got, err := e.s.GetCleanupList(bg, l.ID)
+	require.NoError(t, err)
+	checked := map[int64]bool{}
+	for _, g := range got.Groups {
+		for _, it := range g.Items {
+			checked[it.ID] = it.Checked
+		}
+	}
+	assert.Equal(t, map[int64]bool{a: false, b: false, c: true, starred: false}, checked, "half of shop.example's row and the starred mail stay unchecked")
+}
+
+// Wit's move to Trash leaves protected mail where it is, and fails when the
+// user does not let AI delete mail: Trash may be emptied for good later.
+func TestWitTrashKeepsProtectedMail(t *testing.T) {
+	useTestClock(t)
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", oldMsg("a@x", "news@shop.example"))
+	e.put(t, "INBOX", eml("new@x", "news@shop.example", "alice@example.com", "s", time.Now().Format(time.RFC1123Z), "b"))
+	e.putFlagged(t, "INBOX", oldMsg("starred@x", "bank@bank.example"), imap.FlagFlagged)
+	e.sync(t)
+	keep, skipped, err := e.s.trashable(bg, []int64{e.idOf(t, "a@x"), e.idOf(t, "new@x"), e.idOf(t, "starred@x")})
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []int64{e.idOf(t, "a@x"), e.idOf(t, "new@x")}, keep, "recent mail can still go to Trash or Junk")
+	assert.Equal(t, map[string]int{ProtectStarred: 1}, skipped)
+
+	st, err := e.s.GetSettings(bg)
+	require.NoError(t, err)
+	st.AIDelete = AIDeleteOff
+	_, err = e.s.SetSettings(bg, st)
+	require.NoError(t, err)
+	_, _, err = e.s.trashable(bg, []int64{e.idOf(t, "a@x")})
+	assert.ErrorIs(t, err, ErrAIDeleteOff)
+}
+
+// A triage batch with a message deleted since still undoes the rest, and
+// the record says the gone one is deleted.
+func TestTriageUndoAfterOneIsGone(t *testing.T) {
+	useTestClock(t)
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", oldMsg("a@x", "news@shop.example"))
+	e.put(t, "INBOX", oldMsg("b@x", "news@shop.example"))
+	e.sync(t)
+	a, b := e.idOf(t, "a@x"), e.idOf(t, "b@x")
+	id, err := e.s.triage(bg, CleanupTrash, "", []int64{a, b}, func() error { return e.s.Delete(bg, []int64{a, b}) })
+	require.NoError(t, err)
+	e.sync(t)
+	_, err = e.s.db.Execute(bg, "DELETE FROM messages WHERE id = ?", a)
+	require.NoError(t, err)
+	u, err := e.s.UndoCleanup(bg, id, nil)
+	require.NoError(t, err)
+	assert.Equal(t, UndoReceipt{Restored: 1, Gone: 1}, u)
+}
+
+// A program empties Trash or Junk only, as the user does; held mail goes
+// when the user empties Trash.
+func TestEmptyFolderRolesAndHeldMail(t *testing.T) {
+	clock := useTestClock(t)
+	e := newSyncEnv(t)
+	e.put(t, "INBOX", oldMsg("in@x", "news@shop.example"))
+	e.put(t, "INBOX", oldMsg("held@x", "news@shop.example"))
+	e.sync(t)
+	inbox, _ := e.s.roleFolder(bg, e.acc.ID, "inbox")
+	_, err := e.s.EmptyFolder(asProgram(), inbox)
+	require.ErrorContains(t, err, "cannot empty")
+	require.NoError(t, e.s.DeleteForever(asProgram(), []int64{e.idOf(t, "in@x")}), "not in Trash: nothing to do")
+	bs, err := e.s.CleanupBatches(bg)
+	require.NoError(t, err)
+	assert.Empty(t, bs)
+
+	_, err = e.s.DeleteMail(asProgram(), DeleteRequest{IDs: []int64{e.idOf(t, "held@x")}})
+	require.NoError(t, err)
+	e.sync(t)
+	trash, _ := e.s.roleFolder(bg, e.acc.ID, "trash")
+	_, err = e.s.EmptyFolder(bg, trash)
+	require.NoError(t, err)
+	clock.Advance(UndoPurgeWindow + time.Second)
+	e.sync(t)
+	e.sync(t)
+	assert.Empty(t, e.onServer(t, "Trash"), "the held mail went with the rest")
+}

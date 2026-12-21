@@ -2089,6 +2089,7 @@
   "cleanup_who_full": "내 프로그램",
   "cleanup_notify": "{arg1}이(가) {arg2}을 삭제했습니다({arg3}). {arg4}에 최종 삭제됩니다",
   "cleanup_notify_ask": "AI가 정리 목록을 만들었습니다. 확인해 주세요",
+  "cleanup_remind": "{arg1}이(가) 삭제한 {arg2}({arg3})이(가) 내일 영구 삭제됩니다. 지금은 실행 취소할 수 있습니다.",
   "settings_cleanup": "정리 기록",
   "settings_cleanup_sub": "AI와 프로그램이 삭제한 메일이 여기에 기록됩니다. 직접 확인하지 않은 메일은 먼저 삭제 대기 상태가 되고, 기한이 지나야 서버에서 최종 삭제됩니다. 최종 삭제 후에는 기록만 30일간 남습니다.",
   "settings_cleanup_all": "전체",

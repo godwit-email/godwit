@@ -2089,6 +2089,7 @@
   "cleanup_who_full": "Chương trình của bạn",
   "cleanup_notify": "{arg1} đã xóa {arg2} ({arg3}), xóa vĩnh viễn vào {arg4}",
   "cleanup_notify_ask": "Một công cụ AI đã lập danh sách dọn dẹp, chờ bạn xác nhận",
+  "cleanup_remind": "{arg2} ({arg3}) do {arg1} xoá sẽ bị xoá vĩnh viễn vào ngày mai. Bạn vẫn có thể hoàn tác.",
   "settings_cleanup": "Nhật ký dọn dẹp",
   "settings_cleanup_sub": "Email do AI và chương trình xóa đều được ghi tại đây. Những gì bạn chưa xác nhận sẽ chờ xóa trước, hết hạn mới bị xóa vĩnh viễn khỏi máy chủ; sau đó chỉ còn bản ghi, lưu 30 ngày.",
   "settings_cleanup_all": "Tất cả",

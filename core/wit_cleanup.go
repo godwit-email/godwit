@@ -67,11 +67,11 @@ var witTriage = []struct {
 	name, desc, action, feature string
 	change                      func(s *Service, ctx context.Context, ids []int64) error
 }{
-	{"move_to_trash", "Move messages to the Trash folder by their ids, at once.", CleanupTrash, "delete",
+	{"move_to_trash", "Move messages to the Trash folder by their ids, at once." + trashProtected, CleanupTrash, "delete",
 		func(s *Service, ctx context.Context, ids []int64) error { return s.Delete(ctx, ids) }},
 	{"archive_mail", "Archive messages by their ids, at once.", CleanupArchive, "archive",
 		func(s *Service, ctx context.Context, ids []int64) error { return s.MoveToRole(ctx, ids, "archive") }},
-	{"mark_as_spam", "Mark messages as spam (move them to Junk) by their ids, at once.", CleanupSpam, "junk",
+	{"mark_as_spam", "Mark messages as spam (move them to Junk) by their ids, at once." + trashProtected, CleanupSpam, "junk",
 		func(s *Service, ctx context.Context, ids []int64) error { return s.MoveToRole(ctx, ids, "junk") }},
 	{"mark_as_read", "Mark messages as read by their ids, at once.", CleanupRead, "read",
 		func(s *Service, ctx context.Context, ids []int64) error {
@@ -89,6 +89,8 @@ var witTriage = []struct {
 
 const triageUndo = " It is recorded in the cleanup record: undo_cleanup with the batch_ids it returns puts the mail back as it was."
 
+const trashProtected = " Trash and Junk may be emptied for good later, so protected mail (starred, answered, in conversations the user wrote in, from people the user wrote to) is left where it is, and it fails when the user does not let AI delete mail."
+
 func (s *Service) registerCleanupTools() {
 	read := func(name, desc string, schema map[string]any, run func(context.Context, json.RawMessage) (any, error)) {
 		s.mustRegister(toolDesc{Spec: ai.ToolSpec{Name: name, Description: desc, Schema: schema, Run: run}})
@@ -105,6 +107,12 @@ func (s *Service) registerCleanupTools() {
 				ids, err := s.witIDs(ctx, in.IDs)
 				if err != nil {
 					return nil, err
+				}
+				var skipped map[string]int
+				if t.action == CleanupTrash || t.action == CleanupSpam {
+					if ids, skipped, err = s.trashable(ctx, ids); err != nil {
+						return nil, err
+					}
 				}
 				byAcc, err := s.byAccount(ctx, ids)
 				if err != nil {
@@ -129,6 +137,9 @@ func (s *Service) registerCleanupTools() {
 					return nil, errors.Join(errs...)
 				}
 				res := map[string]any{"applied": applied, "batch_ids": batches}
+				if len(skipped) > 0 {
+					res["skipped_protected"] = skipped
+				}
 				if len(errs) > 0 {
 					res["failed"], res["error"] = len(ids)-applied, errors.Join(errs...).Error()
 				}
@@ -164,8 +175,13 @@ func (s *Service) registerCleanupTools() {
 				return nil, err
 			}
 			r, err := s.DeleteMail(ctx, DeleteRequest{IDs: ids, Filter: f, Reason: in.Reason})
-			if err != nil {
+			if err != nil && r.BatchID == 0 {
 				return nil, err
+			}
+			if err != nil { // some accounts held their mail
+				out := witReceipt(r)
+				out["error"] = err.Error()
+				return out, nil
 			}
 			if r.List != nil {
 				return map[string]any{"cleanup_list": witList(*r.List), "skipped": r.Skipped,
@@ -280,7 +296,8 @@ func (s *Service) byAccount(ctx context.Context, ids []int64) (map[int64][]int64
 }
 
 func witReceipt(r DeleteReceipt) map[string]any {
-	out := map[string]any{"batch_id": r.BatchID, "messages": r.Messages, "size": sizeText(r.Bytes), "senders": r.Senders}
+	out := map[string]any{"batch_id": r.BatchID, "messages": r.Messages, "size": sizeText(r.Bytes),
+		"senders": ai.Untrusted(fmt.Sprintf("cleanup-senders:%d", r.BatchID), strings.Join(r.Senders, ", "), false)}
 	if r.Messages > 0 {
 		out["deleted_for_good_on"] = r.Due.Format(time.DateOnly)
 	}

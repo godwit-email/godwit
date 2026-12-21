@@ -2089,6 +2089,7 @@
   "cleanup_who_full": "あなたのプログラム",
   "cleanup_notify": "{arg1}が{arg2}を削除しました（{arg3}）。{arg4} に完全削除されます",
   "cleanup_notify_ask": "AI が整理リストを作成しました。確認してください",
+  "cleanup_remind": "{arg1} が削除した {arg2}（{arg3}）は明日完全に削除されます。今なら取り消せます。",
   "settings_cleanup": "整理履歴",
   "settings_cleanup_sub": "AI やプログラムが削除したメールはここに記録されます。あなたが確認していないものはまず削除待ちになり、期限が来てからサーバーから完全に削除されます。完全削除後は記録だけが 30 日間残ります。",
   "settings_cleanup_all": "すべて",

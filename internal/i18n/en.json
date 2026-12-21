@@ -3770,6 +3770,7 @@
   "cleanup_who_full": "Your program",
   "cleanup_notify": "{arg1} deleted {arg2} ({arg3}), deleted for good on {arg4}",
   "cleanup_notify_ask": "An AI tool made a cleanup list for you to confirm",
+  "cleanup_remind": "{arg2} ({arg3}) that {arg1} deleted will be deleted for good tomorrow. You can still undo it.",
   "settings_cleanup": "Cleanup record",
   "settings_cleanup_sub": "What AI and programs delete is recorded here. What you did not confirm waits to be deleted and leaves the server when its hold ends; after that only the record stays, for 30 days.",
   "settings_cleanup_all": "All",

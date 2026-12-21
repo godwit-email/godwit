@@ -2089,6 +2089,7 @@
   "cleanup_who_full": "你的程式",
   "cleanup_notify": "{arg1} 刪除了 {arg2}（{arg3}），{arg4} 最終刪除",
   "cleanup_notify_ask": "AI 列了一份清理清單，等你確認",
+  "cleanup_remind": "{arg1} 刪除的 {arg2}（{arg3}）明天最終刪除，現在還能復原",
   "settings_cleanup": "清理紀錄",
   "settings_cleanup_sub": "AI 和程式刪除的郵件都記在這裡。沒經過你確認的先待刪除，到期才從伺服器上最終刪除；最終刪除後只留紀錄，保留 30 天。",
   "settings_cleanup_all": "全部",

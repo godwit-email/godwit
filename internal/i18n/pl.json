@@ -2089,6 +2089,7 @@
   "cleanup_who_full": "Twój program",
   "cleanup_notify": "{arg1} usunął: {arg2} ({arg3}), trwale {arg4}",
   "cleanup_notify_ask": "Narzędzie AI przygotowało listę do wyczyszczenia, która czeka na potwierdzenie",
+  "cleanup_remind": "{arg2} ({arg3}) usunięte przez {arg1} zostaną jutro trwale usunięte. Nadal możesz to cofnąć.",
   "settings_cleanup": "Historia porządków",
   "settings_cleanup_sub": "Tu zapisuje się to, co usuwają AI i programy. To, czego nie potwierdziłeś, najpierw czeka i znika z serwera po upływie okresu; potem zostaje tylko wpis, przez 30 dni.",
   "settings_cleanup_all": "Wszystko",

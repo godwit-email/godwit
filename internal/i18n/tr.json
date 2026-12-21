@@ -2089,6 +2089,7 @@
   "cleanup_who_full": "Programın",
   "cleanup_notify": "{arg1} {arg2} sildi ({arg3}), {arg4} tarihinde kalıcı olarak silinecek",
   "cleanup_notify_ask": "Bir yapay zekâ aracı onaylaman için bir temizlik listesi hazırladı",
+  "cleanup_remind": "{arg1} tarafından silinen {arg2} ({arg3}) yarın kalıcı olarak silinecek. Hâlâ geri alabilirsin.",
   "settings_cleanup": "Temizlik kaydı",
   "settings_cleanup_sub": "Yapay zekânın ve programların sildikleri burada kayıtlıdır. Onaylamadıkların önce bekler, süre dolunca sunucudan kalıcı olarak silinir; sonra yalnızca kayıt 30 gün kalır.",
   "settings_cleanup_all": "Tümü",

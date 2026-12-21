@@ -225,6 +225,28 @@ func TestCleanupNotifier(t *testing.T) {
 	h.until("the record opens", func() bool { return h.app.route == Route{Page: PageSettings, Settings: "cleanup"} })
 }
 
+// A large batch is notified again a day before it is deleted for good.
+func TestCleanupNotifierReminds(t *testing.T) {
+	was := remindMessages
+	remindMessages = 3
+	t.Cleanup(func() { remindMessages = was })
+	h, acc := withCleanupMail(t)
+	sink := &fakeNotifySink{supported: true}
+	n := NewCleanupNotifier(h.env.Svc, sink, h.clock, func() string { return "zh-Hans" }, t.Logf)
+	r, err := h.env.Svc.DeleteMail(mcpCtx, core.DeleteRequest{Filter: &core.MailFilter{AccountID: acc.ID, From: "news@shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.HandleEvent(events.Event{Type: events.CleanupChanged})
+	h.until("the notification", func() bool { return len(sink.Notes()) == 1 })
+	h.until("read", func() bool { n.mu.Lock(); defer n.mu.Unlock(); return !n.running })
+	h.advance(r.Due.Add(-23 * time.Hour).Sub(h.clock.Now()))
+	h.until("the reminder", func() bool { return len(sink.Notes()) == 2 })
+	if note := sink.Notes()[1]; note.ID != sink.Notes()[0].ID || !strings.HasPrefix(note.Body, "AI 工具 删除的 3 封邮件") {
+		t.Fatalf("reminder %+v", note)
+	}
+}
+
 // 邮箱快满了 shows over the list of a mailbox at 90% of its quota, with its
 // 空间占用 and Wit asked to clean it up.
 func TestQuotaAlert(t *testing.T) {

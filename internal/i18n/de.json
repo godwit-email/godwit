@@ -2089,6 +2089,7 @@
   "cleanup_who_full": "Dein Programm",
   "cleanup_notify": "{arg1} hat {arg2} gelöscht ({arg3}), endgültig am {arg4}",
   "cleanup_notify_ask": "Ein KI-Tool hat eine Aufräumliste erstellt, die du bestätigen musst",
+  "cleanup_remind": "{arg2} ({arg3}), von {arg1} gelöscht, werden morgen endgültig gelöscht. Du kannst es noch rückgängig machen.",
   "settings_cleanup": "Aufräumprotokoll",
   "settings_cleanup_sub": "Was KI und Programme löschen, steht hier. Was du nicht bestätigt hast, wartet erst und wird nach Ablauf der Frist endgültig vom Server gelöscht; danach bleibt nur der Eintrag, 30 Tage lang.",
   "settings_cleanup_all": "Alle",

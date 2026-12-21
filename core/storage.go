@@ -43,7 +43,8 @@ type StorageReport struct {
 // Quota is the account's storage on its server, in bytes.
 type Quota struct{ Used, Limit int64 }
 
-// FolderUsage is one folder's mail. A Gmail message is in each of its labels.
+// FolderUsage is one folder's mail, mail held to be deleted (in Trash) included.
+// A Gmail message is in each of its labels.
 type FolderUsage struct {
 	FolderID        int64
 	Name, Role      string
@@ -155,7 +156,7 @@ func (s *Service) StorageUsage(ctx context.Context, accountID int64) (StorageRep
 	frows, err := s.db.Query(ctx, `SELECT l.folder_id, count(*), COALESCE(sum(m.size), 0),
 		COALESCE(sum((SELECT sum(a.size) FROM attachments a WHERE a.message_id = m.id)), 0)
 		FROM message_locations l JOIN messages m ON m.id = l.message_id
-		WHERE l.shown = 1 AND m.account_id = ? AND `+inScope+` GROUP BY l.folder_id`, accountID)
+		WHERE l.shown = 1 AND m.account_id = ? AND `+sc.messages("m")+` GROUP BY l.folder_id`, accountID) // held mail too: it is still in Trash on the server
 	if err != nil {
 		return StorageReport{}, err
 	}

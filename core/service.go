@@ -282,6 +282,7 @@ type Service struct {
 	registryErr       string             // why the last registry refresh failed; "" it did not
 
 	serverDraftMu    sync.Mutex // server_drafts decisions: a sync's server drafts step, a take-over; before editMu
+	deleteMu         sync.Mutex // DeleteMail's cap check and its hold, so concurrent deletes cannot pass the cap together; before editMu
 	serverDraftFlush sync.Map   // draft IDs (int64) to store at the next round, without waiting ServerDraftIdle
 
 	catalog     atomic.Pointer[ai.ModelCatalog] // models.dev's (modelcatalog.go); nil knows none

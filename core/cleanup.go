@@ -448,6 +448,8 @@ func (s *Service) DeleteMail(ctx context.Context, req DeleteRequest) (DeleteRece
 		}
 		held, bytes = append(held, c), bytes+c.size
 	}
+	s.deleteMu.Lock()
+	defer s.deleteMu.Unlock()
 	over, err := s.overCap(ctx, source, len(held), bytes)
 	if err != nil {
 		return DeleteReceipt{}, err
@@ -471,14 +473,11 @@ func (s *Service) DeleteMail(ctx context.Context, req DeleteRequest) (DeleteRece
 		return DeleteReceipt{}, err
 	}
 	r, err := s.hold(ctx, heldBatch{source: source, client: client, reason: req.Reason, due: s.clk().Now().AddDate(0, 0, holdDays(st))}, held)
-	if err != nil {
-		return DeleteReceipt{}, err
-	}
 	for k, n := range skipped {
 		r.Skipped[k] += n
 	}
 	r.Skipped = nonZero(r.Skipped)
-	return r, nil
+	return r, err // with an error, the receipt still says what some accounts held
 }
 
 func nonZero(m map[string]int) map[string]int {
@@ -700,8 +699,9 @@ func (s *Service) saveCleanupList(ctx context.Context, source, client, reason st
 }
 
 // GetCleanupList reads cleanup list id as the user would check it now: mail
-// moved or deleted since is left out; checked is what OpenCleanup picked,
-// else what was suggested.
+// deleted since is left out; checked is what OpenCleanup picked, else what
+// was suggested. A pick never checks protected mail, and checks a sender's
+// row only whole, so the window shows all that its 删除 deletes.
 func (s *Service) GetCleanupList(ctx context.Context, id int64) (CleanupList, error) {
 	r, err := s.db.Query(ctx, "SELECT source, reason, created_at, batch_id, picked FROM cleanup_lists WHERE id = ?", id)
 	if err != nil {
@@ -741,7 +741,7 @@ func (s *Service) GetCleanupList(ctx context.Context, id int64) (CleanupList, er
 		suggested := store.Int(row[6]) != 0
 		it.Checked = suggested
 		if picked != nil {
-			it.Checked = picked[it.ID]
+			it.Checked = picked[it.ID] && it.Protected == ""
 		}
 		kind, sender := "maybe", strings.ToLower(gomail.AddrKey(it.From))
 		switch {
@@ -766,7 +766,13 @@ func (s *Service) GetCleanupList(ctx context.Context, id int64) (CleanupList, er
 	}
 	rank := map[string]int{"suggested": 0, "maybe": 1, "protected": 2}
 	for _, k := range order {
-		l.Groups = append(l.Groups, *groups[k])
+		g := groups[k]
+		if picked != nil && slices.ContainsFunc(g.Items, func(it CleanupItem) bool { return !it.Checked }) {
+			for i := range g.Items {
+				g.Items[i].Checked = false
+			}
+		}
+		l.Groups = append(l.Groups, *g)
 	}
 	slices.SortStableFunc(l.Groups, func(a, b CleanupGroup) int {
 		return cmp.Or(rank[a.Kind]-rank[b.Kind], cmp.Compare(b.Bytes, a.Bytes))
@@ -778,11 +784,24 @@ func (s *Service) GetCleanupList(ctx context.Context, id int64) (CleanupList, er
 // with ids checked (none: as suggested): the MCP card's 到 Godwit 确认. It
 // deletes nothing.
 func (s *Service) OpenCleanup(ctx context.Context, id int64, ids []int64) error {
-	if _, err := s.GetCleanupList(ctx, id); err != nil {
+	l, err := s.GetCleanupList(ctx, id)
+	if err != nil {
 		return err
 	}
 	if ids != nil {
-		b, _ := json.Marshal(ids)
+		want := map[int64]bool{}
+		for _, id := range ids {
+			want[id] = true
+		}
+		mine := []int64{} // only the caller's own view of the list
+		for _, g := range l.Groups {
+			for _, it := range g.Items {
+				if want[it.ID] {
+					mine = append(mine, it.ID)
+				}
+			}
+		}
+		b, _ := json.Marshal(mine)
 		if _, err := s.db.Execute(ctx, "UPDATE cleanup_lists SET picked = ? WHERE id = ?", string(b), id); err != nil {
 			return err
 		}
@@ -792,7 +811,7 @@ func (s *Service) OpenCleanup(ctx context.Context, id int64, ids []int64) error 
 
 // ConfirmCleanup deletes the mail ids of cleanup list id for good: the
 // user checked them in Godwit (uiOnly). Protected mail checked is deleted
-// too; mail moved or deleted since is skipped. Like a permanent delete the
+// too; mail deleted or held since is skipped. Like a permanent delete the
 // user makes, UndoCleanup takes it back for UndoPurgeWindow.
 func (s *Service) ConfirmCleanup(ctx context.Context, id int64, ids []int64) (DeleteReceipt, error) {
 	l, err := s.GetCleanupList(ctx, id)
@@ -841,8 +860,10 @@ func (s *Service) itemScope(ctx context.Context) string {
 }
 
 // itemState is the SQL state of cleanup_items alias i (CleanupEntry.State).
-const itemState = `CASE WHEN i.undone THEN 'undone' WHEN b.action != 'delete' THEN 'done'
-	WHEN NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = i.message_id) OR EXISTS (SELECT 1 FROM ops o WHERE o.message_id = i.message_id AND o.kind = 'purge' AND o.state = 'done') THEN 'deleted'
+const itemState = `CASE WHEN i.undone THEN 'undone'
+	WHEN NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = i.message_id) THEN 'deleted'
+	WHEN b.action != 'delete' THEN 'done'
+	WHEN EXISTS (SELECT 1 FROM ops o WHERE o.message_id = i.message_id AND o.kind = 'purge' AND o.state = 'done') THEN 'deleted'
 	WHEN EXISTS (SELECT 1 FROM ops o WHERE o.message_id = i.message_id AND o.kind = 'purge' AND o.state IN ('pending', 'awaiting_claim')) THEN 'held'
 	ELSE 'kept' END`
 
@@ -995,14 +1016,22 @@ func (s *Service) undoAccount(ctx context.Context, b CleanupBatch, acc int64, it
 	case CleanupDelete, CleanupTrash, CleanupArchive, CleanupSpam:
 		for _, m := range ts {
 			at, _ := strconv.ParseInt(after[m.id][0], 10, 64)
-			if !slices.ContainsFunc(m.in, func(l shownAt) bool { return l.folder == at }) {
+			to := orig[m.id]
+			in := func(f int64) bool { return slices.ContainsFunc(m.in, func(l shownAt) bool { return l.folder == f }) }
+			if at == 0 && in(to) || at != 0 && !in(at) { // at 0: archived out of every shown folder
 				changed++ // moved since
 				continue
 			}
 			if b.Action == CleanupDelete {
 				stmts = append(stmts, mailsync.CancelPurges(m.id))
 			}
-			if to := orig[m.id]; to != 0 && to != at {
+			if b.Action == CleanupArchive && to != 0 && to != at { // Gmail's archive takes back a label, not a move
+				ws, err := s.archiveUndoWrites(ctx, acc, []target{m}, at, to)
+				if err != nil {
+					return 0, 0, err
+				}
+				stmts = append(stmts, ws...)
+			} else if to != 0 && to != at {
 				binned, err := s.binned(ctx, acc, to)
 				if err != nil {
 					return 0, 0, err
@@ -1092,6 +1121,36 @@ func (s *Service) FinalizeDelete(ctx context.Context, id int64) error {
 	}
 	s.bus.Publish(events.Event{Type: events.CleanupChanged})
 	return nil
+}
+
+// trashable is ids less protected mail, for a Wit move to Trash or Junk:
+// where Trash's purge would delete them for good, the setting and mail's
+// protection hold as for DeleteMail (ADR 0071), but for recent mail.
+func (s *Service) trashable(ctx context.Context, ids []int64) ([]int64, map[string]int, error) {
+	level, err := s.aiDelete(ctx, CleanupWit)
+	if err != nil {
+		return nil, nil, err
+	}
+	if level == AIDeleteOff {
+		return nil, nil, ErrAIDeleteOff
+	}
+	cs, err := s.pickMail(ctx, ids, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := s.protect(ctx, cs); err != nil {
+		return nil, nil, err
+	}
+	var keep []int64
+	skipped := map[string]int{}
+	for _, c := range cs {
+		if c.protected != "" && c.protected != ProtectRecent { // today's spam is recent
+			skipped[c.protected]++
+			continue
+		}
+		keep = append(keep, c.id)
+	}
+	return keep, skipped, nil
 }
 
 // triage applies a Wit triage change (CleanupTrash … CleanupStar) to the
