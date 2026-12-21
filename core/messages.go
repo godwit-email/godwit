@@ -1156,8 +1156,12 @@ var ErrPurgeTooLate = errors.New("cannot undo: messages already permanently dele
 // the push waits UndoPurgeWindow for an UndoPurge. A move out of Trash/Junk
 // before the push cancels it, and the fetch after the push drops the rows.
 // In a local archive they and their originals are deleted at once, with no
-// undo (ADR 0036).
+// undo (ADR 0036). Called by a program (the full role), it is DeleteMail:
+// held, protected mail kept (ADR 0071).
 func (s *Service) DeleteForever(ctx context.Context, ids []int64) error {
+	if byProgram(ctx) {
+		return s.programDelete(ctx, ids, "DeleteForever")
+	}
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
 	acc, ts, err := s.targets(ctx, ids)
@@ -1203,8 +1207,21 @@ func (s *Service) DeleteForever(ctx context.Context, ids []int64) error {
 // DeleteForever, and returns the IDs it queued for an UndoPurge; mail already
 // being deleted is left to its own purge. On an error it returns those queued
 // before it. A local archive's Trash is emptied at once, as DeleteForever
-// does there, and the IDs are nil: nothing is left to undo.
+// does there, and the IDs are nil: nothing is left to undo. Called by a
+// program, its mail is held as DeleteMail holds it, and the IDs are nil:
+// UndoCleanup takes it back.
 func (s *Service) EmptyFolder(ctx context.Context, folderID int64) ([]int64, error) {
+	if byProgram(ctx) {
+		cs, err := s.pickMail(ctx, nil, &MailFilter{FolderID: folderID})
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]int64, len(cs))
+		for i, c := range cs {
+			ids[i] = c.id
+		}
+		return nil, s.programDelete(ctx, ids, "EmptyFolder")
+	}
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
 	rows, err := s.db.Query(ctx, "SELECT account_id, role FROM folders WHERE id = ?", folderID)

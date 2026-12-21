@@ -56,7 +56,7 @@ var askTools = []string{
 	"search_mail", "search_contacts", "get_message", "get_thread", "read_attachment", "classify_mail",
 	"list_skills", "use_skill", "read_skill_file", "create_skill", "get_account_profile", "storage_usage", "create_draft",
 	"move_to_trash", "archive_mail", "mark_as_spam", "mark_as_read", "mark_as_unread",
-	"star_mail", "unstar_mail", "unsubscribe", "get_all_links", "open_link_in_browser",
+	"star_mail", "unstar_mail", "delete_mail", "propose_cleanup", "undo_cleanup", "cleanup_record", "unsubscribe", "get_all_links", "open_link_in_browser",
 	"reply_to_mail", "forward_mail", "list_drafts", "get_draft", "edit_draft", "delete_draft", "set_reply_deadline", proposeRuleTool, listRulesTool, askQuestionTool,
 }
 
@@ -351,8 +351,13 @@ func (s *Service) registerAskTools() {
 		}, "id", "date")},
 		Write: true, Exec: &executor{Prepare: s.prepareWitDeadline, Apply: s.applyWitDeadline}})
 
-	// Mail triage & flag tools
+	// Mail triage & flag tools: unstar_mail asks first (unstarring unprotects
+	// mail, ADR 0071); the others change mail at once (registerCleanupTools).
+	s.registerCleanupTools()
 	for _, b := range batchActions {
+		if b.name != "unstar_mail" {
+			continue
+		}
 		s.mustRegister(toolDesc{Spec: ai.ToolSpec{
 			Name:        b.name,
 			Description: b.desc,

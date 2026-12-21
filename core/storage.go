@@ -16,6 +16,7 @@ import (
 
 	"github.com/godwit-email/godwit/backend"
 	"github.com/godwit-email/godwit/core/ai"
+	"github.com/godwit-email/godwit/core/mailsync"
 	"github.com/godwit-email/godwit/core/store"
 )
 
@@ -33,6 +34,10 @@ type StorageReport struct {
 	Attachments     []AttachmentUsage // by kind, the most bytes first
 	Largest         []LargeMessage    // at most storageTop
 	Analysis        StorageAnalysis
+	// HeldMessages and HeldBytes are the mail held to be deleted for good
+	// (待删除, ADR 0071): still on the server, out of the counts above.
+	HeldMessages int
+	HeldBytes    int64
 }
 
 // Quota is the account's storage on its server, in bytes.
@@ -137,6 +142,11 @@ func (s *Service) StorageUsage(ctx context.Context, accountID int64) (StorageRep
 		return StorageReport{}, err
 	}
 	r.Messages, r.Bytes, r.AttachmentBytes = int(store.Int(tot.Values[0][0])), store.Int(tot.Values[0][1]), store.Int(tot.Values[0][2])
+	held, err := s.db.Query(ctx, "SELECT count(*), COALESCE(sum(m.size), 0) FROM messages m WHERE m.account_id = ? AND "+mailsync.PurgeWaits+" AND "+sc.messages("m"), accountID)
+	if err != nil {
+		return StorageReport{}, err
+	}
+	r.HeldMessages, r.HeldBytes = int(store.Int(held.Values[0][0])), store.Int(held.Values[0][1])
 
 	folders, err := s.ListFolders(ctx, accountID)
 	if err != nil {
@@ -428,7 +438,7 @@ func (s *Service) witStorageUsage(ctx context.Context, args json.RawMessage) (an
 	for _, r := range reports {
 		folders := make([]map[string]any, 0, len(r.Folders))
 		for _, f := range r.Folders {
-			folders = append(folders, map[string]any{"name": f.Name, "role": f.Role, "messages": f.Messages, "size": sizeText(f.Bytes), "attachments": sizeText(f.AttachmentBytes)})
+			folders = append(folders, map[string]any{"folder_id": f.FolderID, "name": f.Name, "role": f.Role, "messages": f.Messages, "size": sizeText(f.Bytes), "attachments": sizeText(f.AttachmentBytes)})
 		}
 		kinds := make([]map[string]any, 0, len(r.Attachments))
 		for _, a := range r.Attachments {
@@ -448,6 +458,9 @@ func (s *Service) witStorageUsage(ctx context.Context, args json.RawMessage) (an
 			"account_id": r.AccountID, "messages": r.Messages, "size": sizeText(r.Bytes), "attachments": sizeText(r.AttachmentBytes),
 			"covers_all_mail": !r.Analysis.Done.IsZero(), "folders": folders, "attachment_kinds": kinds,
 			"top_senders": ai.Untrusted("storage:senders", senders.String(), false), "largest": big,
+		}
+		if r.HeldMessages > 0 {
+			acc["held_for_deletion"] = map[string]any{"messages": r.HeldMessages, "size": sizeText(r.HeldBytes)}
 		}
 		if r.Quota != nil {
 			acc["quota"] = map[string]any{"used": sizeText(r.Quota.Used), "limit": sizeText(r.Quota.Limit)}
