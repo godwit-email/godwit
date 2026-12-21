@@ -282,7 +282,7 @@ type Service struct {
 	registryErr       string             // why the last registry refresh failed; "" it did not
 
 	serverDraftMu    sync.Mutex  // server_drafts decisions: a sync's server drafts step, a take-over; before editMu
-	deleteMu         sync.Mutex  // DeleteMail's cap check and its hold, so concurrent deletes cannot pass the cap together; before editMu
+	deleteMu         sync.Mutex  // DeleteMail from its pick to its hold, and ConfirmCleanup: concurrent deletes neither hold the same mail twice nor pass the cap together; before editMu
 	localHoldMu      sync.Mutex  // guards localHoldAt and localHoldStop
 	localHoldAt      time.Time   // when the armed sweepLocalHolds runs
 	localHoldStop    func() bool // stops it

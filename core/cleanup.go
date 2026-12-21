@@ -442,6 +442,9 @@ func (s *Service) DeleteMail(ctx context.Context, req DeleteRequest) (DeleteRece
 	if level == AIDeleteOff {
 		return DeleteReceipt{}, ErrAIDeleteOff
 	}
+	// From the pick to the hold: a second call must not pick the mail this one holds.
+	s.deleteMu.Lock()
+	defer s.deleteMu.Unlock()
 	cs, err := s.pickMail(ctx, req.IDs, req.Filter)
 	if err != nil {
 		return DeleteReceipt{}, err
@@ -459,8 +462,6 @@ func (s *Service) DeleteMail(ctx context.Context, req DeleteRequest) (DeleteRece
 		}
 		held, bytes = append(held, c), bytes+c.size
 	}
-	s.deleteMu.Lock()
-	defer s.deleteMu.Unlock()
 	over, err := s.overCap(ctx, source, len(held), bytes)
 	if err != nil {
 		return DeleteReceipt{}, err
@@ -830,6 +831,8 @@ func (s *Service) OpenCleanup(ctx context.Context, id int64, ids []int64) error 
 // too; mail deleted or held since is skipped. Like a permanent delete the
 // user makes, UndoCleanup takes it back for UndoPurgeWindow.
 func (s *Service) ConfirmCleanup(ctx context.Context, id int64, ids []int64) (DeleteReceipt, error) {
+	s.deleteMu.Lock() // the list is confirmed once, and its mail held once
+	defer s.deleteMu.Unlock()
 	l, err := s.GetCleanupList(ctx, id)
 	if err != nil {
 		return DeleteReceipt{}, err

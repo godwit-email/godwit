@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -62,6 +63,26 @@ func TestDeleteMailHolds(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, b.Deleted)
 	assert.Equal(t, "deleted", b.Items[0].State)
+}
+
+// Two deletes at once hold each message once.
+func TestDeleteMailConcurrent(t *testing.T) {
+	useTestClock(t)
+	e := newSyncEnv(t)
+	for i := range 5 {
+		e.put(t, "INBOX", oldMsg(fmt.Sprintf("m%d@x", i), "news@shop.example"))
+	}
+	e.sync(t)
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			_, err := e.s.DeleteMail(asProgram(), DeleteRequest{Filter: &MailFilter{From: "shop.example"}})
+			assert.NoError(t, err)
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, 5, e.count(t, "SELECT count(*) FROM cleanup_items"))
+	assert.Equal(t, 5, e.count(t, "SELECT count(*) FROM ops WHERE kind = 'purge' AND state = 'pending'"))
 }
 
 // Mail from someone the user wrote to, or in a conversation the user wrote
