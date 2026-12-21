@@ -17,7 +17,7 @@ status: proposed
 ## 决定
 
 - **一个删除入口。** `core.DeleteMail(ctx, DeleteRequest) (DeleteReceipt, error)`。Wit 的 `delete_mail` 工具、`godwit mcp` 的 `delete_mail` 和 `full` 角色调用的都是它。请求二选一：邮件 ID，或者筛选条件（账户、文件夹、发件人或域名、早于某天、大于某个大小、带附件），另附一句理由。筛选条件由 core 自己在已存的邮件里求出要删的邮件；`mcp` 角色只在访问范围（[0045](0045-mcp-access-scope.md)）里求。工具描述写明「永久删除，N 天后生效，期间用户可以撤销」，名字和描述覆盖最坏的情况，并要求用户在场时先用清理清单。
-- **清理清单：用户确认的立即删除。** `core.ProposeCleanup(ctx, ProposeRequest) (CleanupList, error)`，Wit 的 `propose_cleanup` 和 `godwit mcp` 的 `propose_cleanup` 调用它。请求和 `DeleteMail` 一样是 ID 或筛选条件加理由，另外由 AI 把每封标成「建议删除」或「可删可不删」。core 求出邮件，按发件人分组，写每组的封数和大小：建议删除的预先勾上，可删可不删的和受保护邮件不勾，受保护邮件单独成组并写明原因。用户改完勾选点「删除」，界面调用 `ConfirmCleanup(listID, ids)`（`uiOnly`），勾上的邮件立即永久删除，不进待删除期，不计入上限，受保护邮件用户勾上了也删；和界面里亲手点的永久删除一样，10 秒内可撤销。清单写进清理记录，标为「你确认删除」。
+- **清理清单：用户确认的立即删除。** `core.ProposeCleanup(ctx, ProposeRequest) (CleanupList, error)`，Wit 的 `propose_cleanup` 和 `godwit mcp` 的 `propose_cleanup` 调用它。请求和 `DeleteMail` 一样是 ID 或筛选条件加理由，另外由 AI 把每封标成「建议删除」或「可能还有用」。core 求出邮件，按发件人分组，写每组的封数和大小：建议删除的预先勾上，可能还有用的和受保护邮件不勾，受保护邮件单独成组并写明原因。用户改完勾选点「删除」，界面调用 `ConfirmCleanup(listID, ids)`（`uiOnly`），勾上的邮件立即永久删除，不进待删除期，不计入上限，受保护邮件用户勾上了也删；和界面里亲手点的永久删除一样，10 秒内可撤销。清单写进清理记录，标为「你确认删除」。
   - **Wit**：清单在对话里显示成一张可勾选的卡片，确认就在这张卡片上点。Wit 的对话是 Godwit 自己的界面，点击只能来自用户。
   - **`godwit mcp`**：`propose_cleanup` 挂一张 MCP Apps 卡片（[0022](0022-mcp-apps-show-tools.md)），显示同一张清单，可以勾选，但按钮是「到 Godwit 确认」：Godwit 把确认窗口提到最前，带着卡片上的勾选，用户在 Godwit 里点「删除」才生效。卡片不能直接确认：卡片的工具调用由宿主转发，模型也能调用同一个工具，Godwit 分不清是谁点的；[0022](0022-mcp-apps-show-tools.md) 已经定了安全不押在宿主上。不支持 MCP Apps 的宿主，工具返回「请在 Godwit 中确认」，Godwit 照 [0023](0023-mcp-send-setting.md) 的做法提前窗口并发一条不含邮件内容的通知。
   - 清单 24 小时后失效。确认时 core 按 ID 重新核对，确认前已经被移走或删除的邮件跳过。
