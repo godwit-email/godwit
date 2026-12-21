@@ -145,6 +145,7 @@ func TestDeleteMailOverCapBecomesList(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, c.Messages)
 	assert.WithinDuration(t, clock.Now().Add(UndoPurgeWindow), c.Due, time.Second)
+	assert.Equal(t, 1, e.count(t, "SELECT count(*) FROM audit_log WHERE tool = 'DeleteMail' AND source = ? AND target_id = ?", AuditUI, c.BatchID), "the user's confirmation")
 	_, err = e.s.ConfirmCleanup(bg, l.ID, []int64{e.idOf(t, "b@x")})
 	assert.Error(t, err, "confirmed once")
 	clock.Advance(UndoPurgeWindow)

@@ -546,7 +546,11 @@ func (s *Service) hold(ctx context.Context, b heldBatch, cs []candidate) (Delete
 			continue
 		}
 		if !audited {
-			stmts = append(stmts, gateway.Audit(gateway.Entry{Source: auditSourceOf(b.source), Tool: "DeleteMail", TargetKind: "cleanup", TargetID: r.BatchID, Decision: "allow"}, s.secrets.Redact))
+			src := auditSourceOf(b.source)
+			if b.confirmed { // the user's click in Godwit, whoever proposed it
+				src = AuditUI
+			}
+			stmts = append(stmts, gateway.Audit(gateway.Entry{Source: src, Tool: "DeleteMail", TargetKind: "cleanup", TargetID: r.BatchID, Decision: "allow"}, s.secrets.Redact))
 		}
 		if err := s.apply(ctx, acc, ts, stmts); err != nil {
 			errs = append(errs, err)
