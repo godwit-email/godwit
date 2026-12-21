@@ -829,14 +829,14 @@ func (s *Service) ConfirmCleanup(ctx context.Context, id int64, ids []int64) (De
 }
 
 // itemScope is the condition on cleanup_items alias i that the caller may
-// see it: its message in the access scope, or, deleted for good, its
-// account or folder.
+// see it: its message in the access scope, or the account or folder it was
+// in when the batch was made (a held message has moved to Trash).
 func (s *Service) itemScope(ctx context.Context) string {
 	sc := s.accessScope(ctx)
 	if sc == nil {
 		return "1"
 	}
-	return "(EXISTS (SELECT 1 FROM messages m WHERE m.id = i.message_id AND " + sc.messages("m") + ") OR NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = i.message_id) AND " +
+	return "(EXISTS (SELECT 1 FROM messages m WHERE m.id = i.message_id AND " + sc.messages("m") + ") OR " +
 		sc.orPart("i.account_id", func() string { return "i.folder_id IN (" + sc.chosen + ")" }) + ")"
 }
 
