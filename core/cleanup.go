@@ -76,10 +76,10 @@ var (
 )
 
 const (
-	cleanupListTTL     = 24 * time.Hour
-	cleanupKeep        = 30 * 24 * time.Hour // a batch kept after its mail is deleted for good
-	protectRecent      = 30 * 24 * time.Hour
-	receiptSenders     = 5
+	cleanupListTTL = 24 * time.Hour
+	cleanupKeep    = 30 * 24 * time.Hour // a batch kept after its mail is deleted for good
+	protectRecent  = 30 * 24 * time.Hour
+	receiptSenders = 5
 )
 
 // OpenCleanupPrefix is the OpenTarget of a cleanup list to confirm in Godwit.

@@ -17,7 +17,9 @@ import (
 // old is a date out of the 30 days that protect mail.
 const old = "Mon, 05 Jan 2026 09:00:00 +0000"
 
-func oldMsg(id, from string) string { return eml(id, from, "alice@example.com", "s "+id, old, "body "+id) }
+func oldMsg(id, from string) string {
+	return eml(id, from, "alice@example.com", "s "+id, old, "body "+id)
+}
 
 func asProgram() context.Context { return WithExternalSource(bg, AuditLocalAPI) }
 

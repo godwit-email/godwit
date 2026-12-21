@@ -74,11 +74,17 @@ var witTriage = []struct {
 	{"mark_as_spam", "Mark messages as spam (move them to Junk) by their ids, at once.", CleanupSpam, "junk",
 		func(s *Service, ctx context.Context, ids []int64) error { return s.MoveToRole(ctx, ids, "junk") }},
 	{"mark_as_read", "Mark messages as read by their ids, at once.", CleanupRead, "read",
-		func(s *Service, ctx context.Context, ids []int64) error { return s.SetFlags(ctx, ids, []string{`\Seen`}, nil) }},
+		func(s *Service, ctx context.Context, ids []int64) error {
+			return s.SetFlags(ctx, ids, []string{`\Seen`}, nil)
+		}},
 	{"mark_as_unread", "Mark messages as unread by their ids, at once.", CleanupUnread, "unread",
-		func(s *Service, ctx context.Context, ids []int64) error { return s.SetFlags(ctx, ids, nil, []string{`\Seen`}) }},
+		func(s *Service, ctx context.Context, ids []int64) error {
+			return s.SetFlags(ctx, ids, nil, []string{`\Seen`})
+		}},
 	{"star_mail", "Star (flag) messages by their ids, at once.", CleanupStar, "star",
-		func(s *Service, ctx context.Context, ids []int64) error { return s.SetFlags(ctx, ids, []string{`\Flagged`}, nil) }},
+		func(s *Service, ctx context.Context, ids []int64) error {
+			return s.SetFlags(ctx, ids, []string{`\Flagged`}, nil)
+		}},
 }
 
 const triageUndo = " It is recorded in the cleanup record: undo_cleanup with the batch_ids it returns puts the mail back as it was."
