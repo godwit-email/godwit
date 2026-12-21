@@ -1161,6 +1161,10 @@ var ErrPurgeTooLate = errors.New("cannot undo: messages already permanently dele
 func (s *Service) DeleteForever(ctx context.Context, ids []int64) error {
 	holds := false
 	if byProgram(ctx) && len(ids) > 0 {
+		var err error
+		if ids, err = s.resolve(ctx, ids); err != nil { // a merged message's old ID
+			return err
+		}
 		r, err := s.db.Query(ctx, "SELECT account_id FROM messages WHERE id = ?", ids[0])
 		if err != nil {
 			return err
@@ -1249,7 +1253,7 @@ func (s *Service) EmptyFolder(ctx context.Context, folderID int64) ([]int64, err
 		if err != nil {
 			return nil, err
 		}
-		if holds {
+		if holds { // mail held there keeps its date: shortening it would let a program skip the hold
 			cs, err := s.pickMail(ctx, nil, &MailFilter{FolderID: folderID})
 			if err != nil {
 				return nil, err
