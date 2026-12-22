@@ -18,7 +18,13 @@ const (
 // and RequestMCPSend, whose outcome core decides by the user's 通过 MCP 发送 setting. Nothing else
 // sends, and besides DeleteMail and UndoCleanup below nothing here deletes or
 // moves mail, changes accounts, address books, settings, extensions or model
-// services, decides approvals or downloads attachments.
+// services, or decides approvals.
+// AttachmentText and SaveAttachmentCopy read one attachment of a message in
+// the scope, downloading it from the user's own mail server if it is not on
+// this device; that is their only network traffic. The first returns its text;
+// the second writes a copy into Godwit's own folder, under a name and path
+// core picks, never one the program names, refuses programs, scripts and
+// installers, and writes an audit row.
 // AddAttachmentAt only with inline: it reads the file at a path the program
 // names into a draft as an image for its body, and only a png, jpeg, gif or
 // webp (sniffed, stored without its metadata); never any other file, and
@@ -74,6 +80,7 @@ var mcpMethods = map[string]bool{
 	"SetDraftOpenPGP": true, "ListSimpleLoginAliases": true, "SetDraftSimpleLoginAlias": true,
 	"StorageUsage": true, "DeleteMail": true, "ProposeCleanup": true, "GetCleanupList": true, "OpenCleanup": true,
 	"UndoCleanup": true, "CleanupBatches": true, "CleanupRecord": true,
+	"AttachmentText": true, "SaveAttachmentCopy": true,
 }
 
 // mcpDraftModes are the NewDraft modes the mcp role may use; forward is not
