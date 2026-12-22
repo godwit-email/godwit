@@ -114,7 +114,10 @@ Before approving:
    third-party builds (an engine, model weights) are pinned to an exact upstream version and
    mirrored, so an upstream deletion cannot break installs.
 3. **Manifest.** It is the plugin's real `plugin.json`. For a native plugin, its `describe`
-   answers the same name, version, ABI and capabilities, or Godwit will not start it.
+   answers the same name, version, ABI, capabilities and events, or Godwit will not start it.
+   A native plugin that declares `events` (`message.received`, `message.junked`,
+   `message.unjunked`) gets each such message's full original: `summary` and `dataFlow` say what
+   it does with it, and the release carries the `minGodwit` that reads `events`.
    For a script plugin, the permissions are no wider than what it does.
 4. **Risk in plain words.** If the plugin depends on an unofficial or rate-limited service, or
    sends mail content somewhere, `summary` says so and `dataFlow` is `third-party`.

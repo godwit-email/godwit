@@ -1497,7 +1497,17 @@ func (s *Service) move(ctx context.Context, accountID int64, ts []target, from, 
 		return err
 	}
 	moved, stmts := moveWrites(accountID, ts, from, folderID, binned, s.clk().Now())
-	return s.apply(ctx, accountID, moved, stmts)
+	evs, err := s.junkEvents(ctx, accountID, moved, folderID) // a filter learns from the move: logged with it, or neither
+	if err != nil {
+		return err
+	}
+	if err := s.apply(ctx, accountID, moved, append(stmts, evs...)); err != nil {
+		return err
+	}
+	if len(evs) > 0 {
+		s.notifyHooks()
+	}
+	return nil
 }
 
 func (s *Service) checkMoveSupported(ctx context.Context, accountID int64, ts []target, from, folderID int64, binned bool) error {

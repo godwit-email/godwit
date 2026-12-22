@@ -123,7 +123,7 @@ func (s *Service) RuleHitCounts(ctx context.Context) (map[int64]int, error) {
 		return nil, err
 	}
 	defer end()
-	rows, err := s.db.Query(ctx, "SELECT rule_id, count(*) FROM rule_runs WHERE at >= ? GROUP BY rule_id",
+	rows, err := s.db.Query(ctx, "SELECT rule_id, count(*) FROM rule_runs WHERE rule_id IS NOT NULL AND at >= ? GROUP BY rule_id",
 		time.Now().AddDate(0, 0, -RuleHitDays).Unix())
 	if err != nil {
 		return nil, err

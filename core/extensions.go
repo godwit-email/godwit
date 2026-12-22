@@ -598,7 +598,7 @@ type runningPlugin struct {
 	exited  atomic.Uint64                  // native: the number (procs) of the process that last ended
 	judging chan struct{}                  // one judge call at a time
 
-	stopHooks func() // cancels its message.received dispatcher, if any
+	stopHooks func() // cancels its message.received dispatcher, if any (script or native)
 }
 
 // loadPlugin (re)starts an enabled plugin on its installed code: it builds the
@@ -731,6 +731,10 @@ func (s *Service) loadNative(ctx context.Context, name string, r pluginRow) erro
 	s.pluginGen++
 	rp.gen = s.pluginGen
 	s.running[name] = rp
+	if err := s.startNativeHooks(ctx, rp); err != nil {
+		s.stopPlugin(name)
+		return err
+	}
 	return nil
 }
 
@@ -745,13 +749,20 @@ func setUpNative(ctx context.Context, name string, r pluginRow, rp *runningPlugi
 		Name, Version string
 		ABI           uint32
 		Capabilities  []string
+		Events        []string
 		Methods       []string
 	}
 	sorted := func(xs []string) []string { return slices.Sorted(slices.Values(xs)) }
-	if json.Unmarshal(res, &d) != nil || d.Name != name || d.Version != r.m.Version || d.ABI != plugins.NativeABI ||
-		!slices.Equal(sorted(d.Capabilities), sorted(r.m.Capabilities)) {
-		// a native failure, so failed restarts count towards disabling it
+	// a native failure, so failed restarts count towards disabling it
+	switch {
+	case json.Unmarshal(res, &d) != nil || d.Name != name || d.Version != r.m.Version || d.ABI != plugins.NativeABI:
 		return fmt.Errorf("%w: the library describes itself as %q %q, not as its plugin.json says", plugins.ErrNativeABI, d.Name, d.Version)
+	case !slices.Equal(sorted(d.Capabilities), sorted(r.m.Capabilities)):
+		return fmt.Errorf("%w: the library describes itself with capabilities %q, not %q as its plugin.json says",
+			plugins.ErrNativeABI, sorted(d.Capabilities), sorted(r.m.Capabilities))
+	case !slices.Equal(sorted(d.Events), sorted(r.m.Events)):
+		return fmt.Errorf("%w: the library describes itself with events %q, not %q as its plugin.json says",
+			plugins.ErrNativeABI, sorted(d.Events), sorted(r.m.Events))
 	}
 	rp.methods.Store(&d.Methods)
 	rp.procs.Add(1)

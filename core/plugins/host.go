@@ -49,6 +49,8 @@ const (
 	defaultSearch    = 20
 	EventReceived    = "message.received"
 	EventBeforeSend  = "message.beforeSend"
+	EventJunked      = "message.junked"   // moved into Junk; native plugins only
+	EventUnjunked    = "message.unjunked" // moved out of Junk, not to Trash; native plugins only
 	permMailRead     = "mail:read"
 	permMailWrite    = "mail:write"
 	permLLM          = "llm"

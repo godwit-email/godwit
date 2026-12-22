@@ -1229,6 +1229,30 @@ var Migrations = [][]string{{
 		encrypt INTEGER NOT NULL DEFAULT 0)`,
 	`ALTER TABLE drafts ADD COLUMN openpgp_sign INTEGER`,
 	`ALTER TABLE drafts ADD COLUMN openpgp_encrypt TEXT`,
+}, {
+	// A run is a rule's (rule_id) or a native plugin's verdict on new mail
+	// (plugin, the plugin's name; issue #1008), one per message either way,
+	// with the same action results and undo. Rebuilt, results first: they
+	// reference the runs, and dropping the runs under them would cascade.
+	`CREATE TABLE rule_runs_new (id INTEGER PRIMARY KEY AUTOINCREMENT,
+		rule_id INTEGER REFERENCES rules(id) ON DELETE CASCADE, plugin TEXT,
+		message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL, trigger TEXT NOT NULL, state TEXT NOT NULL,
+		at INTEGER NOT NULL, dirs TEXT NOT NULL DEFAULT '{}', doc TEXT,
+		CHECK ((rule_id IS NULL) != (plugin IS NULL)), UNIQUE(rule_id, message_id), UNIQUE(plugin, message_id))`,
+	`INSERT INTO rule_runs_new(id, rule_id, message_id, trigger, state, at, dirs, doc)
+		SELECT id, rule_id, message_id, trigger, state, at, dirs, doc FROM rule_runs`,
+	`CREATE TABLE rule_action_results_new (run_id INTEGER NOT NULL REFERENCES rule_runs_new(id) ON DELETE CASCADE, idx INTEGER NOT NULL,
+		kind TEXT NOT NULL, state TEXT NOT NULL, prior TEXT, result TEXT, at INTEGER NOT NULL, PRIMARY KEY(run_id, idx))`,
+	`INSERT INTO rule_action_results_new SELECT run_id, idx, kind, state, prior, result, at FROM rule_action_results`,
+	`DROP TABLE rule_action_results`,
+	`DROP TABLE rule_runs`,
+	`ALTER TABLE rule_runs_new RENAME TO rule_runs`, // rule_action_results_new's reference follows the name
+	`ALTER TABLE rule_action_results_new RENAME TO rule_action_results`,
+}, {
+	// Who moved a message.junked or message.unjunked's message (moveSource):
+	// manual, wit, plugin, local_api, local_mcp or '' for Godwit itself; NULL
+	// for other events. A native plugin that trains on junk reads it (#1008).
+	`ALTER TABLE events_log ADD COLUMN source TEXT`,
 }}
 
 // HistoryRowsVersion is the schema version that keeps a conversation's

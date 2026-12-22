@@ -1314,7 +1314,7 @@ func (s *Service) applyBatchAction(ctx context.Context, a Approval) ([]sqlite.St
 func (s *Service) batchApply(ctx context.Context, action string, msgIDs []int64) error {
 	for _, b := range batchActions {
 		if b.name == action {
-			return b.apply(s, ctx, msgIDs)
+			return b.apply(s, withMoveSource(ctx, MoveByWit), msgIDs)
 		}
 	}
 	return fmt.Errorf("unknown batch action %q", action)

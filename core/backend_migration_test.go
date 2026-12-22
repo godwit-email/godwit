@@ -72,6 +72,7 @@ var toPreBackendSchema = []string{
 	`DROP TABLE summary_checks`,
 	`ALTER TABLE draft_attachments DROP COLUMN cid`,
 	`DROP TABLE mcp_scope`,
+	`ALTER TABLE events_log DROP COLUMN source`,
 	`DROP TABLE account_openpgp`,
 	`ALTER TABLE drafts DROP COLUMN openpgp_sign`,
 	`ALTER TABLE drafts DROP COLUMN openpgp_encrypt`,

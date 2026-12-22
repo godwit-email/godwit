@@ -13,7 +13,7 @@
  * Error codes: invalid_request, unsupported_language, rate_limited, upstream, login_required, internal.
  *
  * Methods (v1):
- *   describe   {}                                  -> {"name","version","abi","capabilities"}
+ *   describe   {}                                  -> {"name","version","abi","capabilities","events"}
  *              Must match plugin.json, or the plugin does not start.
  *   configure  {"config": {...},"dataDir":"/abs"}  -> {}
  *              After start and after each settings save; secrets included. dataDir
@@ -23,6 +23,40 @@
  *              source "" asks the plugin to detect it; tags are BCP 47. One text
  *              per paragraph of the mail, in order; they may be long, so split
  *              them as your service requires and answer the same number of texts.
+ * Events: a plugin that lists an event in plugin.json ("events": [...], echoed
+ * by describe as "events") gets it as a method of the same name. Delivery is
+ * in order and at least once, as a script plugin's hooks: a call that fails is
+ * tried again with backoff (an error envelope with retryable: true counts as no
+ * failure; three crashes or timeouts in a row disable the plugin), so the same
+ * idempotencyKey may come again. Events that arrive while the plugin is off or
+ * Godwit is closed are delivered once it runs again.
+ *   message.received {"message":{"id","accountId","subject","from","date","deleted",
+ *                      "folderRoles":["inbox"]},"idempotencyKey":"...","rawPath":"/abs/x.eml"}
+ *                                                 -> {} or {"actions":[{"kind":"junk"}, ...]}
+ *              Every message new to an account, not only incoming mail: one that
+ *              appears in Sent or Drafts (sent from Godwit or another program)
+ *              comes too. folderRoles (inbox, sent, drafts, archive, junk, trash,
+ *              ...) tell them apart; a filter for incoming mail skips sent and drafts.
+ *              rawPath is the full original message (RFC 5322), a read-only file
+ *              Godwit removes once the call is done: read it during the call. It
+ *              is absent when the message was deleted before delivery.
+ *              actions (at most 8) are applied in order as a rule's are, each
+ *              logged and undoable: label / unlabel {"kind","label":"<slug>"},
+ *              read, archive, junk, trash. Nothing else: an answer with another
+ *              kind or field is a failure, and nothing is applied. The first
+ *              verdict on a message is the one Godwit keeps; delivered again,
+ *              your new answer changes nothing.
+ *   message.junked   {"message":{...},"source":"manual","idempotencyKey":"...","rawPath":"..."} -> {}
+ *   message.unjunked {"message":{...},"source":"manual","idempotencyKey":"...","rawPath":"..."} -> {}
+ *              A message was moved into the account's Junk folder, or out of it
+ *              to any folder but Trash. folderRoles are where it is now. source
+ *              says who moved it: manual (the user, in Godwit), wit (a batch the
+ *              user approved in a Wit chat), plugin (a script plugin), local_api
+ *              or local_mcp (a program of the user's), absent (Godwit itself).
+ *              A rule's or a plugin verdict's move sends none, nor does a move
+ *              made in another program or on the server. A filter that learns
+ *              from corrections trains spam on junked, good on unjunked, from
+ *              manual ones. Answer {}: actions are a failure here.
  * With the capability "login" (the user signs in to the plugin's service; the
  * plugin keeps the credentials, in the system's keychain where it can):
  *   login.status {}                                -> {"signedIn":false,"account":"","notice":{...}}

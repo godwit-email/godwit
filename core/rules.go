@@ -861,7 +861,7 @@ func (s *Service) runDaily(ctx context.Context, seq int64) error {
 // which then finds it done (one run at a time). Each goes on from its saved
 // actions with its own trigger, whether its message still matches or not.
 func (s *Service) resumeRuns(ctx context.Context) error {
-	rows, err := s.db.Query(ctx, "SELECT rule_id, message_id, trigger FROM rule_runs WHERE state = ? AND message_id IS NOT NULL ORDER BY id", RuleRunRunning)
+	rows, err := s.db.Query(ctx, "SELECT rule_id, message_id, trigger FROM rule_runs WHERE state = ? AND rule_id IS NOT NULL AND message_id IS NOT NULL ORDER BY id", RuleRunRunning)
 	if err != nil || len(rows.Values) == 0 {
 		return err
 	}
@@ -1369,7 +1369,7 @@ func (s *Service) RetryRuleRun(ctx context.Context, runID int64) error {
 		return err
 	}
 	rows, err := s.db.Query(ctx, `SELECT r.rule_id, r.message_id, r.trigger FROM rule_runs r
-		WHERE r.id = ? AND r.state = ? AND r.message_id IS NOT NULL`, runID, RuleRunFailed)
+		WHERE r.id = ? AND r.state = ? AND r.rule_id IS NOT NULL AND r.message_id IS NOT NULL`, runID, RuleRunFailed)
 	if err != nil {
 		return err
 	}
@@ -1398,7 +1398,8 @@ func (s *Service) RetryRuleRun(ctx context.Context, runID int64) error {
 	return s.runRule(ctx, r, store.Int(v[1]), store.Str(v[2]))
 }
 
-// UndoRuleRun puts back what the run's local actions changed, last first.
+// UndoRuleRun puts back what the run's local actions changed, last first;
+// the run is a rule's or a native plugin's verdict (nativehooks.go).
 // One whose target changed since (moved on, the flag or label changed by
 // hand) is kept as it is; kept counts them. The checks and the writes hold
 // the edit lock together, as UndoArchive's do. It waits for a run still
@@ -1548,6 +1549,16 @@ func (s *Service) undoAction(ctx context.Context, runID int64, idx int, kind str
 				return false, err
 			}
 			_, stmts = moveWrites(acc, []target{t}, p.To, p.From, binned, s.clk().Now())
+			if kind == ActionJunk { // taking a message back out of Junk is the user's correction (junkevents.go)
+				evs, err := s.junkEvents(ctx, acc, []target{t}, p.From)
+				if err != nil {
+					return false, err
+				}
+				stmts = append(stmts, evs...)
+				if len(evs) > 0 {
+					defer s.notifyHooks()
+				}
+			}
 		}
 	}
 	state := RuleActionUndone

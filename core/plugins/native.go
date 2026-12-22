@@ -260,18 +260,31 @@ func (n *NativeProcess) Start(ctx context.Context) error {
 // Call runs method with params (marshalled to JSON) and returns the result.
 // A plugin's error envelope is a *NativeError; see IsNativeFailure for the rest.
 func (n *NativeProcess) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	return n.CallThen(ctx, method, params, nil)
+}
+
+// CallThen is Call; then (may be nil) runs once the plugin is done with the
+// call: when Call returns, or, for a call ctx abandoned, once the plugin
+// answers, exits or runs out of time. For what the call lends the plugin,
+// such as a file it reads.
+func (n *NativeProcess) CallThen(ctx context.Context, method string, params any, then func()) (json.RawMessage, error) {
+	if then == nil {
+		then = func() {}
+	}
 	req, err := json.Marshal(params)
 	if err != nil {
+		then()
 		return nil, err
 	}
 	select {
 	case n.sem <- struct{}{}:
 	case <-ctx.Done():
+		then()
 		return nil, ctx.Err()
 	}
 	n.busy()
 	held := true
-	release := func() { n.done(); <-n.sem }
+	release := func() { n.done(); <-n.sem; then() }
 	defer func() {
 		if held {
 			release()

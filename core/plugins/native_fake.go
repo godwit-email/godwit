@@ -36,6 +36,12 @@ import (
 // login.start, login.cancel and login.logout answer login[method] (default {}),
 // login.poll the next of loginPoll, the last one repeating; with record each
 // appends its request to record + "." + method, as the models ones do.
+// message.received appends its request to record + ".message.received",
+// with "raw" (rawPath's contents) and "mode" (its permissions) added, then
+// answers receivedResult (default {}) or the error envelope receivedError
+// (retryable with receivedRetryable). message.junked and message.unjunked
+// are recorded the same way (record + "." + method) and
+// answer eventResult (default {}).
 func FakeNativeOpener(stderr io.Writer) NativeOpener {
 	return func(path string, hostABI uint32) (NativeCall, error) {
 		b, err := os.ReadFile(path)
@@ -61,6 +67,10 @@ func FakeNativeOpener(stderr io.Writer) NativeOpener {
 			LoadError       string                     `json:"loadError"`
 			Login           map[string]json.RawMessage `json:"login"`
 			LoginPoll       []json.RawMessage          `json:"loginPoll"`
+			ReceivedError   string                     `json:"receivedError"`
+			ReceivedRetry   bool                       `json:"receivedRetryable"`
+			ReceivedResult  json.RawMessage            `json:"receivedResult"`
+			EventResult     json.RawMessage            `json:"eventResult"`
 		}
 		if err := json.Unmarshal(b, &spec); err != nil {
 			return nil, fmt.Errorf("fake library: %w", err)
@@ -94,6 +104,42 @@ func FakeNativeOpener(stderr io.Writer) NativeOpener {
 				f.Close()
 			}
 			switch method {
+			case "message.received", "message.junked", "message.unjunked":
+				if spec.Record != "" {
+					var r map[string]any
+					json.Unmarshal(req, &r)
+					if p, _ := r["rawPath"].(string); p != "" {
+						raw, err := os.ReadFile(p)
+						if err != nil {
+							return nil, err
+						}
+						fi, err := os.Stat(p)
+						if err != nil {
+							return nil, err
+						}
+						r["raw"], r["mode"] = string(raw), fi.Mode().Perm().String()
+					}
+					line, _ := json.Marshal(r)
+					f, err := os.OpenFile(spec.Record+"."+method, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+					if err != nil {
+						return nil, err
+					}
+					f.Write(append(line, '\n'))
+					f.Close()
+				}
+				if method != "message.received" {
+					if spec.EventResult != nil {
+						return ok(spec.EventResult), nil
+					}
+					return ok(struct{}{}), nil
+				}
+				if spec.ReceivedError != "" {
+					return []byte(`{"ok":false,"error":{"code":"` + spec.ReceivedError + `","message":"no","retryable":` + strconv.FormatBool(spec.ReceivedRetry) + `}}`), nil
+				}
+				if spec.ReceivedResult != nil {
+					return ok(spec.ReceivedResult), nil
+				}
+				return ok(struct{}{}), nil
 			case "login.status", "login.start", "login.cancel", "login.logout":
 				if r, found := spec.Login[method]; found {
 					return ok(r), nil

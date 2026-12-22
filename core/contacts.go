@@ -981,8 +981,16 @@ func (s *Service) UndoArchive(ctx context.Context, a SenderArchive) error {
 			if err != nil {
 				return err
 			}
-			if err := s.apply(ctx, acc, ts, stmts); err != nil {
+			// archiving out of Junk logged message.unjunked: putting it back takes that back (junkevents.go)
+			evs, err := s.junkEvents(ctx, acc, ts, k.From)
+			if err != nil {
 				return err
+			}
+			if err := s.apply(ctx, acc, ts, append(stmts, evs...)); err != nil {
+				return err
+			}
+			if len(evs) > 0 {
+				s.notifyHooks()
 			}
 		}
 	}

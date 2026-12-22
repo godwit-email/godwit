@@ -44,6 +44,7 @@ type hookEvent struct {
 	seq, accountID, messageID int64
 	typ, subject, from        string
 	detail                    string // label.applied: the slug; security.verdict: the status
+	source                    string // message.junked and unjunked: who moved it (moveSource)
 	date                      int64
 	deleted                   bool
 }
@@ -56,8 +57,12 @@ type eventCursor struct {
 	types            []string
 }
 
-func pluginCursor(name string) eventCursor {
-	return eventCursor{"plugin_cursors", "plugin", name, []string{"message.received"}}
+// pluginCursor is a plugin's cursor over types (none: message.received).
+func pluginCursor(name string, types ...string) eventCursor {
+	if len(types) == 0 {
+		types = []string{plugins.EventReceived}
+	}
+	return eventCursor{"plugin_cursors", "plugin", name, types}
 }
 func builtinCursor(name string, types []string) eventCursor {
 	return eventCursor{"event_cursors", "consumer", name, types}
@@ -300,7 +305,7 @@ func (s *Service) hookEvents(ctx context.Context, c eventCursor) ([]hookEvent, e
 	}
 	args = append(args, c.name, hookBatch)
 	rows, err := s.db.Query(ctx, `SELECT e.seq, COALESCE(e.account_id, 0), COALESCE(e.message_id, 0), COALESCE(e.subject, ''),
-			COALESCE(e.from_addr, ''), COALESCE(e.msg_date, 0), m.id IS NULL, e.type, COALESCE(e.detail, '')
+			COALESCE(e.from_addr, ''), COALESCE(e.msg_date, 0), m.id IS NULL, e.type, COALESCE(e.detail, ''), COALESCE(e.source, '')
 		FROM events_log e LEFT JOIN messages m ON m.id = e.message_id
 		WHERE e.type IN (`+placeholders(len(c.types))+`) AND e.seq > (SELECT seq FROM `+c.table+` WHERE `+c.key+` = ?)
 		ORDER BY e.seq LIMIT ?`, args...)
@@ -311,7 +316,7 @@ func (s *Service) hookEvents(ctx context.Context, c eventCursor) ([]hookEvent, e
 	for _, v := range rows.Values {
 		out = append(out, hookEvent{seq: store.Int(v[0]), accountID: store.Int(v[1]), messageID: store.Int(v[2]),
 			subject: store.Str(v[3]), from: store.Str(v[4]), date: store.Int(v[5]), deleted: store.Int(v[6]) != 0,
-			typ: store.Str(v[7]), detail: store.Str(v[8])})
+			typ: store.Str(v[7]), detail: store.Str(v[8]), source: store.Str(v[9])})
 	}
 	return out, nil
 }
@@ -482,7 +487,7 @@ func (s *Service) sendCheckers() []sendChecker {
 func (s *Service) sendCheckersLocked() []sendChecker {
 	var out []sendChecker
 	for name, rp := range s.running {
-		if rp.p != nil && rp.p.Handles(plugins.EventBeforeSend) { // a native plugin has no hooks
+		if rp.p != nil && rp.p.Handles(plugins.EventBeforeSend) { // a native plugin has no beforeSend
 			cfg := rp.host.snapshot()
 			id := name + "@" + rp.hash + "@" + strconv.FormatInt(cfg.Version, 10)
 			out = append(out, sendChecker{id: id, name: name, gen: rp.gen, p: rp.p, cfg: cfg})

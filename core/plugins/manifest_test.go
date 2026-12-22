@@ -217,6 +217,9 @@ func TestParseManifestNativeRejects(t *testing.T) {
 		"abi 2":           `"native":{"abi":2},"capabilities":["translate"]`,
 		"abi 0":           `"native":{"abi":0},"capabilities":["translate"]`,
 		"no capabilities": `"native":{"abi":1}`,
+		"no events":       `"native":{"abi":1},"events":[]`,
+		"unknown event":   `"native":{"abi":1},"events":["message.sent"]`,
+		"repeated event":  `"native":{"abi":1},"events":["message.received","message.received"]`,
 		"unknown":         `"native":{"abi":1},"capabilities":["judge"]`,
 		"duplicate":       `"native":{"abi":1},"capabilities":["translate","translate"]`,
 		"idle too short":  `"native":{"abi":1,"idle":29},"capabilities":["translate"]`,
@@ -226,6 +229,21 @@ func TestParseManifestNativeRejects(t *testing.T) {
 		_, err := ParseManifest([]byte(`{"name":"dlx","version":"0.1.0",`+body+`}`), "dlx")
 		assert.Error(t, err, name)
 	}
+}
+
+func TestParseManifestNativeEvents(t *testing.T) {
+	m, err := ParseManifest([]byte(`{"name":"dlx","version":"0.1.0","native":{"abi":1},"events":["message.received"]}`), "dlx")
+	require.NoError(t, err, "events alone are enough for a native plugin")
+	assert.Equal(t, []string{"message.received"}, m.Events)
+	assert.True(t, m.Handles(EventReceived))
+	assert.False(t, m.Handles(EventBeforeSend))
+	m, err = ParseManifest([]byte(`{"name":"dlx","version":"0.1.0","native":{"abi":1},"events":["message.received","message.junked","message.unjunked"]}`), "dlx")
+	require.NoError(t, err)
+	assert.True(t, m.Handles(EventJunked))
+	_, err = ParseManifest([]byte(`{"name":"dlx","version":"0.1.0","native":{"abi":1},"events":["label.applied"]}`), "dlx")
+	assert.Error(t, err, "label.applied is a script plugin's")
+	_, err = ParseManifest([]byte(`{"name":"demo","version":"1.0.0","main":"index.ts","permissions":`+okPerms+`,"events":["message.received"]}`), "demo")
+	assert.Error(t, err, "a script plugin names its events in code")
 }
 
 func TestParseManifestScriptCapabilities(t *testing.T) {

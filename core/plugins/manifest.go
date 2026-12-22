@@ -29,6 +29,7 @@ type Manifest struct {
 	Main         string        `json:"main,omitempty"`
 	Native       *NativeSpec   `json:"native,omitempty"`
 	Capabilities []string      `json:"capabilities,omitempty"` // what it provides to Godwit's own features
+	Events       []string      `json:"events,omitempty"`       // native: the events Godwit delivers to it (knownEvents)
 	Permissions  Permissions   `json:"permissions"`
 	Config       []ConfigField `json:"config"`
 }
@@ -50,6 +51,14 @@ func (m Manifest) IsNative() bool { return m.Native != nil }
 // signs in to the plugin's own service through it, and the plugin keeps the
 // credentials; it can do nothing a native plugin could not do without it.
 var knownCapabilities = []string{"translate", "models", "login"}
+
+// knownEvents are the events a native plugin may declare: Godwit delivers
+// each to it as a method of the same name, in order and at least once, as a
+// script plugin's hooks. A script plugin names its events in code (ctx.on).
+var knownEvents = []string{EventReceived, EventJunked, EventUnjunked}
+
+// Handles reports whether the manifest declares event (native plugins).
+func (m Manifest) Handles(event string) bool { return slices.Contains(m.Events, event) }
 
 // Permissions: Mail holds "read" and/or "write" (there is no send); Net the
 // hosts, each "host" or "host:port", lowercased and without ":443" after
@@ -205,6 +214,11 @@ func ParseManifest(data []byte, dirName string) (Manifest, error) {
 			return Manifest{}, fmt.Errorf("plugin %s: capability %q is unknown or repeated", m.Name, c)
 		}
 	}
+	for i, e := range m.Events {
+		if !slices.Contains(knownEvents, e) || slices.Contains(m.Events[:i], e) {
+			return Manifest{}, fmt.Errorf("plugin %s: event %q is unknown or repeated", m.Name, e)
+		}
+	}
 	if m.IsNative() {
 		// Native code runs with all of Godwit's rights: permissions would read as limits it does not have.
 		switch {
@@ -214,11 +228,13 @@ func ParseManifest(data []byte, dirName string) (Manifest, error) {
 			return Manifest{}, fmt.Errorf("plugin %s: a native plugin declares no permissions", m.Name)
 		case m.Native.ABI != NativeABI:
 			return Manifest{}, fmt.Errorf("plugin %s: native ABI %d is not the supported %d", m.Name, m.Native.ABI, NativeABI)
-		case len(m.Capabilities) == 0:
-			return Manifest{}, fmt.Errorf("plugin %s: a native plugin needs capabilities", m.Name)
+		case len(m.Capabilities) == 0 && len(m.Events) == 0:
+			return Manifest{}, fmt.Errorf("plugin %s: a native plugin needs capabilities or events", m.Name)
 		case m.Native.Idle != 0 && (m.Native.Idle < 30 || m.Native.Idle > 3600):
 			return Manifest{}, fmt.Errorf("plugin %s: native idle %d is not 30–3600 seconds", m.Name, m.Native.Idle)
 		}
+	} else if len(m.Events) > 0 {
+		return Manifest{}, fmt.Errorf("plugin %s: only a native plugin declares events; a script plugin uses ctx.on", m.Name)
 	} else if slices.Contains(m.Capabilities, "login") {
 		return Manifest{}, fmt.Errorf("plugin %s: only a native plugin may declare login", m.Name)
 	} else if !fs.ValidPath(m.Main) || m.Main == "." || strings.ContainsAny(m.Main, `:\`) || // no ":" or backslash: "C:/x.ts" and "C:x.ts" leave the plugin on Windows
