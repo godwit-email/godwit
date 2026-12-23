@@ -1304,6 +1304,12 @@ func (a *App) updateCard() {
 	})
 }
 
+// closeSettings leaves settings for the page before them (Escape there).
+func (a *App) closeSettings() {
+	defer live.Bump()
+	a.navigate(a.leaveSettings())
+}
+
 // leaveSettings is where settings' way back goes: the last page before
 // settings in the history, else the inbox.
 func (a *App) leaveSettings() Route {

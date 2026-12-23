@@ -53,6 +53,8 @@ var shortcutGroups = []struct {
 		{"shell.back", []string{"⌘["}},
 		{"shell.forward", []string{"⌘]"}},
 		{"shell.nav.settings", []string{"⌘,"}},
+		{"settings.search", []string{"⌘F"}},
+		{"settings.shortcuts.close_settings", []string{"Esc"}},
 		{"settings.shortcuts.contacts_sync", []string{"⌘R"}},
 	}},
 	{"settings.shortcuts.search", []shortcut{
