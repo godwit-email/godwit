@@ -523,6 +523,11 @@ func (a *App) view() {
 				defer live.Bump()
 				a.openPalette()
 			})
+			ui.Shortcut(ui.Cmd, ui.KeyB, func() {
+				if !ui.Current().ShortcutRepeated() {
+					a.ToggleSidebar()
+				}
+			})
 			a.titleBar(barH)
 			if splitChrome() {
 				a.contextBar()
