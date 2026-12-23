@@ -6,9 +6,11 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/coretest"
 	"github.com/godwit-email/godwit/core/store"
+	"github.com/godwit-email/godwit/internal/i18n"
 	"github.com/godwit-email/godwit/internal/icons"
 	"github.com/godwit-email/godwit/internal/theme"
 )
@@ -202,6 +204,39 @@ func TestLabelViewArchive(t *testing.T) {
 		page, err := h.env.Svc.ListMessages(context.Background(), core.View{FolderID: archive.ID}, "", 10)
 		return err == nil && len(page.Items) == 1
 	})
+}
+
+// TestLabelViewInboxTabs: a label's list is its mail in the inbox, which E
+// takes out of it at once; its All tab shows the archived mail too.
+func TestLabelViewInboxTabs(t *testing.T) {
+	h, acc, m := labeledMail(t)
+	h.put(acc, "INBOX", coretest.Msg("carol@example.com", acc.Email, "Second code", "654321"))
+	h.syncNow(acc)
+	h.waitMail("both in the inbox", func() bool { return len(h.items()) == 2 })
+	h.autoLabel(m.ID, "otp")
+	for _, it := range h.items() {
+		if it.Subject == "Second code" {
+			h.autoLabel(h.messages(it.ID)[0].ID, "otp")
+		}
+	}
+	h.navigate(Route{Page: PageMail, View: core.View{LabelID: h.labelID("otp")}})
+	p := h.app.mail
+	h.waitMail("the label's two", func() bool { return p.view.LabelID != 0 && len(p.shown()) == 2 })
+	h.click("Second code")
+	h.tt.Key(0, ui.KeyE)
+	if n := len(p.shown()); n != 1 {
+		t.Fatalf("%d rows after E, want 1 at once", n)
+	}
+	h.waitMailWrites()
+	h.waitMail("the archived one stays away once read again", func() bool { return !p.list.loading && len(p.items) == 1 && len(p.shown()) == 1 })
+	h.click(i18n.T("mail.filter.all"))
+	h.waitMail("both under All", func() bool { return len(p.shown()) == 2 })
+	h.click(i18n.T("mail.filter.unread"))
+	h.waitMail("no archived mail under Unread", func() bool {
+		return p.filter == 1 && !p.list.loading && !slices.ContainsFunc(p.items, func(it mailItem) bool { return it.Subject == "Second code" })
+	})
+	h.navigate(Route{Page: PageMail, View: core.View{Unified: "inbox"}})
+	h.waitMail("the inbox", func() bool { return p.view.Unified == "inbox" && !p.inboxOnly })
 }
 
 // TestLabelViewDeleted: a label view whose label is deleted goes to the
