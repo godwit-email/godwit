@@ -226,6 +226,35 @@ func (r *Receiver) Headers(ctx context.Context, folder backend.FolderRef, refs [
 	return out, nil
 }
 
+// noQuotaLimit is 1 PiB in QUOTA's units of 1024 bytes. A server that sends a
+// STORAGE limit this large means the mailbox has none (Google Workspace sends
+// 7 EiB, #1207), and in bytes it overflows int64 or the arithmetic on it.
+const noQuotaLimit = 1 << 40
+
+// Quota implements backend.QuotaReader: the STORAGE resource of INBOX's quota
+// roots (RFC 9208), which counts in units of 1024 bytes.
+func (r *Receiver) Quota(ctx context.Context) (_ backend.Quota, err error) {
+	defer r.trace(&err)
+	c, wd, err := r.guarded(ctx)
+	if err != nil {
+		return backend.Quota{}, err
+	}
+	defer wd.stop(&err)
+	if !c.Caps().Has(imap.CapQuota) {
+		return backend.Quota{}, backend.ErrUnsupported
+	}
+	roots, err := c.GetQuotaRoot("INBOX").Wait()
+	if err != nil {
+		return backend.Quota{}, err
+	}
+	for _, q := range roots {
+		if res, ok := q.Resources[imap.QuotaResourceStorage]; ok && res.Limit > 0 && res.Limit < noQuotaLimit {
+			return backend.Quota{Used: res.Usage * 1024, Limit: res.Limit * 1024}, nil
+		}
+	}
+	return backend.Quota{}, backend.ErrUnsupported
+}
+
 // literal is a FETCH's body section being read.
 type literal struct {
 	io.Reader
