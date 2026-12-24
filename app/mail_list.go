@@ -151,6 +151,8 @@ type mailPage struct {
 	sideSum                  sideSum                 // sidebarKey's hash, kept for its buffer
 
 	searchOpen, searched bool
+	listFirst            bool   // the search opened takes the keys to its hits, not its box
+	focusBox             func() // gives the search box built last the keys
 	query                string
 	results              []mailItem
 	hlQuery              string // the query the results answer: what they highlight
@@ -1769,7 +1771,10 @@ func (p *mailPage) searchHeader() {
 				})
 			},
 		})
-		in.AutoFocus()
+		if !p.listFirst {
+			in.AutoFocus()
+		}
+		p.focusBox = func() { in.Focus() }
 		in.OnSubmit(func() {
 			live.Sync()
 			defer live.Bump()
@@ -2195,6 +2200,15 @@ func (p *mailPage) mailList(ls *listSel) {
 		})
 	}
 	p.listKeys(l.Element)
+	if p.listFirst && p.searched { // the hits are in: the list takes the keys from the box
+		p.listFirst = false
+		focus := p.focusBox // with no hit, the box, to refine the search
+		if len(p.results) > 0 {
+			el := l.Element
+			focus = func() { el.Focus() }
+		}
+		c.Post(focus) // once mounted
+	}
 	live.On(func() string { // made anew as it goes from fetching to failing
 		switch {
 		case p.older.read.loading && len(data.Get().rows) > 0:
@@ -2984,6 +2998,10 @@ func (p *mailPage) search() {
 		return nil
 	}, func(err error) {
 		if err != nil {
+			if p.listFirst {
+				p.listFirst = false
+				p.focusBox()
+			}
 			a.toastErr(err)
 			return
 		}
@@ -3014,6 +3032,7 @@ func (p *mailPage) clearSearch() {
 func (p *mailPage) closeSearch() {
 	p.searching.Stop()
 	p.searchOpen, p.searched, p.query, p.results = false, false, "", nil
+	p.listFirst = false
 	p.sf = searchFilters{}
 	p.found.reset()
 	p.clearLeaving()

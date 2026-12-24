@@ -43,7 +43,7 @@ func TestPaletteHighlightsHits(t *testing.T) {
 	h.tt.Frame()
 	r, _ := h.tt.Find("邮件 · 4") // matches the palette's top layer after seePalette ensures results landed
 	img, want := h.tt.Image(), theme.Light().Highlight.SRGB()
-	for y := int(r.Y + r.H); y < int(r.Y+r.H)+36; y++ { // the first row
+	for y := int(r.Y + r.H); y < int(r.Y+r.H)+80; y++ { // 查看全部, then the first hit
 		for x := int(r.X); x < int(r.X)+640; x++ {
 			if got := img.RGBAAt(x, y); got.R == want.R && got.G == want.G && got.B == want.B {
 				return
@@ -200,8 +200,7 @@ func TestPaletteKeysOpen(t *testing.T) {
 	routeTo(h, "Invoice 3")
 
 	again()
-	h.tt.Key(0, ui.KeyUp) // wraps to the attachment, then up past 查看全部 to Invoice 2
-	h.tt.Key(0, ui.KeyUp)
+	h.tt.Key(0, ui.KeyUp) // wraps to the attachment, then up to Invoice 2
 	h.tt.Key(0, ui.KeyUp)
 	h.tt.Key(0, ui.KeyUp)
 	h.tt.Key(0, ui.KeyEnter)
