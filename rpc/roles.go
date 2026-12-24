@@ -19,10 +19,11 @@ const (
 // sends, and besides DeleteMail and UndoCleanup below nothing here deletes or
 // moves mail, changes accounts, address books, settings, extensions or model
 // services, decides approvals or downloads attachments.
-// AddAttachmentAt only with inline: it reads the file at a path the program
-// names into a draft as an image for its body, and only a png, jpeg, gif or
-// webp (sniffed, stored without its metadata); never any other file, and
-// nothing is fetched from a URL.
+// AddAttachmentAt reads the file at a path the program names into a draft:
+// with inline as an image for its body (only a png, jpeg, gif or webp,
+// sniffed, stored without its metadata), else any regular file as an
+// attachment. Nothing is fetched from a URL. RequestMCPSend never sends a
+// draft with an attached file without the user's confirmation.
 // SetThreadDeadline sets or clears one conversation's 期限 on this device
 // only, as the program source: it sends nothing, changes no mail, and cannot
 // replace or clear one the user set (core checks the message it cites).
@@ -90,10 +91,6 @@ func MCPAllowed(method string, params []json.RawMessage) bool {
 	if method == "NewDraft" {
 		var mode string
 		return len(params) >= 2 && json.Unmarshal(params[1], &mode) == nil && mcpDraftModes[mode]
-	}
-	if method == "AddAttachmentAt" { // draftID, revision, srcPath, inline
-		var inline bool
-		return len(params) == 4 && json.Unmarshal(params[3], &inline) == nil && inline
 	}
 	return true
 }

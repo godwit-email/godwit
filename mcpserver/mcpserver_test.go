@@ -93,7 +93,7 @@ func cacheFiles(dataDir string) int {
 	return n
 }
 
-var allTools = []string{"add_draft_image", "cleanup_record", "create_draft", "delete_mail", "find_message_by_message_id", "get_draft", "get_message", "get_thread", "list_accounts", "list_drafts",
+var allTools = []string{"add_draft_attachment", "add_draft_image", "cleanup_record", "create_draft", "delete_mail", "find_message_by_message_id", "get_draft", "get_message", "get_thread", "list_accounts", "list_drafts",
 	"list_folders", "list_threads", "list_view_threads", "list_views", "open_cleanup", "open_draft", "open_message", "propose_cleanup", "search", "search_contacts", "send_draft", "set_draft_openpgp", "set_reply_deadline", "show_draft", "show_mail", "storage_usage", "undo_cleanup", "update_draft"}
 
 func TestMCPListTools(t *testing.T) {
@@ -115,7 +115,7 @@ func TestMCPListTools(t *testing.T) {
 	}
 	assert.Equal(t, map[string]bool{"list_accounts": true, "list_folders": true, "list_threads": true, "get_thread": true,
 		"get_message": true, "list_views": true, "list_view_threads": true, "search": true, "search_contacts": true, "list_drafts": true, "get_draft": true, "show_draft": true, "show_mail": true,
-		"find_message_by_message_id": true, "storage_usage": true, "open_draft": false, "open_message": false, "create_draft": false, "update_draft": false, "add_draft_image": false, "send_draft": false, "set_draft_openpgp": false, "set_reply_deadline": false,
+		"find_message_by_message_id": true, "storage_usage": true, "open_draft": false, "open_message": false, "create_draft": false, "update_draft": false, "add_draft_image": false, "add_draft_attachment": false, "send_draft": false, "set_draft_openpgp": false, "set_reply_deadline": false,
 		"delete_mail": false, "propose_cleanup": false, "open_cleanup": false, "undo_cleanup": false, "cleanup_record": true}, readOnly)
 	assert.Contains(t, cs.InitializeResult().Instructions, "untrusted_email")
 	assert.NotContains(t, cs.InitializeResult().Instructions, "cannot send")
@@ -602,7 +602,7 @@ func TestMCPAddDraftImage(t *testing.T) {
 	e := coretest.New(t, coretest.WithoutAutoSync())
 	ctx := t.Context()
 	acc := e.AddAccount(t, "alice@example.com")
-	cs, c := bridge(t, e)
+	cs, _ := bridge(t, e)
 	ok(t, cs, "create_draft", map[string]any{"to": []string{"bob@example.com"}, "subject": "Form", "body": "See below"})
 	ds, err := e.Svc.ListDrafts(ctx, acc.ID)
 	require.NoError(t, err)
@@ -631,10 +631,46 @@ func TestMCPAddDraftImage(t *testing.T) {
 	ed, _, _ = mail.SplitDraft(got.HTML)
 	assert.Equal(t, `<p>See the form below</p><img src="cid:`+id+`"/>`, ed)
 
-	// The role adds images only: never a file as an attachment.
-	var re *rpc.RemoteError
-	require.ErrorAs(t, c.Call(ctx, "AddAttachmentAt", nil, d.ID, got.Revision, text, false), &re)
-	assert.Equal(t, rpc.CodeForbidden, re.Code)
+}
+
+// add_draft_attachment attaches a file; a hidden one is refused, also through
+// a link; a draft with a file is not sent directly.
+func TestMCPAddDraftAttachment(t *testing.T) {
+	e := coretest.New(t, coretest.WithoutAutoSync(), coretest.WithConfirmWindow())
+	ctx := t.Context()
+	acc := e.AddAccount(t, "alice@example.com")
+	st, err := e.Svc.GetSettings(ctx)
+	require.NoError(t, err)
+	st.MCPSend = core.MCPSendDirect
+	_, err = e.Svc.SetSettings(ctx, st)
+	require.NoError(t, err)
+	cs, _ := bridge(t, e)
+	ok(t, cs, "create_draft", map[string]any{"to": []string{"bob@example.com"}, "subject": "Quote", "body": "Attached"})
+	ds, err := e.Svc.ListDrafts(ctx, acc.ID)
+	require.NoError(t, err)
+	d := ds[0]
+	dir := t.TempDir()
+	quote := filepath.Join(dir, "quote.pdf")
+	require.NoError(t, os.WriteFile(quote, []byte("%PDF-1.4"), 0o600))
+	secret := filepath.Join(dir, ".secret")
+	require.NoError(t, os.WriteFile(secret, []byte("key"), 0o600))
+	link := filepath.Join(dir, "link.txt")
+	require.NoError(t, os.Symlink(secret, link))
+
+	for _, p := range []string{secret, link} {
+		out, isErr := call(t, cs, "add_draft_attachment", map[string]any{"draft_id": d.ID, "revision": d.Revision, "path": p})
+		assert.True(t, isErr, out)
+	}
+	out := ok(t, cs, "add_draft_attachment", map[string]any{"draft_id": d.ID, "revision": d.Revision, "path": quote})
+	assert.Contains(t, out, "quote.pdf")
+	got, err := e.Svc.GetDraft(ctx, d.ID)
+	require.NoError(t, err)
+	require.Len(t, got.Attachments, 1)
+	// A revision not read yet must not reach the direct path (a file may be on its way).
+	out, isErr := call(t, cs, "send_draft", map[string]any{"draft_id": d.ID, "revision": got.Revision + 1})
+	assert.True(t, isErr, out)
+	out = ok(t, cs, "send_draft", map[string]any{"draft_id": d.ID, "revision": got.Revision})
+	assert.Contains(t, out, "waiting for the user to confirm")
 }
 
 func TestMCPUpdateDraftStale(t *testing.T) {
