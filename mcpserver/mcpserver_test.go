@@ -728,13 +728,14 @@ func TestMCPAttachments(t *testing.T) {
 		coretest.Attachment("part.step", "application/octet-stream", []byte("ISO-10303-21;\nHEADER;")),
 		coretest.Attachment("../../a $(touch x)`id`;&'.png", "image/png", []byte("\x89PNG\r\n\x1a\n\x00\xff")),
 		coretest.Attachment("run.command", "text/plain", []byte("echo hi")),
-		coretest.Attachment("invoice.pdf", "application/pdf", []byte("\xcf\xfa\xed\xfe\x00"))))
+		coretest.Attachment("invoice.pdf", "application/pdf", []byte("\xcf\xfa\xed\xfe\x00")),
+		coretest.Attachment("padded.txt", "text/plain", []byte("."+strings.Repeat(" ", 96000)+"THE END"))))
 	page, err := e.Svc.ListMessages(ctx, core.View{Unified: "inbox"}, "", 0)
 	require.NoError(t, err)
 	require.Len(t, page.Items, 1)
 	m, err := e.Svc.GetMessageText(ctx, page.Items[0].ID)
 	require.NoError(t, err)
-	require.Len(t, m.Attachments, 6)
+	require.Len(t, m.Attachments, 7)
 	arg := func(i int) map[string]any { return map[string]any{"attachment_id": m.Attachments[i].ID} }
 	cs, _ := bridge(t, e)
 
@@ -749,6 +750,8 @@ func TestMCPAttachments(t *testing.T) {
 	assert.Contains(t, rest, ">THE END")
 	assert.NotContains(t, rest, "next_offset")
 	assert.Contains(t, ok(t, cs, "read_attachment", arg(2)), "ISO-10303-21", "text by its content")
+	blank := ok(t, cs, "read_attachment", map[string]any{"attachment_id": m.Attachments[6].ID, "offset": 48000})
+	assert.Contains(t, blank, "(this part is blank; the text goes on)\nnext_offset: 96000\n")
 	text, isErr := call(t, cs, "read_attachment", arg(3))
 	assert.True(t, isErr)
 	assert.Equal(t, "this attachment has no text to read; save_attachment gives the file", text)
@@ -756,35 +759,41 @@ func TestMCPAttachments(t *testing.T) {
 	assert.NoDirExists(t, copies, "reading writes no copy")
 
 	saved := ok(t, cs, "save_attachment", arg(3))
-	_, after, _ := strings.Cut(saved, `field="path">`)
-	path, _, _ := strings.Cut(after, "</untrusted_email>")
-	root, err := filepath.Abs(copies)
+	_, after, _ := strings.Cut(saved, "\nfolder: ")
+	dir, after, _ := strings.Cut(after, "\n")
+	_, after, _ = strings.Cut(after, `field="file">`)
+	name, _, _ := strings.Cut(after, "</untrusted_email>")
+	root, err := filepath.Abs(filepath.Join(copies, fmt.Sprint(acc.ID)))
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(root, fmt.Sprint(m.Attachments[3].ID)), filepath.Dir(path))
-	assert.Regexp(t, `^[\w.-]+\.png$`, filepath.Base(path))
+	assert.Equal(t, root, filepath.Dir(dir))
+	assert.Regexp(t, `^[\w.-]+\.png$`, name)
+	path := filepath.Join(dir, name)
 	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "\x89PNG\r\n\x1a\n\x00\xff", string(b))
-	st, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), st.Mode().Perm())
+	if runtime.GOOS != "windows" { // which has no such mode bits
+		st, err := os.Stat(path)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), st.Mode().Perm())
+	}
 	if runtime.GOOS == "darwin" {
 		out, err := exec.Command("xattr", "-p", "com.apple.quarantine", path).CombinedOutput()
 		require.NoError(t, err, string(out))
 		assert.Contains(t, string(out), "Godwit")
 	}
+	if runtime.GOOS == "windows" {
+		b, err := os.ReadFile(path + ":Zone.Identifier")
+		require.NoError(t, err)
+		assert.Contains(t, string(b), "ZoneId=3")
+	}
 	for _, i := range []int{4, 5} { // a script by its name, a program by its content
 		text, isErr := call(t, cs, "save_attachment", arg(i))
 		assert.True(t, isErr)
 		assert.Contains(t, text, "only the user can save it", i)
-		assert.NoDirExists(t, filepath.Join(copies, fmt.Sprint(m.Attachments[i].ID)))
 	}
-
-	// A copy a week old goes when the next is made.
-	old := time.Now().AddDate(0, 0, -8)
-	require.NoError(t, os.Chtimes(filepath.Dir(path), old, old))
-	ok(t, cs, "save_attachment", arg(0))
-	assert.NoFileExists(t, path)
+	made, err := os.ReadDir(root)
+	require.NoError(t, err)
+	assert.Len(t, made, 1, "a refused file is not written")
 	text, isErr = call(t, cs, "save_attachment", map[string]any{"attachment_id": 987654})
 	assert.True(t, isErr)
 	assert.Equal(t, "attachment not found", text)

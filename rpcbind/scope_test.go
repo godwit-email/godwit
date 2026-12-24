@@ -382,6 +382,7 @@ func TestMCPScopeHidesOtherAccounts(t *testing.T) {
 	settings.MCPSend = core.MCPSendConfirm
 	must(t)(e.Svc.SetSettings(ctx, settings))
 	assert.NoDirExists(t, filepath.Join(e.DataDir, "mcp-files"), "no attachment outside the scope copied")
+	assert.Zero(t, cacheFiles(e.DataDir), "nor downloaded")
 	assert.Equal(t, before, drafts(), "nothing written to B's and C's drafts")
 	assert.Empty(t, e.Sent(b.ID))
 	assert.Empty(t, e.Sent(c.ID))

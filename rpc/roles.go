@@ -21,10 +21,12 @@ const (
 // services, or decides approvals.
 // AttachmentText and SaveAttachmentCopy read one attachment of a message in
 // the scope, downloading it from the user's own mail server if it is not on
-// this device; that is their only network traffic. The first returns its text;
-// the second writes a copy into Godwit's own folder, under a name and path
-// core picks, never one the program names, refuses programs, scripts and
-// installers, and writes an audit row.
+// this device; that is their only network traffic, and what it brings goes into
+// the attachment cache like the user's own downloads. The first returns its
+// text, read by a process of its own; the second writes a copy into Godwit's
+// own folder, under a name and path core picks, never one the program names,
+// refuses the known kinds of programs, scripts and installers, and writes an
+// audit row. Making a copy may delete the oldest ones, never anything else.
 // AddAttachmentAt only with inline: it reads the file at a path the program
 // names into a draft as an image for its body, and only a png, jpeg, gif or
 // webp (sniffed, stored without its metadata); never any other file, and
