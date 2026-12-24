@@ -45,8 +45,16 @@ func TestModelCatalogFetch(t *testing.T) {
 // whatever its age: an Anthropic reply's max_tokens is the model's own.
 func TestModelCatalogRefetchesACacheWithoutOutputLimits(t *testing.T) {
 	var hits atomic.Int32
+	// The second fetch waits here, so the cache is read before the refetch
+	// can replace it: without the gate a fast server wins that race.
+	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if hits.Add(1) > 1 {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
 			fmt.Fprint(w, `{"acme": {"api": "https://llm.acme.test/v1", "models": {"big": {"name": "Big One", "limit": {"context": 100000, "output": 20000}}}}}`)
 			return
 		}
@@ -64,6 +72,7 @@ func TestModelCatalogRefetchesACacheWithoutOutputLimits(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { s.Close() })
 	assert.False(t, s.catalog.Load().ListsOutput(), "the cache, at once")
+	close(release)
 	require.Eventually(t, func() bool { return s.catalog.Load().ListsOutput() }, 5*time.Second, 10*time.Millisecond, "fetched again at start")
 	assert.EqualValues(t, 2, hits.Load())
 }
