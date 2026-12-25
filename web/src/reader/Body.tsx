@@ -39,6 +39,8 @@ function readerShortcuts(binding: number, win: Window) {
     () => api.search(binding),
     () => api.save(binding),
     () => api.print(binding),
+    () => api.sidebar(binding),
+    (act) => api.act(binding, act),
   );
 }
 
