@@ -387,7 +387,7 @@ func TestProviderTiles(t *testing.T) {
 	p := h.openSettings("models")
 	h.see("test")
 	h.click("添加服务")
-	h.see("用你已有的 ChatGPT 或 SuperGrok 订阅登录，不需要 API Key。判断会由生成模型兼任。")
+	h.see("用你已有的 ChatGPT、Antigravity 或 SuperGrok 订阅登录，不需要 API Key。判断会由生成模型兼任。")
 	if f := p.models.form; f.provider != core.ProviderChatGPT || h.tt.HasText("Anthropic") {
 		t.Fatalf("the subscription group opens first: form %+v", f)
 	}

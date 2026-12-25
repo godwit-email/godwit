@@ -52,6 +52,7 @@ type modelsView struct {
 // modelForm edits one service (id 0: a new one). A result for a form that
 // has been replaced since leaves the new one alone.
 type modelForm struct {
+	setup                    *extView // only after accepting the risk notice for this form
 	id                       int64
 	title, slug              string // as saved
 	savedKind, savedJudge    string // as saved: where a stored key may go
@@ -124,9 +125,13 @@ var providerURL = map[string]string{core.ProviderOpenAI: "https://api.openai.com
 	core.ProviderTypeSafe: "https://api.typesafe.ai/v1", core.ProviderOther: "",
 	core.ProviderChatGPT: core.ModelProviderURL(core.ProviderChatGPT), core.ProviderGrok: core.ModelProviderURL(core.ProviderGrok)}
 
+// Antigravity is a shortcut to the signed directory plugin (ADR 0033).
+// It never creates a model service or takes credentials.
+const antigravityPlugin = "antigravity"
+
 // providerGroups are the add dialog's tiles by group: subscriptions first, then API keys.
 var providerGroups = [][]string{
-	{core.ProviderChatGPT, core.ProviderGrok},
+	{core.ProviderChatGPT, core.ProviderGrok, antigravityPlugin},
 	{core.ProviderOpenAI, core.ProviderAnthropic, core.ProviderTypeSafe, core.ProviderOther},
 }
 
@@ -145,6 +150,8 @@ func svcProvider(p string) string {
 		return "TypeSafe"
 	case core.ProviderChatGPT:
 		return i18n.T("settings.models.preset.chatgpt")
+	case antigravityPlugin:
+		return "Antigravity"
 	case core.ProviderGrok:
 		return i18n.T("settings.models.preset.grok")
 	}
@@ -580,6 +587,18 @@ func (m *modelsView) cancelFlow(id string) {
 
 func (m *modelsView) cancelForm() {
 	if f := m.form; f != nil {
+		if e := f.setup; e != nil {
+			if e.loginFlow == antigravityPlugin {
+				e.loginCancel()
+			}
+			if e.detail == antigravityPlugin {
+				e.detail, e.detailOpen = "", false
+			}
+			if e.plugin == antigravityPlugin && (e.confirm == "login" || e.confirm == "plugin") {
+				e.confirm, e.open = "", false
+			}
+			f.setup = nil
+		}
 		f.signIn.Stop()
 		if f.flowID != "" {
 			m.cancelFlow(f.flowID)
