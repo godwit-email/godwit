@@ -190,6 +190,59 @@ func TestComposeSaveKeepsQuoteAndSignature(t *testing.T) {
 	assert.Equal(t, "<p>thanks</p>", ed)
 }
 
+func TestComposeReplyQuote(t *testing.T) {
+	for _, format := range []string{core.FormatHTML, core.FormatPlain} {
+		t.Run(format, func(t *testing.T) {
+			f := newFixture(t, coretest.WithoutAutoSync())
+			d := f.replyDraft(t)
+			f.c.Attach(1, d.ID)
+			st, err := f.page.Load(f.ctx(1))
+			require.NoError(t, err)
+			require.True(t, st.CanQuote)
+			changed, err := f.page.SetFormat(f.ctx(1), format, st.Revision)
+			require.NoError(t, err)
+			stale, err := f.page.SetQuote(f.ctx(1), false, st.Revision)
+			require.NoError(t, err)
+			require.True(t, stale.Conflict)
+			removed, err := f.page.SetQuote(f.ctx(1), false, changed.Revision)
+			require.NoError(t, err)
+			require.False(t, removed.Conflict)
+			assert.Empty(t, removed.Quote)
+			assert.Empty(t, removed.QuoteHTML)
+			edit := ComposeEdit{Body: "<p>thanks</p>", Subject: st.Subject, To: st.To, Revision: removed.Revision}
+			saved, err := f.page.Save(f.ctx(1), edit)
+			require.NoError(t, err)
+			require.False(t, saved.Conflict)
+			f.c.Release(1)
+			f.c.Attach(2, d.ID)
+			reopened, err := f.page.Load(f.ctx(2))
+			require.NoError(t, err)
+			assert.True(t, reopened.CanQuote)
+			assert.Empty(t, reopened.Quote)
+			assert.Contains(t, reopened.SignatureHTML, "Godwit")
+			restored, err := f.page.SetQuote(f.ctx(2), true, reopened.Revision)
+			require.NoError(t, err)
+			assert.Contains(t, restored.Quote, "the plan")
+			assert.Equal(t, format == core.FormatPlain, restored.QuoteHTML == "")
+			edit.Revision = restored.Revision
+			saved, err = f.page.Save(f.ctx(2), edit)
+			require.NoError(t, err)
+			assert.Contains(t, f.stored(t, d.ID).HTML, "the plan")
+			removed, err = f.page.SetQuote(f.ctx(2), false, saved.Revision)
+			require.NoError(t, err)
+			sent, err := f.page.Send(f.ctx(2), removed.Revision, "", 0)
+			require.NoError(t, err)
+			require.True(t, sent.Sent)
+			msg, err := mail.Parse(f.queuedRaw(t, d.ID))
+			require.NoError(t, err)
+			assert.Contains(t, msg.Text, "thanks")
+			assert.Contains(t, msg.Text, "Godwit")
+			assert.NotContains(t, msg.Text+msg.HTML, "the plan")
+			assert.NotEmpty(t, msg.InReplyTo)
+		})
+	}
+}
+
 func TestComposeStaleRevisionConflicts(t *testing.T) {
 	f := newFixture(t)
 	d := f.draft(t, "new", 0)
@@ -289,7 +342,7 @@ func TestComposeBoundSurface(t *testing.T) {
 	sort.Strings(names)
 	assert.Equal(t, []string{"AddAttachments", "AddImage", "AliasOptions", "Answer", "Ask", "AttachDropped", "CheckCited", "Closed", "ConfirmFrom", "Decide", "DecideAll", "DecideWithArgs", "Editing", "Finish", "Follow", "Latest", "Load",
 		"Models", "NewAlias", "OpenAttachment", "OpenCited", "OpenLink", "OpenModels", "OpenPGPMissing", "PopupMenu", "RemoveAttachment", "Review", "Rewrite", "Save", "SearchContacts", "SearchMail", "Send", "SendLater", "SetAccount", "SetAlias",
-		"SetFormat", "SetFrom", "SetModel", "SetOpenPGP", "SetSignature", "Skill", "Stop", "TitleBar", "Toast", "Undo", "WitInfo"}, names)
+		"SetFormat", "SetFrom", "SetModel", "SetOpenPGP", "SetQuote", "SetSignature", "Skill", "Stop", "TitleBar", "Toast", "Undo", "WitInfo"}, names)
 }
 
 func ptr[T any](v T) *T { return &v }

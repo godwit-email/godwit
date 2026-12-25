@@ -94,10 +94,15 @@ func (p *settingsPage) signaturesView() {
 		})
 	}
 	pageHeading(i18n.T("settings.signatures"), i18n.T("settings.signatures.sub"), add...)
+	omitQuote := func() {
+		kit.FieldWith(kit.FieldOpts{Horizontal: true, Switch: live.Sig(&p.st.OmitReplyQuote)}, i18n.T("settings.compose.omit_reply_quote"), i18n.T("settings.compose.omit_reply_quote.help"), "", nil)
+	}
 	if len(sigs) == 0 {
 		emptyCard(kit.EmptyOpts{Icon: "quill-pen", Title: i18n.T("settings.signatures.empty.title"), Desc: i18n.T("settings.signatures.empty.desc"), Actions: func() {
 			kit.EmptyAction(i18n.T("settings.signatures.new"), kit.ButtonOpts{}).OnClick(live.H(p.newSignature))
 		}})
+		live.Prepare(p.syncSettings)
+		settingsSection(i18n.T("settings.signatures.options"), "", omitQuote)
 		return
 	}
 	var rows []func()
@@ -141,7 +146,7 @@ func (p *settingsPage) signaturesView() {
 			cur := cmp.Or(p.st.ComposeFormat, core.FormatHTML)
 			return settingPick(i18n.T("settings.compose.format"), &cur, formatOptions(), func() { p.st.ComposeFormat = cur })
 		})
-	}, func() {
+	}, omitQuote, func() {
 		kit.FieldWith(kit.FieldOpts{Horizontal: true, Switch: live.Sig(&p.st.ReplyInKind)}, i18n.T("settings.compose.reply_in_kind"), i18n.T("settings.compose.reply_in_kind.help"), "", nil)
 	})
 }

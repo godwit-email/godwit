@@ -71,6 +71,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	in, _ := s.GetSettings(t.Context())
 	in.Theme, in.UILanguage, in.NoTranslate, in.DefaultModel = "dark", "zh-Hans", []string{"en", "fr"}, "svc/m"
 	in.UnreadOnAppIcon = false
+	in.OmitReplyQuote = true
 	in.JudgeThreshold = 0.83
 	in.ProxyMode = ProxyOff
 	_, err := s.SetSettings(t.Context(), in)

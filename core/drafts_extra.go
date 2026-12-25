@@ -126,6 +126,39 @@ func (s *Service) setDraftFrom(ctx context.Context, id, accountID, identityID, r
 	return s.resign(ctx, id, revision, sig, from)
 }
 
+// SetDraftQuote removes or restores the original message in a reply.
+// Keep the source ID for threading. Never take replacement HTML or a source
+// ID from the page, and never change a different revision.
+func (s *Service) SetDraftQuote(ctx context.Context, id int64, include bool, revision int64) (Draft, error) {
+	d, err := s.GetDraft(ctx, id)
+	if err != nil {
+		return Draft{}, err
+	}
+	if d.Revision != revision || revision <= 0 {
+		return Draft{}, ErrStaleDraft
+	}
+	if d.Mode != "reply" && d.Mode != "reply_all" {
+		return Draft{}, errors.New("only replies can change the quoted message")
+	}
+	ed, quote, sig := mail.SplitDraft(d.HTML)
+	if include == (quote != "") {
+		return d, nil
+	}
+	if !include {
+		d.HTML = mail.JoinDraft(ed, "", sig)
+		return s.saveDraft(ctx, d)
+	}
+	// The sending account can differ from the one that received the source.
+	rows, err := s.db.Query(ctx, "SELECT m.account_id FROM messages m WHERE m.id = ? AND "+s.accessScope(ctx).messages("m"), d.SourceMessageID)
+	if err != nil {
+		return Draft{}, err
+	}
+	if len(rows.Values) == 0 {
+		return Draft{}, fmt.Errorf("message %d not found", d.SourceMessageID)
+	}
+	return s.populateQuote(ctx, d, store.Int(rows.Values[0][0]))
+}
+
 // SetDraftSignature puts signature signatureID in the body in place of the
 // one it has, whatever the account sends it: 0 leaves the draft without one.
 // The account, its 发件身份 and the rest stay, and the revision grows by one.

@@ -168,9 +168,9 @@ func nullID(id int64) any {
 }
 
 // NewDraft starts and saves a draft. reply and reply_all address the source's
-// sender (and everyone, for reply_all) and quote it; forward quotes it and copies
-// its non-inline attachments, downloading them if needed. The account signature
-// ends the body.
+// sender (and everyone, for reply_all) and quote it by default. A forward copies
+// the original and its non-inline attachments, downloading them if needed.
+// The account signature ends the body.
 func (s *Service) NewDraft(ctx context.Context, accountID int64, mode string, sourceMessageID int64) (Draft, error) {
 	if mode == "new" { // a new draft has no source, so an unused ID must not decide its audit
 		sourceMessageID = 0
@@ -197,8 +197,13 @@ func (s *Service) NewDraft(ctx context.Context, accountID int64, mode string, so
 		return Draft{}, err
 	}
 	if mode == "reply" || mode == "reply_all" || mode == "forward" {
-		if _, err := s.copyQuoteImages(ctx, d, accountID); err != nil {
-			return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+		// An omitted quote must not come back through image copying. A
+		// plain reply would attach quoted images as ordinary files.
+		_, quote, _ := mail.SplitDraft(d.HTML)
+		if mode == "forward" || (quote != "" && d.Format != FormatPlain) {
+			if _, err := s.populateQuote(ctx, d, accountID); err != nil {
+				return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+			}
 		}
 		if err := s.adoptSimpleLoginReply(ctx, d.ID, sourceMessageID); err != nil {
 			return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
@@ -273,11 +278,6 @@ func (s *Service) buildDraft(ctx context.Context, accountID int64, mode string, 
 				d.Format = FormatPlain
 			}
 		}
-		if d.Format == FormatPlain && orig.Text != "" {
-			text := *orig // a plain reply quotes the mail's own text, not its HTML made text
-			text.HTML = ""
-			orig = &text
-		}
 		from = replyIdentity(acc, ids, orig) // answered from the address it was sent to
 		d.SourceMessageID = sourceMessageID
 		if mode == "forward" {
@@ -292,10 +292,10 @@ func (s *Service) buildDraft(ctx context.Context, accountID int64, mode string, 
 			d.Subject = mail.ReplySubject(orig.Subject)
 		}
 		d.Subject = defuseRefs(d.Subject) // a reference planted in the mail would block sending the reply
-		// The marker blockquote only marks the quote (attribution line included)
-		// as read-only for Wit; it is styled away so the quote is not indented twice.
-		lang := cmp.Or(st.ReadingLanguage, st.UILanguage, s.opts.SystemLanguage)
-		d.HTML = `<p></p><blockquote data-godwit="quote" style="margin:0;padding:0;border:0">` + defuseRefs(mail.QuoteHTMLIn(orig, lang)) + "</blockquote>"
+		d.HTML = "<p></p>"
+		if mode == "forward" || !st.OmitReplyQuote {
+			d.HTML += s.draftQuote(orig, d.Format, st, nil)
+		}
 	}
 	if from != nil {
 		d.IdentityID, d.ReplyTo = from.ID, from.ReplyTo
@@ -623,7 +623,12 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 			format = store.Str(rows.Values[0][0])
 		}
 	}
+	var shown []string
 	if format == FormatPlain {
+		// Only images still in the user's text become files. In particular,
+		// a removed quote's inline images must not reappear as attachments.
+		ed, _, _ := mail.SplitDraft(d.HTML)
+		shown = mail.CIDs(ed)
 		d.HTML = plainDraft(d.HTML)
 	}
 	q, args := `UPDATE drafts SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, reply_to = ?, subject = ?,
@@ -635,8 +640,12 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 	}
 	// A plain body shows no image: the draft's images in the body become its
 	// files, sent as attachments, not dropped with the <img> that showed them.
-	rs, err := s.db.Transaction(ctx, []sqlite.Statement{{SQL: q, Args: args}, {SQL: `UPDATE draft_attachments SET cid = NULL
-		WHERE draft_id = ? AND cid IS NOT NULL AND changes() > 0 AND EXISTS (SELECT 1 FROM drafts WHERE id = ? AND format = ?)`, Args: []any{d.ID, d.ID, FormatPlain}}})
+	stmts := []sqlite.Statement{{SQL: q, Args: args}}
+	if len(shown) != 0 {
+		stmts = append(stmts, sqlite.Statement{SQL: `UPDATE draft_attachments SET cid = NULL
+			WHERE draft_id = ? AND changes() > 0 AND cid IN (SELECT value FROM json_each(?))`, Args: []any{d.ID, encodeList(shown)}})
+	}
+	rs, err := s.db.Transaction(ctx, stmts)
 	if err != nil {
 		return Draft{}, err
 	}

@@ -1412,6 +1412,18 @@ func tinyPNG(t *testing.T, shade uint8) string {
 	return base64.StdEncoding.EncodeToString(b.Bytes())
 }
 
+// Reply preferences also work for people who have never created a signature.
+func TestOmitReplyQuoteSetting(t *testing.T) {
+	h, _ := withAccount(t)
+	h.openSettings("signatures")
+	h.see("还没有签名")
+	h.click("回复时默认不引用原邮件")
+	h.until("reply quote omitted", func() bool {
+		st, err := h.env.Svc.GetSettings(t.Context())
+		return err == nil && st.OmitReplyQuote
+	})
+}
+
 // 签名: the empty state makes one and opens it; the list shows each with
 // its users and text; a row opens it.
 func TestSignaturesList(t *testing.T) {
@@ -1419,7 +1431,7 @@ func TestSignaturesList(t *testing.T) {
 	h.openSettings("signatures")
 	h.see("还没有签名")
 	if h.tt.HasText("在签名前加分隔线（-- ）") {
-		t.Error("the options show with no signature")
+		t.Error("the signature delimiter shows with no signature")
 	}
 	h.click("新建签名")
 	h.until("made and opened", func() bool { return strings.HasPrefix(h.app.route.Settings, "signature:") })
@@ -1439,6 +1451,7 @@ func TestSignaturesList(t *testing.T) {
 	if h.tt.HasText("Acme") {
 		t.Error("the preview shows more than two lines")
 	}
+	h.see("回复时默认不引用原邮件")
 	h.see("方便 Mutt、Thunderbird 这类客户端识别和折叠签名")
 	h.click("在签名前加分隔线（-- ）")
 	h.until("the delimiter is on", func() bool {

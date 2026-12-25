@@ -270,6 +270,8 @@ var hidden = map[string]bool{
 // testdata/ui_methods.txt. Every other non-hidden exported method reaches full
 // by default (testdata/full_methods.txt).
 var uiOnly = map[string]bool{
+	// Only the composer can restore a reply's quote from its source message.
+	"SetDraftQuote": true,
 	// Remote fetches for the interface's avatars and directory dialog.
 	"SenderAvatar": true, "ContactAvatar": true, "ContactAvatars": true, "ModelServiceAvatar": true, "PluginReadme": true,
 	// Progress streams for the interface's downloads and directory installs.

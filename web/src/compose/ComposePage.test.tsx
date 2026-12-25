@@ -18,6 +18,7 @@ vi.mock("@/mygo", () => ({
     latest: vi.fn(),
     setAccount: vi.fn(),
     setSignature: vi.fn(),
+    setQuote: vi.fn(),
     setOpenPGP: vi.fn(),
     openPGPMissing: vi.fn(),
     setFrom: vi.fn(),
@@ -184,6 +185,56 @@ async function pickAccount(email: string) {
   await userEvent.click(screen.getByRole("button", { name: "发件账户" }));
 }
 
+test("removes and restores the reply quote without replacing the editable body", async () => {
+  vi.mocked(api.load).mockResolvedValue({ ...state, canQuote: true, quoteHtml: "<p>Original</p>" });
+  const removed = { revision: 9, quote: "", updatedAt: state.updatedAt, conflict: false };
+  vi.mocked(api.setQuote)
+    .mockResolvedValueOnce(removed)
+    .mockResolvedValueOnce({
+      ...removed,
+      revision: 10,
+      quote: state.quote,
+      quoteHtml: "<p>Original</p>",
+    });
+  render(<ComposePage />);
+  const editor = await body();
+  fireEvent.change(editor, { target: { value: "Thanks!" } });
+  const show = "显示引用的原邮件（助手只读）";
+  await userEvent.click(screen.getByRole("button", { name: show }));
+  expect(api.setQuote).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "删除引用" }));
+  expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ body: "Thanks!" }));
+  expect(api.setQuote).toHaveBeenCalledWith(false, 8);
+  expect(screen.queryByTitle(show)).toBeNull();
+  expect(screen.queryByRole("button", { name: show })).toBeNull();
+  await userEvent.click(await screen.findByRole("button", { name: "恢复引用" }));
+  expect(api.setQuote).toHaveBeenLastCalledWith(true, 9);
+  expect(await screen.findByTitle(show)).toHaveAttribute(
+    "srcdoc",
+    expect.stringContaining("Original"),
+  );
+  expect(await body()).toBe(editor);
+  expect(editor).toHaveValue("Thanks!");
+  await userEvent.click(screen.getByRole("button", { name: "发送" }));
+  expect(api.send).toHaveBeenCalledWith(10, "", 0);
+});
+
+test("offers restoration for an unquoted reply and keeps the view unchanged on conflict", async () => {
+  vi.mocked(api.load).mockResolvedValue({ ...state, canQuote: true, quote: "" });
+  vi.mocked(api.setQuote).mockResolvedValue({
+    conflict: true,
+    revision: 0,
+    updatedAt: 0,
+    quote: "stale",
+  });
+  render(<ComposePage />);
+  await userEvent.click(await screen.findByRole("button", { name: "恢复引用" }));
+  expect(api.setQuote).toHaveBeenCalledWith(true, 7);
+  expect(screen.getByRole("alertdialog", { name: "草稿在别处被修改" })).toBeVisible();
+  expect(screen.getByText("恢复引用")).toBeInTheDocument();
+  expect(api.send).not.toHaveBeenCalled();
+});
+
 test("shows the sanitized quoted HTML and embedded images in an isolated preview", async () => {
   const quoteHtml = '<p style="color:red">Receipt</p><img src="data:image/png;base64,AAAA">';
   vi.mocked(api.load).mockResolvedValue({ ...state, quoteHtml });
@@ -191,6 +242,7 @@ test("shows the sanitized quoted HTML and embedded images in an isolated preview
   await body();
   await userEvent.click(screen.getByRole("button", { name: "显示引用的原邮件（助手只读）" }));
   const preview = screen.getByTitle("显示引用的原邮件（助手只读）");
+  expect(screen.queryByRole("button", { name: "删除引用" })).toBeNull();
   expect(preview.tagName).toBe("IFRAME");
   expect(preview).toHaveAttribute("sandbox", "");
   expect(preview.getAttribute("srcdoc")).toContain(quoteHtml);
