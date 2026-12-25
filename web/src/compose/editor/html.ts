@@ -1,4 +1,5 @@
 import type { Descendant, SlateEditor, TElement, TText, Value } from "platejs";
+import { borderCSS, borderStyle, cellColor, columnLayout, columnWidth } from "./table";
 
 // Removed with their content: anything that can load a resource or run, and form controls.
 const LOADERS =
@@ -35,27 +36,68 @@ function inSizeRange(v: string): boolean {
   return pt >= 9 && pt <= 36;
 }
 
+// Read only these properties, both from the inert document and from a Slate
+// fragment. Fragments go through toHTML before they reach sanitize.
+export function cellStyle(value: unknown): Record<string, string> {
+  const style: Record<string, string> = {};
+  if (!value || typeof value !== "object") return style;
+  const { backgroundColor, color, fontSize, fontWeight, textAlign, verticalAlign } =
+    value as Record<string, unknown>;
+  if (cellColor(backgroundColor)) style.backgroundColor = backgroundColor;
+  if (cellColor(color)) style.color = color;
+  if (typeof fontSize === "string" && inSizeRange(fontSize)) style.fontSize = fontSize;
+  if (typeof fontWeight === "string" && /^(normal|bold|[1-9]00)$/.test(fontWeight))
+    style.fontWeight = fontWeight;
+  if (typeof textAlign === "string" && /^(left|center|right|justify|start|end)$/.test(textAlign))
+    style.textAlign = textAlign;
+  if (typeof verticalAlign === "string" && /^(middle|bottom|baseline)$/.test(verticalAlign))
+    style.verticalAlign = verticalAlign;
+  return { ...style, ...borderStyle(value) };
+}
+
+function cellCSS(value: unknown) {
+  const style = { verticalAlign: "top", ...cellStyle(value) };
+  const properties = Object.entries(style)
+    .filter(([key]) => !key.startsWith("border"))
+    .map(([key, v]) => `${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${v}`);
+  return [borderCSS(style), "padding: 4px 8px", ...properties].join("; ");
+}
+
 /**
  * Parses html on an inert DOMParser document (no script runs, nothing loads) and returns its body
- * with every loader element removed and every attribute dropped but <a href> and safe font styles.
+ * with loaders removed and only links, safe font styles and cell formatting kept.
  * With images (an editor's load), an <img> whose src is IMAGE_SRC or CID_SRC stays, with its src only.
  */
 export function sanitize(html: string, images = false, tables = true): HTMLElement {
   const body = new DOMParser().parseFromString(html, "text/html").body;
   for (const el of body.querySelectorAll(LOADERS)) if (!(images && keptImage(el))) el.remove();
   for (const el of [...body.querySelectorAll("*")].reverse()) {
+    const cell = tables && (el.tagName === "TD" || el.tagName === "TH");
+    const col = tables && el.tagName === "COL";
+    const borderless = tables && el.tagName === "TABLE" && el.getAttribute("border") === "0";
+    const width =
+      (cell || col) && el instanceof HTMLElement
+        ? columnWidth(el.style.width || el.getAttribute("width") || "")
+        : undefined;
+    const cellText =
+      tables && (el.tagName === "FONT" || el.tagName === "SPAN") && el.closest("td,th");
+    if (el instanceof HTMLElement && (cell || cellText)) {
+      if (!el.style.color && el.hasAttribute("color"))
+        el.style.color = el.getAttribute("color") ?? "";
+      if (cell && !el.style.backgroundColor && el.hasAttribute("bgcolor"))
+        el.style.backgroundColor = el.getAttribute("bgcolor") ?? "";
+    }
     for (const a of [...el.attributes]) {
-      if (
-        tables &&
-        (el.tagName === "TD" || el.tagName === "TH") &&
-        (a.name === "rowspan" || a.name === "colspan") &&
-        validSpan(a.value)
-      )
-        continue;
+      if (col && a.name === "span" && validSpan(a.value)) continue;
+      if (cell && (a.name === "rowspan" || a.name === "colspan") && validSpan(a.value)) continue;
       if (a.name === "style" && el instanceof HTMLElement) {
         const fs = el.style.fontSize;
         const ff = el.style.fontFamily;
+        const styles = cell || cellText ? cellStyle(el.style) : {};
         el.removeAttribute("style");
+        if (cell) Object.assign(el.style, styles);
+        if (cellText && styles.color) el.style.color = styles.color;
+        if (cellText && styles.fontWeight) el.style.fontWeight = styles.fontWeight;
         if (inSizeRange(fs)) el.style.fontSize = fs;
         if (ff && SAFE_CSS_VALUE.test(ff)) el.style.fontFamily = ff;
         if (!el.getAttribute("style")) el.removeAttribute("style");
@@ -65,11 +107,16 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
         el.removeAttribute(a.name);
       }
     }
+    if (width) el.setAttribute("width", String(width));
+    if (tables && el instanceof HTMLTableElement) {
+      const cells = Array.from(el.rows).flatMap((row) => Array.from(row.cells));
+      // Keep the default grid only for tables without any border information.
+      if (borderless || cells.some((c) => c.style.borderTopStyle)) {
+        for (const c of cells) if (!c.style.borderTopStyle) c.style.border = "none";
+      }
+    }
     if (tables && TABLE_TAGS.has(el.tagName)) {
-      if (
-        (el.tagName === "TD" || el.tagName === "TH") &&
-        ![...el.children].some((c) => BLOCK.has(c.tagName))
-      ) {
+      if (cell && ![...el.children].some((c) => BLOCK.has(c.tagName))) {
         const p = el.ownerDocument.createElement("p");
         p.append(...el.childNodes);
         if (!p.hasChildNodes()) p.append(el.ownerDocument.createElement("br"));
@@ -190,6 +237,7 @@ function inline(n: Descendant): string {
     if (n.italic) s = `<em>${s}</em>`;
     if (n.bold) s = `<strong>${s}</strong>`;
     const style: string[] = [];
+    if (cellColor(n.cellColor)) style.push(`color: ${n.cellColor}`);
     if (typeof n.fontSize === "string" && SAFE_CSS_VALUE.test(n.fontSize)) {
       style.push(`font-size: ${esc(n.fontSize)}`);
     }
@@ -227,8 +275,16 @@ function block(n: Descendant): string {
   if (isText(n)) return para([n]);
   const inlineOnly = n.children.every(isInline);
   switch (n.type) {
-    case "table":
-      return `<table border="1" cellpadding="4" cellspacing="0" style="border-collapse: collapse"><tbody>${blocks(n.children)}</tbody></table>`;
+    case "table": {
+      const layout = columnLayout(n.colSizes);
+      const size = layout
+        ? `; table-layout: fixed; width: ${layout.width}px; word-break: break-word`
+        : "";
+      const cols = layout
+        ? `<colgroup>${layout.widths.map((px) => `<col width="${px}" style="width: ${px}px">`).join("")}</colgroup>`
+        : "";
+      return `<table border="0" cellpadding="4" cellspacing="0" style="border-collapse: collapse${size}">${cols}<tbody>${blocks(n.children)}</tbody></table>`;
+    }
     case "tr":
       return `<tr>${blocks(n.children)}</tr>`;
     case "td":
@@ -239,7 +295,7 @@ function block(n: Descendant): string {
         return validSpan(v) && Number(v) > 1 ? ` ${key}="${Number(v)}"` : "";
       };
       const body = inlineOnly ? para(n.children) : blocks(n.children);
-      return `<${n.type}${span("colspan")}${span("rowspan")} style="border: 1px solid #999; padding: 4px 8px; vertical-align: top">${body}</${n.type}>`;
+      return `<${n.type}${span("colspan")}${span("rowspan")} style="${cellCSS(n.cellStyle)}">${body}</${n.type}>`;
     }
     case "img": {
       const src = String(n.url ?? "");
