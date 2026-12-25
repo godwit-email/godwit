@@ -83,7 +83,8 @@ func (r *mcpSend) expired() bool { return time.Since(r.created) >= mcpSendTTL }
 // announces mcp_sends.changed; sent is false. 直接发送 queues the draft as Send does,
 // audited as an MCP send, unless a compose window has it
 // (ErrMCPSendComposing); sent is true. A revision other than the draft's is
-// ErrStaleDraft.
+// ErrStaleDraft. A draft with an attached file (not an image in its body) is
+// confirmed even under 直接发送.
 func (s *Service) RequestMCPSend(ctx context.Context, draftID, revision int64) (sent bool, err error) {
 	ctx, end, err := s.begin(ctx, 0)
 	if err != nil {
@@ -95,7 +96,20 @@ func (s *Service) RequestMCPSend(ctx context.Context, draftID, revision int64) (
 		return false, err
 	}
 	revision = max(revision, 0) // a negative one would mean any
-	switch level := cmp.Or(st.MCPSend, MCPSendConfirm); {
+	level := cmp.Or(st.MCPSend, MCPSendConfirm)
+	if level == MCPSendDirect { // a program can attach any file: the user sees it before it leaves
+		d, err := s.GetDraft(ctx, draftID)
+		if err != nil {
+			return false, err
+		}
+		if d.Revision != revision { // else a file attached meanwhile would pass unseen; send pins this revision
+			return false, ErrStaleDraft
+		}
+		if slices.ContainsFunc(d.Attachments, func(a DraftAttachment) bool { return a.ContentID == "" }) {
+			level = MCPSendConfirm
+		}
+	}
+	switch {
 	case level == MCPSendDirect:
 		if _, err := s.GetDraft(ctx, draftID); err != nil { // out of the scope (ADR 0045), or gone: whether a window has it is no one's business
 			return false, err

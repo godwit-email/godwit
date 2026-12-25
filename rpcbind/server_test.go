@@ -75,7 +75,7 @@ func cacheFiles(dataDir string) int {
 
 // The mcp role's whole surface, compared with every method of *core.Service.
 func TestMCPAllowlistContents(t *testing.T) {
-	want := []string{"CleanupBatches", "CleanupRecord", "DeleteMail", "FindMessagesByMessageID", "GetCleanupList", "GetDraft", "GetMessageText", "GetThread", "ListAccounts", "ListDrafts", "ListDraftsPage", "ListFolders",
+	want := []string{"AddAttachmentAt", "CleanupBatches", "CleanupRecord", "DeleteMail", "FindMessagesByMessageID", "GetCleanupList", "GetDraft", "GetMessageText", "GetThread", "ListAccounts", "ListDrafts", "ListDraftsPage", "ListFolders",
 		"ListIdentities", "ListMessages", "ListSimpleLoginAliases", "ListThreads", "NewDraft", "OpenCleanup", "OpenDraft", "OpenMessage", "ProposeCleanup", "RequestMCPSend", "SaveDraft", "SavedViews", "Search", "SearchContacts",
 		"SetDraftFrom", "SetDraftOpenPGP", "SetDraftSimpleLoginAlias", "SetThreadDeadline", "StorageUsage", "UndoCleanup", "ViewContents", "ViewGroupPage"}
 	newMode := []json.RawMessage{json.RawMessage(`1`), json.RawMessage(`"new"`), json.RawMessage(`0`)}
