@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.50.0](https://github.com/godwit-email/godwit/compare/v1.49.0...v1.50.0) (2026-12-25)
+
+
+### Features
+
+* **reader:** let WebKit darken mail where the system can ([#1216](https://github.com/godwit-email/godwit/issues/1216)) ([@baranwang](https://github.com/baranwang)) ([416bf29](https://github.com/godwit-email/godwit/commit/416bf29a727488ce5c2da107bb38c6a234cb9d71))
+
+
+### Bug Fixes
+
+* **app:** bring the badge back with the Dock icon ([#1209](https://github.com/godwit-email/godwit/issues/1209)) ([@baranwang](https://github.com/baranwang)) ([63d8fd6](https://github.com/godwit-email/godwit/commit/63d8fd6458de1e1cfb8dfb084a69f3057a1d9936))
+* **compose:** name the signature that is in the mail ([#1227](https://github.com/godwit-email/godwit/issues/1227)) ([@baranwang](https://github.com/baranwang)) ([6e676a5](https://github.com/godwit-email/godwit/commit/6e676a5f51274a5917ae2ee470935246bcea9138)), refs [#1226](https://github.com/godwit-email/godwit/issues/1226)
+* **reader:** keep !important in a mail's inline styles ([#1221](https://github.com/godwit-email/godwit/issues/1221)) ([@baranwang](https://github.com/baranwang)) ([269ee9e](https://github.com/godwit-email/godwit/commit/269ee9e5c3b38156a318b51df55f8de3881ad77c))
+* **storage:** treat a quota no mailbox has as none ([#1208](https://github.com/godwit-email/godwit/issues/1208)) ([@baranwang](https://github.com/baranwang)) ([fa9aee6](https://github.com/godwit-email/godwit/commit/fa9aee69fa7907f20c5b165cf579b1f00ee41d30))
+* **wit:** send a run's interrupt before what follows its approval ([#1217](https://github.com/godwit-email/godwit/issues/1217)) ([@baranwang](https://github.com/baranwang)) ([3da6bdb](https://github.com/godwit-email/godwit/commit/3da6bdb81589d80fa6fc5879b387d2ab48792779))
+
 ## [1.49.0](https://github.com/godwit-email/godwit/compare/v1.48.0...v1.49.0) (2026-12-22)
 
 
