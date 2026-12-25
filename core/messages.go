@@ -333,11 +333,17 @@ func viewOnlyCond(v View) (string, []any, error) {
 	}
 	switch {
 	case set != 1:
+	case v.InboxOnly && v.LabelID == 0:
+		return "", nil, errors.New("InboxOnly narrows a label's view only")
 	case v.LabelID != 0:
-		if v.AccountID != 0 {
-			return `m.account_id = ? AND ` + labelViewCond, []any{v.AccountID, v.LabelID}, nil
+		cond := labelViewCond
+		if v.InboxOnly {
+			cond += " AND " + inboxCond
 		}
-		return labelViewCond, []any{v.LabelID}, nil
+		if v.AccountID != 0 {
+			return `m.account_id = ? AND ` + cond, []any{v.AccountID, v.LabelID}, nil
+		}
+		return cond, []any{v.LabelID}, nil
 	case v.Unified == "inbox" && v.FolderID == 0:
 		return shownIn("(SELECT id FROM folders WHERE role = 'inbox')"), nil, nil
 	case v.Unified == "starred" && v.FolderID == 0:
