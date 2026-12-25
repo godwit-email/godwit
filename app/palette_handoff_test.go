@@ -128,18 +128,39 @@ func TestPaletteHandoffLeavesDraftsAndOutbox(t *testing.T) {
 	}
 }
 
-func TestPaletteViewAllRow(t *testing.T) {
+// ↵ on a search with several hits shows them, and only them, in the list;
+// Esc takes the filter off.
+func TestPaletteEnterFiltersList(t *testing.T) {
 	h, _ := invoices(t)
-	h.tt.Key(0, ui.KeyRight) // 邮件
 	h.typeText("invoice")
 	h.seePalette("邮件 · 4")
-	if h.tt.HasText("在邮件列表中查看全部 4 封") {
-		t.Fatal("the row with every hit shown")
-	}
-	h.tt.Key(ui.Ctrl|ui.Shift, ui.KeyTab) // 全部
-	h.click("在邮件列表中查看全部 4 封")
+	h.tt.Key(0, ui.KeyEnter)
 	p := h.app.mail
 	h.until("the list's search", func() bool { return !paletteShown(h) && p.searched && len(p.results) == 4 })
+	h.tt.Frame()
+	for range 2 {
+		h.tt.Key(0, ui.KeyDown)
+		h.tt.Frame()
+	}
+	h.until("a hit open from the arrows", func() bool { return p.openKey() != "" })
+	first := p.openKey()
+	h.tt.Key(0, ui.KeyDown)
+	h.until("↓ opens the next hit", func() bool { return p.openKey() != first })
+	h.tt.Key(0, ui.KeyEscape)
+	h.until("the filter off", func() bool { return !p.searched })
+}
+
+// A search with no hit leaves the keys to the box, to refine it.
+func TestPaletteNoHitKeepsBoxFocused(t *testing.T) {
+	h, _ := invoices(t)
+	h.typeText("nothingmatches")
+	h.see("没有找到「nothingmatches」")
+	h.tt.Key(ui.Cmd, ui.KeyEnter)
+	p := h.app.mail
+	h.until("the list's search", func() bool { return !paletteShown(h) && p.searched })
+	h.tt.Frame()
+	h.typeText("x")
+	h.until("typed in the box", func() bool { return p.query == "nothingmatchesx" })
 }
 
 // A / in a question to Wit stays text: no filter list takes it.
