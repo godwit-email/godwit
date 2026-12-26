@@ -361,7 +361,7 @@ func viewOnlyCond(v View) (string, []any, error) {
 	case v.Unified == "" && v.FolderID != 0:
 		return shownIn("(?)"), []any{v.FolderID}, nil
 	}
-	return "", nil, errors.New("view needs exactly one of FolderID, Unified (inbox, starred) or LabelID")
+	return "", nil, errors.New("view needs exactly one of FolderID, Unified (inbox, starred, junk, trash) or LabelID")
 }
 
 // ListMessages lists the view's messages as flat rows, newest first.

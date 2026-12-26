@@ -361,8 +361,9 @@ func (rules mailboxRules) threadMatch(inboxes, mode string) (string, []any) {
 }
 
 // listCond is the listQuery of view v: viewCond, plus a folder's
-// folderCond, an identity's mailbox (IdentityView) or the SimpleLogin
-// mailbox (SimpleLoginView, ADR 0053).
+// folderCond, an identity's mailbox (IdentityView), the SimpleLogin
+// mailbox (SimpleLoginView, ADR 0053), or every account's Junk or Trash, the
+// one ListFolders gives the role.
 func (s *Service) listCond(ctx context.Context, v View) (listQuery, error) {
 	if acc, alias, ok := simpleLoginViewOf(v); ok {
 		q, err := s.simpleLoginViewCond(ctx, acc, alias)
@@ -381,6 +382,10 @@ func (s *Service) listCond(ctx context.Context, v View) (listQuery, error) {
 		q.cond += " AND " + notPurgedCond
 		q.inThread += " AND " + notPurgedCond
 		return q, err
+	}
+	if v == (View{Unified: "junk"}) || v == (View{Unified: "trash"}) {
+		ids, err := s.roleFolderIDs(ctx, v.Unified)
+		return listQuery{cond: shownIn("("+placeholders(len(ids))+")") + " AND " + notPurgedCond, args: ids}, err
 	}
 	cond, args, err := viewCond(v)
 	if err != nil {

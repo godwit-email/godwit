@@ -116,9 +116,10 @@ func sidebarFolders(acc int64, fs []core.Folder) []sideFolder {
 }
 
 // Sidebar: the page switch; Compose; the unified views; the label and account
-// groups, each foldable; every account's drafts, the outbox and Scheduled
-// while they hold mail. It is made anew as what it shows changes
-// (sidebarKey): what sidebar reads as it is made goes in sidebarKey.
+// groups, each foldable; every account's drafts, the outbox, Scheduled, and
+// with several accounts their Junk and Trash, while they hold mail. It is
+// made anew as what it shows changes (sidebarKey): what sidebar reads as it
+// is made goes in sidebarKey.
 // The page switch sits outside so a refresh never drops a click on it.
 func (p *mailPage) Sidebar() {
 	p.a.sidebarHead()
@@ -158,6 +159,13 @@ func (p *mailPage) sidebar() {
 		}
 		if n := len(p.scheduled); n > 0 {
 			p.navItem("time", i18n.T("mail.scheduled"), core.View{Unified: "scheduled"}, n)
+		}
+		if len(a.accounts) > 1 { // one account's are its own rows; no count, as theirs
+			for _, role := range []string{"junk", "trash"} {
+				if n, _, _ := p.roleCounts(role); n > 0 {
+					p.navItem(folderIcons[role], i18n.T("mail.folder."+role), core.View{Unified: role}, 0)
+				}
+			}
 		}
 		ui.Box().Style(style.Height(th.Space(3.5)))
 		order := core.SidebarOrder(a.settings)
@@ -939,6 +947,9 @@ func (p *mailPage) canDropOnFolder(d mailDrag, f core.Folder) bool {
 	if !d.searched && d.fromView.Unified == "inbox" && f.Role == "inbox" {
 		return false
 	}
+	if !d.searched && f.Role != "" && f.Role == unifiedBin(d.fromView) {
+		return false
+	}
 	if p.a.unsupported(f.AccountID, backend.FeatureMove) != "" {
 		return false
 	}
@@ -991,7 +1002,7 @@ func (p *mailPage) dropLeavesView(d mailDrag, target core.Folder) bool {
 	if d.searched {
 		return false
 	}
-	if d.fromView.FolderID != 0 || d.fromView.Unified == "inbox" {
+	if d.fromView.FolderID != 0 || d.fromView.Unified == "inbox" || unifiedBin(d.fromView) != "" {
 		return true
 	}
 	if d.saved {
@@ -1005,9 +1016,10 @@ func (p *mailPage) dropOnFolder(d mailDrag, f core.Folder) {
 	p.spring.closeAll(p)
 	leaves := p.dropLeavesView(d, f)
 	if f.Role == "archive" {
-		// Only a folder view other than Inbox (a rescue from Trash, Junk or a
-		// custom folder) moves plainly; every other view archives as Archive does.
-		archiveIntent := d.saved || d.searched || d.fromView.FolderID == 0
+		// Only a folder view other than Inbox (a rescue from Trash, Junk, one
+		// account's or every one's, or a custom folder) moves plainly; every
+		// other view archives as Archive does.
+		archiveIntent := d.saved || d.searched || d.fromView.FolderID == 0 && unifiedBin(d.fromView) == ""
 		if !archiveIntent {
 			if src, ok := p.folder(d.fromView.FolderID); ok && src.Role == "inbox" {
 				archiveIntent = true
