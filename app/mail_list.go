@@ -879,7 +879,7 @@ func (p *mailPage) leavesView(op string) bool {
 	if p.searched {
 		return false
 	}
-	if p.view.FolderID != 0 {
+	if p.view.FolderID != 0 || unifiedBin(p.view) != "" {
 		role := p.currentFolderRole()
 		switch op {
 		case "delete":
@@ -891,11 +891,11 @@ func (p *mailPage) leavesView(op string) bool {
 				return false
 			}
 			// On Gmail / All-Mail accounts, archiving only strips INBOX and leaves
-			// messages in custom folders, Sent, Trash, and Junk.
-			if role != "inbox" && p.isAllMailAccount(p.accountOf(p.view.FolderID)) {
-				return false
-			}
-			return true
+			// messages in custom folders, Sent, Trash, and Junk; the unified
+			// Junk and Trash may hold such an account's.
+			return role == "inbox" || !slices.ContainsFunc(p.a.accounts, func(acc core.Account) bool {
+				return (p.view.FolderID == 0 || acc.ID == p.accountOf(p.view.FolderID)) && p.isAllMailAccount(acc.ID)
+			})
 		case "inbox":
 			return role != "inbox"
 		}
@@ -1092,7 +1092,7 @@ func (p *mailPage) currentFolderRole() string {
 	if f, ok := p.folder(p.view.FolderID); ok {
 		return f.Role
 	}
-	return ""
+	return unifiedBin(p.view)
 }
 
 // doAct does a row action to target, as a menu item or a key asks.
@@ -1242,6 +1242,15 @@ func localDrafts(acc int64) core.View {
 // allDrafts lists the drafts of every account but archives, newest first.
 var allDrafts = core.View{Unified: "drafts"}
 
+// unifiedBin is the role, junk or trash, whose folder of every account v
+// lists; "" for another view.
+func unifiedBin(v core.View) string {
+	if v == (core.View{Unified: "junk"}) || v == (core.View{Unified: "trash"}) {
+		return v.Unified
+	}
+	return ""
+}
+
 // accountStarred is the starred view of an account.
 func accountStarred(acc int64) core.View {
 	return core.View{Unified: "starred:" + strconv.FormatInt(acc, 10)}
@@ -1345,13 +1354,13 @@ func findFolder(folders map[int64][]core.Folder, id int64) (core.Folder, bool) {
 	return core.Folder{}, false
 }
 
-// inboxCounts is the unified inbox's total and unread message counts across
-// every account's inbox folder, including MailboxUnread (ADR 0052). ok is
-// false when no inbox folder has loaded yet.
-func (p *mailPage) inboxCounts() (total, unread int, ok bool) {
+// roleCounts is the total and unread message counts across every account's
+// folder of role: a unified view's, the inbox's including MailboxUnread (ADR
+// 0052). ok is false when no such folder has loaded yet.
+func (p *mailPage) roleCounts(role string) (total, unread int, ok bool) {
 	for _, fs := range p.folders {
 		for _, f := range fs {
-			if f.Role == "inbox" {
+			if f.Role == role {
 				total += f.Total
 				unread += f.Unread + f.MailboxUnread
 				ok = true
@@ -1365,7 +1374,7 @@ func (p *mailPage) inboxCounts() (total, unread int, ok bool) {
 // mailboxes of identities whose mail left their account's inbox (Mailbox
 // only), which the unified inbox keeps (ADR 0052).
 func (p *mailPage) inboxUnread() int {
-	_, unread, _ := p.inboxCounts()
+	_, unread, _ := p.roleCounts("inbox")
 	return unread
 }
 
@@ -1530,6 +1539,9 @@ func (p *mailPage) hasUnread() bool {
 		return p.inboxUnread() > 0
 	case v.Unified == "starred" || strings.HasPrefix(v.Unified, "starred:") || v.Unified == "outbox" || v.Unified == "scheduled":
 		return false
+	case unifiedBin(v) != "":
+		_, unread, _ := p.roleCounts(v.Unified)
+		return unread > 0
 	default:
 		if _, ok := draftsOf(p.folders, v); ok {
 			return false
@@ -1583,12 +1595,15 @@ func (p *mailPage) Title() (string, string) {
 	}
 	switch {
 	case v.Unified == "inbox":
-		if total, unread, ok := p.inboxCounts(); ok {
+		if total, unread, ok := p.roleCounts("inbox"); ok {
 			return i18n.T("mail.unified.inbox"), folderSub(total, unread, sel)
 		}
 		return i18n.T("mail.unified.inbox"), withSelected("", sel)
 	case v.Unified == "starred" || strings.HasPrefix(v.Unified, "starred:"):
 		return i18n.T("mail.unified.starred"), withSelected("", sel)
+	case unifiedBin(v) != "":
+		total, _, _ := p.roleCounts(v.Unified)
+		return i18n.T("mail.folder." + v.Unified), folderSub(total, 0, sel)
 	case v.Unified == "outbox":
 		return i18n.T("mail.outbox"), ""
 	case v.Unified == "scheduled":
@@ -2260,13 +2275,13 @@ func afterLayout[K comparable](key func() K, fn func()) {
 }
 
 // initialSyncing reports whether the current folder (or any account, in the
-// unified inbox) is still running a sync before its first completed sync.
+// unified inbox, Junk and Trash) is still running a sync before its first completed sync.
 func (p *mailPage) initialSyncing() bool {
 	if p.view.FolderID != 0 {
 		f, ok := p.folder(p.view.FolderID)
 		return ok && p.a.syncBusy(f.AccountID) && p.a.syncedAtBy[f.AccountID].IsZero()
 	}
-	if p.view.Unified == "inbox" {
+	if p.view.Unified == "inbox" || unifiedBin(p.view) != "" {
 		return slices.ContainsFunc(p.a.accounts, func(acc core.Account) bool {
 			return p.a.syncBusy(acc.ID) && p.a.syncedAtBy[acc.ID].IsZero()
 		})
@@ -2626,7 +2641,7 @@ func (p *mailPage) viewIcon() string {
 	if f, ok := p.folder(v.FolderID); ok {
 		return cmp.Or(folderIcons[f.Role], "folder")
 	}
-	return "inbox"
+	return cmp.Or(folderIcons[unifiedBin(v)], "inbox")
 }
 
 // noResults is the list of a search that found nothing: it offers Wit and a
@@ -2697,10 +2712,8 @@ func (p *mailPage) forgetListAvatars() {
 }
 
 func (p *mailPage) inJunkRow(it mailItem) bool {
-	if p.view.FolderID != 0 {
-		if f, ok := p.folder(p.view.FolderID); ok && f.Role == "junk" {
-			return true
-		}
+	if p.currentFolderRole() == "junk" {
+		return true
 	}
 	if !it.Thread {
 		if f, ok := p.folder(it.Msg.FolderID); ok && f.Role == "junk" {
@@ -3213,6 +3226,7 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 	}
 	a := p.a
 	acctOf, role, archive, inbox, junk := map[int64]int64{}, map[int64]string{}, map[int64]int64{}, map[int64]int64{}, map[int64]bool{}
+	bin := map[int64]int64{} // the unified Junk or Trash's folder of each account
 	for acc, fs := range p.folders {
 		for _, f := range fs {
 			acctOf[f.ID], role[f.ID] = acc, f.Role
@@ -3223,6 +3237,9 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 				inbox[acc] = f.ID
 			}
 			junk[acc] = junk[acc] || f.Role == "junk"
+			if f.Role != "" && f.Role == unifiedBin(v) {
+				bin[acc] = f.ID
+			}
 		}
 	}
 	targetAcc := acctOf[targetFolder]
@@ -3253,6 +3270,8 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 			return slices.ContainsFunc(labeled[m.ID], func(l core.AppliedLabel) bool { return l.LabelID == v.LabelID })
 		case v.Unified == "inbox":
 			return slices.ContainsFunc(m.FolderIDs, func(f int64) bool { return role[f] == "inbox" })
+		case unifiedBin(v) != "":
+			return slices.ContainsFunc(m.FolderIDs, func(f int64) bool { return role[f] == v.Unified })
 		case v.Unified == "starred":
 			return slices.Contains(m.Flags, `\Flagged`)
 		case strings.HasPrefix(v.Unified, "starred:"):
@@ -3321,7 +3340,7 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 				op = "star"
 			}
 		}
-		crossFolder := v.FolderID == 0 && !search
+		crossFolder := v.FolderID == 0 && unifiedBin(v) == "" && !search
 		for _, e := range msgs {
 			m := e.msg
 			if removes(op) && !inView(m) {
@@ -3411,7 +3430,7 @@ func (p *mailPage) batchView(v core.View, act string, rows []mailItem, anywhere,
 				}
 			}
 			if !search {
-				from = v.FolderID
+				from = cmp.Or(v.FolderID, bin[acc])
 			}
 			var undo core.ArchiveUndo
 			a.writes.Chain(fmt.Sprintf("account:%d", acc), func(ctx context.Context) (err error) {
