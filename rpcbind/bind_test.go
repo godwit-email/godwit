@@ -298,7 +298,8 @@ func TestWireCodesPinned(t *testing.T) {
 	pinned := map[string]error{
 		"plugin_exited": plugins.ErrNativeExited, "plugin_timeout": plugins.ErrTimeout, "plugin_abi": plugins.ErrNativeABI,
 		"redirect_port_busy": auth.ErrRedirectPortBusy,
-		"use_assist":         core.ErrUseAssist, "stale_approval": core.ErrStaleApproval, "too_large": core.ErrTooLarge, "link_ref": core.ErrLinkRef, "placeholder": core.ErrPlaceholder,
+		"use_assist":         core.ErrUseAssist, "stale_approval": core.ErrStaleApproval, "too_large": core.ErrTooLarge, "attachment_not_found": core.ErrAttachmentNotFound, "attachment_no_text": core.ErrAttachmentNoText,
+		"attachment_corrupt": core.ErrAttachmentCorrupt, "attachment_blocked": core.ErrAttachmentBlocked, "link_ref": core.ErrLinkRef, "placeholder": core.ErrPlaceholder,
 		"mask_kind": core.ErrMaskKind, "mask_reserved_kind": core.ErrMaskReservedKind, "mask_empty_match": core.ErrMaskEmptyMatch, "mask_too_many_rules": core.ErrMaskTooManyRules, "mask_too_many_allow": core.ErrMaskTooManyAllow,
 		"not_on_server_yet": core.ErrNotOnServerYet, "stale_draft": core.ErrStaleDraft, "not_program_draft": core.ErrNotProgramDraft, "not_server_draft": core.ErrNotServerDraft, "run_active": core.ErrRunActive, "security_scan_busy": core.ErrSecurityScanBusy, "security_scan_disabled": core.ErrSecurityScanDisabled, "not_synced": core.ErrNotSynced,
 		"compacting": core.ErrCompacting, "nothing_to_compact": core.ErrNothingToCompact, "draft_gone": core.ErrDraftGone,
