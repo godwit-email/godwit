@@ -3,7 +3,8 @@ import { Button } from "@/components/button";
 import type { ReviewBlock, ReviewOp, Review as ReviewT, ReviewToken } from "@/mygo";
 import type { T } from "@/shared/i18n";
 import { WitBanner } from "../Banner";
-import { CID_SRC, sanitize } from "../editor/html";
+import { CID_SRC, cellStyle, sanitize } from "../editor/html";
+import { canvasInk, paintCell, tablePaint, useTableCanvas } from "../editor/tablePaint";
 
 /** The panel card's line for a review: how many changes, or how much was rewritten. */
 export function reviewSummary(r: ReviewT, t: T): string {
@@ -15,8 +16,21 @@ export function reviewSummary(r: ReviewT, t: T): string {
 }
 
 // Images in a review may refer only to images already in the draft.
-function inert(html: string, images?: Record<string, string>): string {
+function inert(html: string, background: number, images?: Record<string, string>): string {
   const body = sanitize(html, !!images);
+  // Only this display copy gets theme overrides. Links remain inert.
+  for (const table of body.querySelectorAll("table")) table.className = tablePaint;
+  for (const cell of body.querySelectorAll<HTMLElement>("td,th")) {
+    const style = cellStyle(cell.style);
+    paintCell(style, background);
+    for (const [key, value] of Object.entries(style)) {
+      if (key.startsWith("--")) cell.style.setProperty(key, value);
+      else Object.assign(cell.style, { [key]: value });
+    }
+  }
+  for (const run of body.querySelectorAll<HTMLElement>("td span,th span")) {
+    if (run.style.color) run.style.color = canvasInk(run.style.color, background);
+  }
   for (const img of body.querySelectorAll("img")) {
     const src = img.getAttribute("src") ?? "";
     const url = CID_SRC.test(src) && images?.[src.slice("cid:".length)];
@@ -25,7 +39,7 @@ function inert(html: string, images?: Record<string, string>): string {
   }
   for (const a of body.querySelectorAll("a")) {
     const s = body.ownerDocument.createElement("span");
-    s.className = "text-primary underline";
+    s.className = a.closest("td,th") ? "underline" : "text-primary underline";
     s.append(...a.childNodes);
     a.replaceWith(s);
   }
@@ -53,12 +67,13 @@ export function Static({
   className?: string;
   caret?: boolean;
 }) {
+  const background = useTableCanvas();
   return (
     <section
       aria-label={label}
       className={`${className} ${caret ? CARET : ""} leading-[1.75] [&>*+*]:mt-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6`}
       // biome-ignore lint/security/noDangerouslySetInnerHtml: inert() sanitizes the HTML, resolves draft images, and disables links
-      dangerouslySetInnerHTML={{ __html: inert(html, images) }}
+      dangerouslySetInnerHTML={{ __html: inert(html, background, images) }}
     />
   );
 }

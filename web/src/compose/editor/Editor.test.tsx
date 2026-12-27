@@ -2,6 +2,7 @@ import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-l
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { SignatureEditor } from "@/signature/Signature";
+import { Static } from "../review/Review";
 import { Editor, type EditorHandle } from "./Editor";
 
 // jsdom lacks isContentEditable, which Slate checks on every event target.
@@ -173,7 +174,9 @@ describe("Editor", () => {
         expect(b.style.borderTop).toBe(`${width} solid ${black}`);
         expect(b.style.borderLeftStyle).toBe("none");
         if (app === "Excel") {
-          expect(b.style.borderBottom).toBe("1pt solid blue");
+          expect(b.style.borderBottom).toBe(
+            root === box ? "1pt solid var(--compose-table-ink, blue)" : "1pt solid blue",
+          );
           expect(b.style.borderRight).toBe("1pt solid green");
           expect(a.style.backgroundColor).toBe("");
         } else {
@@ -213,6 +216,47 @@ describe("Editor", () => {
     expect(onChange.mock.calls.length).toBe(n);
     act(() => box.blur());
     expect(onFocusChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("adapts low-contrast ink to the active dark palette in the editor and static preview", async () => {
+    const html = `<table><tr><td style="color:#0a0a0a;border:1pt solid #222"><span style="color:navy">Dark</span></td>
+      <td style="color:red">Red</td>
+      <td style="background:#a1a1a1;color:black"><blockquote><p><a href="https://example.org">Quote</a></p></blockquote></td></tr></table>`;
+    const root = document.documentElement;
+    root.classList.add("dark");
+    root.style.setProperty("--background", "rgb(10 10 10 / 1)");
+    try {
+      const { box, onChange } = setup(html);
+      const preview = render(<Static html={html} />).container;
+      // Let Plate finish normalizing the initial value before switching palettes.
+      await act(async () => {});
+      const changes = onChange.mock.calls.length;
+      expect(preview.querySelector("a")).toBeNull();
+      for (const view of [box, preview]) {
+        const [gray, red, quote] = view.querySelectorAll("td");
+        expect(gray.style.color).toContain("--compose-table-ink");
+        expect(gray.style.borderLeft).toContain("--compose-table-ink");
+        expect(gray.querySelector("span[style*=color]")?.getAttribute("style")).toContain(
+          "--compose-table-ink",
+        );
+        expect(red.style.color).toBe("red");
+        expect(quote.style.color).toBe("black");
+        expect(quote.closest("table")).toHaveClass("[&_blockquote]:text-inherit!");
+      }
+      await act(async () => {
+        root.style.setProperty("--background", "rgb(43 42 41 / 1)");
+      });
+      await waitFor(() => {
+        for (const view of [box, preview])
+          expect(view.querySelectorAll("td")[1].style.color).toContain("--compose-table-ink");
+      });
+      expect(onChange).toHaveBeenCalledTimes(changes);
+    } finally {
+      await act(async () => {
+        root.classList.remove("dark");
+        root.style.removeProperty("--background");
+      });
+    }
   });
 
   it("adapts transparent black text and borders while keeping typed and reopened mail colors", async () => {

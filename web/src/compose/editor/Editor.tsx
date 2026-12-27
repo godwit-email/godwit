@@ -18,6 +18,7 @@ import type { T } from "@/shared/i18n";
 import { deserialize, fromHTML, offsetOf, toHTML, toText } from "./html";
 import { DraftImages, plugins, SafePastePlugin } from "./plugins";
 import { runFormat, Toolbar } from "./Toolbar";
+import { TableCanvas, useTableCanvas } from "./tablePaint";
 
 /** A ⌘K on a selection: the body's plain text (toText) and the selection's [start, end) in it. */
 export type CmdKSelection = {
@@ -104,7 +105,7 @@ const imageFiles = (d: DataTransfer | null) =>
  * draft's images show from `images` (cid → data: URL); image files pasted (without text) or dropped
  * go to `onImageFiles`, which adds them and calls `insertImages`.
  */
-export function Editor(props: {
+type EditorProps = {
   initial: string;
   readOnly: boolean;
   placeholder: string;
@@ -120,7 +121,18 @@ export function Editor(props: {
   onImageFiles?(files: File[]): void;
   /** Told whether the body has the focus (the Format menu acts only then). */
   onFocusChange?(on: boolean): void;
-}) {
+};
+
+export function Editor(props: EditorProps) {
+  const background = useTableCanvas();
+  return (
+    <TableCanvas.Provider value={background}>
+      <EditorContent {...props} />
+    </TableCanvas.Provider>
+  );
+}
+
+function EditorContent(props: EditorProps) {
   const { initial, readOnly, placeholder, onChange, onComposing, t, attach, onCmdK } = props;
   const { toolbarSlot, popover, ref, images, onImageFiles, onFocusChange } = props;
   const held = !!popover;
