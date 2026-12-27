@@ -34,11 +34,37 @@ export function columnLayout(value: unknown) {
   return { widths, width };
 }
 
+function logicalColumnCount(table: HTMLTableElement) {
+  const occupied = new Array<number>(maxColumns).fill(0);
+  let group: HTMLElement | null = null;
+  let count = 0;
+  let index = 0;
+  for (const row of table.rows) {
+    if (group !== row.parentElement) {
+      // Compose serializes all rows in one tbody. A span clipped by a source
+      // row group might occupy further columns after serialization.
+      if (occupied.some((end) => end > index)) return;
+      group = row.parentElement;
+    }
+    let column = 0;
+    for (const cell of row.cells) {
+      while (occupied[column] > index) column++;
+      const end = column + cell.colSpan;
+      if (end > maxColumns || cell.rowSpan === 0) return;
+      for (; column < end; column++) {
+        if (occupied[column] > index) return; // Overlapping spans have no reliable layout.
+        occupied[column] = index + cell.rowSpan;
+      }
+      count = Math.max(count, end);
+    }
+    index++;
+  }
+  return count;
+}
+
 export function readColumns(table: HTMLTableElement) {
-  const first = table.rows[0];
-  if (!first) return;
-  const count = Array.from(first.cells).reduce((n, c) => n + c.colSpan, 0);
-  if (count > maxColumns) return;
+  const count = logicalColumnCount(table);
+  if (!count) return;
   const widths: number[] = [];
   for (const col of table.querySelectorAll<HTMLTableColElement>(":scope > colgroup > col")) {
     if (widths.length + col.span > count) return;
@@ -57,6 +83,9 @@ export function readColumns(table: HTMLTableElement) {
 
 const sides = ["Top", "Right", "Bottom", "Left"] as const;
 type Edge = `border${(typeof sides)[number]}`;
+const borderProperties = sides.flatMap((side) =>
+  ["width", "style", "color"].map((part) => `border-${side.toLowerCase()}-${part}`),
+);
 
 // Use longhands so a shorthand, one edge, and four independent declarations
 // all follow the same path. Missing sides of a ruled cell stay unruled.
@@ -85,30 +114,46 @@ function readBorders(style: CSSStyleDeclaration) {
 
 // Excel puts gridlines in class rules and individual cell overrides inline. Parse the
 // rules without attaching the sheet, and keep only borders from simple class selectors.
+type BorderDeclaration = { order: number; value: string };
+
 export function classBorders(doc: Document) {
-  const classes = new Map<string, { order: number; css: string }[]>();
+  const classes = new Map<string, Map<string, BorderDeclaration>>();
   if (typeof CSSStyleSheet === "undefined" || !CSSStyleSheet.prototype.replaceSync) return classes;
   let order = 0;
   for (const style of doc.querySelectorAll("style")) {
+    if (!(style instanceof HTMLStyleElement)) continue;
+    const type = style.type.trim().toLowerCase();
+    const media = style.media.trim();
+    if ((type && type !== "text/css") || (media && !window.matchMedia?.(media).matches)) continue;
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(style.textContent ?? "");
     for (const rule of sheet.cssRules) {
       if (!(rule instanceof CSSStyleRule)) continue;
       const name = /^\.([\w-]+)$/.exec(rule.selectorText)?.[1];
       if (!name) continue;
-      const css = Array.from(rule.style)
-        .filter((prop) =>
-          /^border(?:-(?:top|right|bottom|left))?(?:-(?:color|style|width))?$/.test(prop),
-        )
-        .map((prop) => `${prop}:${rule.style.getPropertyValue(prop)};`)
-        .join("");
-      if (!css) continue;
-      const rules = classes.get(name) ?? [];
-      rules.push({ order: order++, css });
-      classes.set(name, rules);
+      // CSSOM expands shorthands. Store at most one declaration per longhand and
+      // keep its position so classes cascade in stylesheet order.
+      const declarations = classes.get(name) ?? new Map<string, BorderDeclaration>();
+      for (const prop of borderProperties) {
+        const value = rule.style.getPropertyValue(prop);
+        if (value) declarations.set(prop, { order, value });
+      }
+      if (declarations.size) classes.set(name, declarations);
+      order++;
     }
   }
   return classes;
+}
+
+export function classBorderCSS(rules: ReturnType<typeof classBorders>, names: DOMTokenList) {
+  const declarations = new Map<string, BorderDeclaration>();
+  for (const name of names) {
+    for (const [prop, declaration] of rules.get(name) ?? []) {
+      const previous = declarations.get(prop);
+      if (!previous || declaration.order > previous.order) declarations.set(prop, declaration);
+    }
+  }
+  return Array.from(declarations, ([prop, { value }]) => `${prop}:${value};`).join("");
 }
 
 export function borderStyle(value: object) {

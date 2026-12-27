@@ -4,6 +4,7 @@ import { createPlateEditor } from "platejs/react";
 import shared from "../../../../webui/testdata/selection.json?raw";
 import { fromHTML, offsetOf, safeHref, sanitize, toHTML, toText } from "./html";
 import { plugins, SafePastePlugin } from "./plugins";
+import { classBorders } from "./table";
 
 const editor = () => createPlateEditor({ plugins });
 const round = (s: string) => toHTML(fromHTML(editor(), s));
@@ -294,6 +295,70 @@ describe("paste", () => {
   ])("leaves an explicitly borderless table without a grid (%s)", (html) => {
     const out = paste({ html });
     expect(out.match(/border: none/g)).toHaveLength(2);
+    expect(round(out)).toBe(out);
+  });
+
+  it.each([
+    ['<style media="print">.cell{border:none}</style>', "rgb(153, 153, 153)"],
+    ['<style type="text/plain">.cell{border:none}</style>', "rgb(153, 153, 153)"],
+    [
+      '<style>.cell{border:1px solid blue}</style><style media="print">.cell{border:none}</style>',
+      "blue",
+    ],
+  ])("uses screen borders when pasted styles include %s", (styles, color) => {
+    const html = `${styles}<table border="1"><tr><td class="cell">A</td><td class="cell">B</td></tr></table>`;
+    const out = paste({ html });
+    const doc = new DOMParser().parseFromString(out, "text/html");
+    for (const cell of doc.querySelectorAll("td")) {
+      expect(cell.style.borderRightStyle).toBe("solid");
+      expect(cell.style.borderRightColor).toBe(color);
+    }
+    expect(round(out)).toBe(out);
+  });
+
+  it("keeps only the winning declarations of repeated and interleaved class borders", () => {
+    const styles = `<style>${".a{border:1pt solid windowtext}".repeat(250)}
+      .b{border-right:2px dashed red;border-bottom:2px dotted blue}
+      .a{border-right-color:green}</style>`;
+    const doc = new DOMParser().parseFromString(styles, "text/html");
+    expect(classBorders(doc).get("a")).toHaveProperty("size", 12);
+    const out = paste({
+      html: `${styles}<table><tr><td class="b a" style="border-left:none">A</td></tr></table>`,
+    });
+    const cell = new DOMParser().parseFromString(out, "text/html").querySelector("td");
+    expect(cell?.style.borderTop).toBe("1pt solid black");
+    expect(cell?.style.borderRight).toBe("2px dashed green");
+    expect(cell?.style.borderBottom).toBe("2px dotted blue");
+    expect(cell?.style.borderLeftStyle).toBe("none");
+  });
+
+  it.each([
+    '<tr><td width="100">A</td></tr><tr><td>B</td><td>C</td></tr>',
+    '<tr><td rowspan="2" width="100">A</td><td width="100">B</td></tr><tr><td width="100">C</td><td width="100">D</td></tr>',
+    '<thead><tr><th rowspan="2" width="80">A</th></tr></thead><tbody><tr><td width="80">B</td><td width="160">C</td></tr></tbody>',
+  ])("leaves incomplete column widths on auto layout (%s)", (rows) => {
+    const out = paste({ html: `<table>${rows}</table>` });
+    expect(out).not.toMatch(/<colgroup|table-layout: fixed/);
+    expect(round(out)).toBe(out);
+  });
+
+  it("keeps the full colgroup when the first row is shorter than later rows", () => {
+    const out = paste({
+      html: '<table><colgroup><col width="80"><col width="160"></colgroup><tr><td>A</td></tr><tr><td>B</td><td>C</td></tr></table>',
+    });
+    const doc = new DOMParser().parseFromString(out, "text/html");
+    expect(Array.from(doc.querySelectorAll("col"), (col) => col.width)).toEqual(["80", "160"]);
+    expect(doc.querySelector("table")?.style.width).toBe("240px");
+    expect(round(out)).toBe(out);
+  });
+
+  it("infers column widths from a complete later row across row groups", () => {
+    const out = paste({
+      html: '<table><thead><tr><th>A</th></tr></thead><tbody><tr><td width="80">B</td><td width="160">C</td></tr></tbody></table>',
+    });
+    const doc = new DOMParser().parseFromString(out, "text/html");
+    expect(Array.from(doc.querySelectorAll("col"), (col) => col.width)).toEqual(["80", "160"]);
+    expect(doc.querySelector("table")?.style.width).toBe("240px");
     expect(round(out)).toBe(out);
   });
 

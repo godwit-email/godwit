@@ -3,6 +3,7 @@ import {
   borderCSS,
   borderStyle,
   cellColor,
+  classBorderCSS,
   classBorders,
   columnLayout,
   columnWidth,
@@ -99,11 +100,7 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
         el.style.backgroundColor = el.getAttribute("bgcolor") ?? "";
     }
     if (cell && rules?.size) {
-      const css = [...el.classList]
-        .flatMap((name) => rules.get(name) ?? [])
-        .sort((a, b) => a.order - b.order)
-        .map((rule) => rule.css)
-        .join("");
+      const css = classBorderCSS(rules, el.classList);
       if (css) el.setAttribute("style", css + (el.getAttribute("style") ?? ""));
     }
     for (const a of [...el.attributes]) {
