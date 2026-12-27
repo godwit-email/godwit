@@ -363,6 +363,122 @@ func TestServerDraftChangedElsewhereServerNewer(t *testing.T) {
 	assert.Len(t, e.onServer(t, "Drafts"), 2)
 }
 
+// A server edit wins. The local backup must upload and send the same files
+// as the local draft, even when removing the quote left inline images on disk.
+func TestServerDraftConflictPlainImages(t *testing.T) {
+	for _, tc := range []struct {
+		mode        string
+		removeFirst bool
+	}{
+		{"reply", false}, {"reply", true},
+		{"reply_all", false}, {"reply_all", true},
+		{"forward", false},
+	} {
+		t.Run(fmt.Sprintf("%s/removeFirst=%t", tc.mode, tc.removeFirst), func(t *testing.T) {
+			e, src := twoQuoteImages(t)
+			source := e.rawOnServer(t, "INBOX")
+			require.Len(t, source, 1)
+			require.NoError(t, e.im.User.Create("Drafts", nil))
+			on := true
+			_, err := e.s.UpdateAccount(bg, e.acc.ID, AccountPatch{ServerDrafts: &on})
+			require.NoError(t, err)
+			e.sync(t)
+			d, err := e.s.NewDraft(bg, e.acc.ID, tc.mode, src)
+			require.NoError(t, err)
+			require.Len(t, mail.CIDs(d.HTML), 2)
+			requireDraftFiles(t, e.s, d, logo(t, 1), logo(t, 9))
+
+			var want [][]byte
+			if tc.removeFirst {
+				d, err = e.s.SetDraftQuote(bg, d.ID, false, d.Revision)
+				require.NoError(t, err)
+				// An explicit attachment and an image in the edited body
+				// both become ordinary files, unlike the removed images.
+				file, body := logo(t, 3), logo(t, 4)
+				_, err = e.s.AddAttachment(bg, d.ID, imageFile(t, "mine.png", file), false)
+				require.NoError(t, err)
+				a, err := e.s.AddAttachment(bg, d.ID, imageFile(t, "body.png", body), true)
+				require.NoError(t, err)
+				d, err = e.s.GetDraft(bg, d.ID)
+				require.NoError(t, err)
+				d.HTML = `<img src="cid:` + a.ContentID + `">` + d.HTML
+				want = [][]byte{file, body}
+			}
+			if tc.mode == "forward" {
+				d.To = []string{"carol@example.org"}
+				want = [][]byte{logo(t, 1), logo(t, 9)}
+			}
+			d.HTML = "<p>local edit</p>" + d.HTML
+			d.Format, d.Mode = FormatPlain, ""
+			d, err = e.s.SaveDraft(bg, d)
+			require.NoError(t, err)
+			if !tc.removeFirst && tc.mode != "forward" {
+				d, err = e.s.SetDraftQuote(bg, d.ID, false, d.Revision)
+				require.NoError(t, err)
+			}
+			check := func(p mail.Parsed) {
+				t.Helper()
+				assert.Contains(t, p.Text, "local edit")
+				assert.Equal(t, tc.mode == "forward", strings.Contains(p.Text, "original"))
+				var got [][]byte
+				for _, a := range p.Attachments {
+					assert.False(t, a.Inline)
+					assert.Empty(t, a.ContentID)
+					got = append(got, a.Data)
+				}
+				assert.ElementsMatch(t, want, got)
+			}
+			e.idle(t)
+			e.sync(t)
+			raw := e.rawOnServer(t, "Drafts")
+			require.Len(t, raw, 1)
+			check(parsed(t, raw[0]))
+			token := headerValue(raw[0], DraftIDHeader)
+			require.NotEmpty(t, token)
+			ch, cancel := e.s.bus.Subscribe()
+			defer cancel()
+			e.expungeAll(t, "Drafts")
+			e.put(t, "Drafts", foreignDraftEml("their@x", "theirs", time.Now().Add(time.Hour).Format(time.RFC1123Z), DraftIDHeader+": "+token))
+			e.sync(t)
+			evs := ofType(collect(ch), events.DraftConflict)
+			require.Len(t, evs, 1)
+			require.Equal(t, "server_newer", evs[0].Kind)
+			winner, err := e.s.GetDraft(bg, d.ID)
+			require.NoError(t, err)
+			require.Equal(t, "theirs", winner.Subject)
+			requireDraftFiles(t, e.s, winner, []byte("%PDF-1.4\n"))
+			other := e.rows(t, "SELECT id FROM drafts WHERE id <> ?", d.ID)
+			require.Len(t, other, 1)
+			backupID := store.Int(other[0][0])
+
+			e.idle(t)
+			raw = e.rawOnServer(t, "Drafts")
+			require.Len(t, raw, 2)
+			raw = slices.DeleteFunc(raw, func(b []byte) bool { return headerValue(b, DraftIDHeader) == token })
+			require.Len(t, raw, 1)
+			require.NotEmpty(t, headerValue(raw[0], DraftIDHeader))
+			check(parsed(t, raw[0]))
+			e.reopen(t)
+			backup, err := e.s.GetDraft(bg, backupID)
+			require.NoError(t, err)
+			require.Equal(t, tc.mode, backup.Mode)
+			require.Equal(t, FormatPlain, backup.Format)
+			require.Equal(t, mail.PlainText(d.HTML), mail.PlainText(backup.HTML))
+			require.Equal(t, src, backup.SourceMessageID)
+			t.Run("reopened", func(t *testing.T) {
+				requireDraftFiles(t, e.s, backup, want...)
+				for _, a := range backup.Attachments {
+					assert.Empty(t, a.ContentID)
+				}
+			})
+			sent := sentDraft(t, e, backup)
+			require.Empty(t, sent.HTML)
+			check(*sent)
+			require.Equal(t, source, e.rawOnServer(t, "INBOX"))
+		})
+	}
+}
+
 func TestServerDraftChangedElsewhereLocalNewer(t *testing.T) {
 	e := newServerDraftsEnv(t, true)
 	d, token := e.seenCopy(t)
