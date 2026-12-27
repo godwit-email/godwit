@@ -597,22 +597,25 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 		return Draft{}, err
 	}
 	inScope := s.accessScope(ctx).drafts("drafts")
-	format := d.Format
-	if format == "" { // kept: a plain draft's body still becomes text
-		rows, err := s.db.Query(ctx, "SELECT format FROM drafts WHERE id = ? AND "+inScope, d.ID)
+	format, mode := d.Format, ""
+	if format == "" || format == FormatPlain {
+		rows, err := s.db.Query(ctx, "SELECT format, mode FROM drafts WHERE id = ? AND "+inScope, d.ID)
 		if err != nil {
 			return Draft{}, err
 		}
 		if len(rows.Values) > 0 {
-			format = store.Str(rows.Values[0][0])
+			format = cmp.Or(format, store.Str(rows.Values[0][0]))
+			mode = store.Str(rows.Values[0][1])
 		}
 	}
 	var shown []string
 	if format == FormatPlain {
-		// Only images still in the user's text become files. In particular,
-		// a removed quote's inline images must not reappear as attachments.
-		ed, _, _ := mail.SplitDraft(d.HTML)
+		ed, quote, _ := mail.SplitDraft(d.HTML)
 		shown = mail.CIDs(ed)
+		// A forward passes on the original's images as files in plain text.
+		if mode == "forward" {
+			shown = append(shown, mail.CIDs(quote)...)
+		}
 		d.HTML = plainDraft(d.HTML)
 	}
 	q, args := `UPDATE drafts SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, reply_to = ?, subject = ?,

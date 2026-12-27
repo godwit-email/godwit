@@ -103,6 +103,67 @@ func TestOmitReplyQuote(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestPlainOutgoingQuotedImages(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode  string
+		startsPlain bool
+		wantFile    bool
+	}{
+		{name: "forward switched to plain", mode: "forward", wantFile: true},
+		{name: "forward starts plain", mode: "forward", startsPlain: true, wantFile: true},
+		{name: "reply switched to plain", mode: "reply"},
+		{name: "reply all switched to plain", mode: "reply_all"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			image := logo(t, 1)
+			e, id := quotedFixture(t, `<p>original</p><img src="cid:x">`, map[string][]byte{"x": image})
+			if tc.startsPlain {
+				st, err := e.s.GetSettings(bg)
+				require.NoError(t, err)
+				st.ComposeFormat = FormatPlain
+				_, err = e.s.SetSettings(bg, st)
+				require.NoError(t, err)
+			}
+			d, err := e.s.NewDraft(bg, e.acc.ID, tc.mode, id)
+			require.NoError(t, err)
+			require.Len(t, d.Attachments, 1)
+			if tc.startsPlain {
+				require.Equal(t, FormatPlain, d.Format)
+				require.Empty(t, d.Attachments[0].ContentID)
+				d.Format = "" // keep the stored format when saving recipients
+			} else {
+				require.Equal(t, FormatHTML, d.Format)
+				require.NotEmpty(t, d.Attachments[0].ContentID)
+				d.Format = FormatPlain
+			}
+			d.To = []string{"bob@example.org"}
+			d.Mode = "" // updates can omit the stored mode
+			d, err = e.s.SaveDraft(bg, d)
+			require.NoError(t, err)
+			require.NoError(t, e.s.Send(bg, d.ID))
+			e.clock.Advance(UndoSendWindow)
+			e.sync(t)
+			messages := e.smtp.Messages()
+			require.Len(t, messages, 1)
+			sent, err := mail.Parse(messages[0].Data)
+			require.NoError(t, err)
+			assert.Contains(t, sent.Text, "original")
+			assert.Empty(t, sent.HTML)
+			if tc.wantFile {
+				require.Len(t, sent.Attachments, 1)
+				a := sent.Attachments[0]
+				assert.False(t, a.Inline)
+				assert.Empty(t, a.ContentID)
+				assert.NotEmpty(t, a.Filename)
+				assert.Equal(t, "image/png", a.ContentType)
+				assert.Equal(t, image, a.Data)
+			} else {
+				assert.Empty(t, sent.Attachments)
+			}
+		})
+	}
+}
+
 func TestQuotedImagesMissingIsDropped(t *testing.T) {
 	requireQuoteDropsBad(t, `<img src="cid:x">`, nil)
 }
