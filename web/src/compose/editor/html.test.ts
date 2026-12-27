@@ -318,6 +318,39 @@ describe("paste", () => {
     expect(round(out)).toBe(out);
   });
 
+  it("imports cell decorations as editable underline marks, not links or raw CSS", () => {
+    const out = paste({
+      html: `<p style="text-decoration:underline">Outside</p>
+        <table><tr><td style="text-decoration:underline solid red">
+        <p>A<span style="text-decoration-line:none">B</span></p><p><em>C</em></p></td>
+        <td><span style="text-decoration-line:underline">D</span>E<font style="text-decoration-line:line-through">F</font></td>
+        <td style="text-decoration-line:underline"></td></tr></table>`,
+    });
+    expect(out).toContain("<p>xOutside</p>");
+    expect(out).toContain("<p><u>AB</u></p><p><em><u>C</u></em></p>");
+    expect(out).toContain("<p><u>D</u>EF</p>");
+    expect(out).not.toMatch(/<a |text-decoration|<u><br>/);
+    expect(round(out)).toBe(out);
+  });
+
+  it("lets the author edit and remove part of a pasted cell underline", () => {
+    const e = editor();
+    fromHTML(e, "<p>x</p>");
+    e.tf.select(e.api.end([]));
+    e.tf.insertData(
+      data({ html: '<table><tr><td style="text-decoration:underline">AB</td></tr></table>' }),
+    );
+    const start = e.api.start([1, 0, 0]);
+    e.tf.select({ ...start, offset: 1 });
+    e.tf.insertText("!");
+    expect(toHTML(e.children)).toContain("<u>A!B</u>");
+    e.tf.select({ anchor: start, focus: { ...start, offset: 2 } });
+    e.tf.toggleMark("underline");
+    const out = toHTML(e.children);
+    expect(out).toContain("<p>A!<u>B</u></p>");
+    expect(round(out)).toBe(out);
+  });
+
   // Real, redacted HTML clipboard samples from #1185. Both have seven logical
   // columns but no unmerged row from which the editor could infer their widths.
   describe.each([

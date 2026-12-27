@@ -101,7 +101,11 @@ function opaqueInk(value: string, backdrop: string) {
   return `rgb(${rgb.join(", ")})`;
 }
 
-function importCellColors(cell: HTMLElement) {
+function underlined(el: HTMLElement) {
+  return el.style.textDecorationLine.split(/\s+/).includes("underline");
+}
+
+function importCellText(cell: HTMLElement) {
   const ancestors: HTMLElement[] = [];
   for (let el: HTMLElement | null = cell; el; el = el.parentElement) {
     ancestors.push(el);
@@ -123,7 +127,13 @@ function importCellColors(cell: HTMLElement) {
   cell.removeAttribute("color");
   cell.removeAttribute("bgcolor");
 
-  function visit(node: Node, sourceColor: string, sourceBackground: string, marked: boolean) {
+  function visit(
+    node: Node,
+    sourceColor: string,
+    sourceBackground: string,
+    marked: boolean,
+    underline: boolean,
+  ) {
     if (node instanceof HTMLElement) {
       if (node.tagName === "TABLE") return;
       const color = foreground(node);
@@ -132,12 +142,22 @@ function importCellColors(cell: HTMLElement) {
         node.style.removeProperty("color");
         node.removeAttribute("color");
       }
+      // Decorations propagate across inline descendants, even those with
+      // text-decoration:none. Only the originating element can cancel its line.
+      const line = underline || underlined(node);
       for (const child of [...node.childNodes]) {
-        visit(child, color || sourceColor, behind || sourceBackground, marked || !!color);
+        visit(child, color || sourceColor, behind || sourceBackground, marked || !!color, line);
       }
       return;
     }
     if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) return;
+    // Use the existing editable mark, never a synthetic link or a cell-wide
+    // style that cannot be toggled off for an individual run.
+    if (underline) {
+      const u = cell.ownerDocument.createElement("u");
+      node.parentNode?.replaceChild(u, node);
+      u.append(node);
+    }
     const inherited = ink || "black";
     const explicit = marked && opaqueInk(sourceColor, backdrop);
     let color = explicit || inherited;
@@ -155,7 +175,8 @@ function importCellColors(cell: HTMLElement) {
     node.parentNode?.replaceChild(span, node);
     span.append(node);
   }
-  for (const child of [...cell.childNodes]) visit(child, fg, bg, false);
+  const line = underlined(cell);
+  for (const child of [...cell.childNodes]) visit(child, fg, bg, false, line);
 }
 
 /**
@@ -169,7 +190,7 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
     tables && body.querySelector("td,th") ? classBorders(body.ownerDocument) : undefined;
   for (const el of body.querySelectorAll(LOADERS)) if (!(images && keptImage(el))) el.remove();
   if (tables) {
-    for (const cell of body.querySelectorAll<HTMLTableCellElement>("td,th")) importCellColors(cell);
+    for (const cell of body.querySelectorAll<HTMLTableCellElement>("td,th")) importCellText(cell);
   }
   for (const el of [...body.querySelectorAll("*")].reverse()) {
     const cell = tables && (el.tagName === "TD" || el.tagName === "TH");
