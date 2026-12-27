@@ -186,8 +186,19 @@ async function pickAccount(email: string) {
 }
 
 test("removes and restores the reply quote without replacing the editable body", async () => {
-  vi.mocked(api.load).mockResolvedValue({ ...state, canQuote: true, quoteHtml: "<p>Original</p>" });
-  const removed = { revision: 9, quote: "", updatedAt: state.updatedAt, conflict: false };
+  vi.mocked(api.load).mockResolvedValue({
+    ...state,
+    canQuote: true,
+    canRemoveQuote: true,
+    quoteHtml: "<p>Original</p>",
+  });
+  const removed = {
+    revision: 9,
+    quote: "",
+    updatedAt: state.updatedAt,
+    conflict: false,
+    canQuote: true,
+  };
   vi.mocked(api.setQuote)
     .mockResolvedValueOnce(removed)
     .mockResolvedValueOnce({
@@ -218,6 +229,24 @@ test("removes and restores the reply quote without replacing the editable body",
   await userEvent.click(screen.getByRole("button", { name: "发送" }));
   expect(api.send).toHaveBeenCalledWith(10, "", 0);
 });
+
+test.each([false, true])(
+  "removes a quote whose source is gone (initially restorable: %s)",
+  async (canQuote) => {
+    vi.mocked(api.load).mockResolvedValue({ ...state, canQuote, canRemoveQuote: true });
+    vi.mocked(api.setQuote).mockResolvedValue({
+      revision: 8,
+      quote: "",
+      updatedAt: state.updatedAt,
+      conflict: false,
+    });
+    render(<ComposePage />);
+    await userEvent.click(await screen.findByRole("button", { name: "删除引用" }));
+    expect(api.setQuote).toHaveBeenCalledWith(false, 7);
+    expect(screen.queryByRole("button", { name: "删除引用" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "恢复引用" })).toBeNull();
+  },
+);
 
 test("offers restoration for an unquoted reply and keeps the view unchanged on conflict", async () => {
   vi.mocked(api.load).mockResolvedValue({ ...state, canQuote: true, quote: "" });

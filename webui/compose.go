@@ -317,9 +317,10 @@ func (p *ComposePage) Load(ctx context.Context) (ComposeState, error) {
 	}
 	out := ComposeState{SignatureHTML: sig, Signatures: sigs, Wit: wit, DraftID: d.ID, Accounts: accs, From: d.AccountID, Identity: d.IdentityID, Alias: aliasOf(accs, d), AppleRelay: d.AppleRelay, AppleRelayAlias: d.AppleRelayAlias, To: nz(d.To), Cc: nz(d.Cc), Bcc: nz(d.Bcc),
 		FromAddress: s.fromAddress, FromError: s.fromError, ReplyTo: d.ReplyTo, Subject: d.Subject, Body: pageBody(d, editable), Quote: quoteOf(d, s.quote),
-		CanQuote:    d.SourceMessageID != 0 && (d.Mode == "reply" || d.Mode == "reply_all"),
 		Attachments: attachments(d), Revision: d.Revision, Format: d.Format,
 		UpdatedAt: d.UpdatedAt.UnixMilli(), Theme: ThemeOf(st), Locale: i18n.Language(), FromProgram: d.FromProgram, OpenPGP: pgp}
+	out.CanRemoveQuote = d.Mode == "reply" || d.Mode == "reply_all"
+	out.CanQuote = out.CanRemoveQuote && d.SourceMessageID != 0
 	if !d.ScheduledFor.IsZero() {
 		out.ScheduledFor = d.ScheduledFor.UnixMilli()
 	}
@@ -640,6 +641,7 @@ type QuoteChange struct {
 	UpdatedAt int64  `json:"updatedAt"`
 	Quote     string `json:"quote"`
 	QuoteHTML string `json:"quoteHtml,omitempty"`
+	CanQuote  bool   `json:"canQuote,omitempty"`
 }
 
 // SetQuote removes or restores the original message in the calling window's reply.
@@ -662,7 +664,7 @@ func (p *ComposePage) SetQuote(ctx context.Context, include bool, revision int64
 		return QuoteChange{}, err
 	}
 	return QuoteChange{Revision: d.Revision, UpdatedAt: d.UpdatedAt.UnixMilli(),
-		Quote: quoteOf(d, s.quote), QuoteHTML: quoteHTMLOf(d, s.quote, images)}, nil
+		Quote: quoteOf(d, s.quote), QuoteHTML: quoteHTMLOf(d, s.quote, images), CanQuote: d.SourceMessageID != 0}, nil
 }
 
 // SetFormat saves the calling window's draft in format, core.FormatHTML or

@@ -449,6 +449,7 @@ function Compose({
   } | null>(null); // recipient key lookup result for the matching recipientsKey
   const [signature, setSignature] = useState(sigOf(state));
   const [quote, setQuote] = useState(state.quote);
+  const [canQuote, setCanQuote] = useState(state.canQuote);
   const [quoteHtml, setQuoteHtml] = useState(state.quoteHtml ?? "");
   const [showQuote, setShowQuote] = useState(false);
   const quoteColors = usePageColors();
@@ -589,6 +590,7 @@ function Compose({
       setPgp(l.openpgp);
       setSignature(sigOf(l));
       setQuote(l.quote);
+      if ("draftId" in l) setCanQuote(l.canQuote);
       setQuoteHtml(l.quoteHtml ?? "");
       setAttachments(l.attachments);
       if ("images" in l) addImages(l.images);
@@ -902,6 +904,7 @@ function Compose({
         if (!result.conflict) {
           flushSync(() => {
             setQuote(result.quote);
+            setCanQuote(result.canQuote);
             setQuoteHtml(result.quoteHtml ?? "");
             setShowQuote(!!result.quote);
             setSavedAt(fmt(new Date(result.updatedAt)));
@@ -1109,6 +1112,7 @@ function Compose({
         setPgp(l.openpgp);
         setSignature(sigOf(l));
         setQuote(l.quote);
+        setCanQuote(l.canQuote);
         setQuoteHtml(l.quoteHtml ?? "");
         setAttachments(l.attachments);
         addImages(l.images);
@@ -1203,7 +1207,7 @@ function Compose({
           dangerouslySetInnerHTML={{ __html: signature }}
         />
       )}
-      {(quote || state.canQuote) && (
+      {(quote || canQuote) && (
         <div className="mt-2 text-xs text-muted-foreground">
           <div className="-ml-2 flex flex-wrap items-center gap-x-1">
             {quote && (
@@ -1220,7 +1224,7 @@ function Compose({
                 {t("compose.quote.show")}
               </Button>
             )}
-            {state.canQuote && (
+            {(quote ? state.canRemoveQuote : canQuote) && (
               <Button
                 variant="ghost"
                 size="sm"

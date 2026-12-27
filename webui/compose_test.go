@@ -190,6 +190,51 @@ func TestComposeSaveKeepsQuoteAndSignature(t *testing.T) {
 	assert.Equal(t, "<p>thanks</p>", ed)
 }
 
+func TestComposeRemovesQuoteAfterSourceDeleted(t *testing.T) {
+	f := newFixture(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	f.e.Deliver(t, f.acc.ID, "Trash", coretest.Msg("Bob <bob@example.org>", f.acc.Email, "Plan", "the plan"))
+	folders, err := f.e.Svc.ListFolders(ctx, f.acc.ID)
+	require.NoError(t, err)
+	var trash int64
+	for _, folder := range folders {
+		if folder.Name == "Trash" {
+			trash = folder.ID
+		}
+	}
+	require.NotZero(t, trash)
+	page, err := f.e.Svc.ListMessages(ctx, core.View{FolderID: trash}, "", 10)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	src := page.Items[0].ID
+	d := f.draft(t, "reply", src)
+	d.HTML = "<p>typed</p>" + d.HTML
+	d, err = f.e.Svc.SaveDraft(ctx, d)
+	require.NoError(t, err)
+	require.NoError(t, f.e.Svc.DeleteForever(ctx, []int64{src}))
+	f.e.AdvanceClock(core.UndoPurgeWindow)
+	require.NoError(t, f.e.Svc.SyncNow(ctx, f.acc.ID))
+	d, err = f.e.Svc.GetDraft(ctx, d.ID)
+	require.NoError(t, err)
+	require.Zero(t, d.SourceMessageID)
+	f.c.Attach(1, d.ID)
+	st, err := f.page.Load(f.ctx(1))
+	require.NoError(t, err)
+	require.Contains(t, st.Quote, "the plan")
+	assert.True(t, st.CanRemoveQuote)
+	assert.False(t, st.CanQuote)
+	change, err := f.page.SetQuote(f.ctx(1), false, st.Revision)
+	require.NoError(t, err)
+	require.Empty(t, change.Quote)
+	assert.False(t, change.CanQuote)
+	_, err = f.page.SetQuote(f.ctx(1), true, change.Revision)
+	require.Error(t, err)
+	stored := f.stored(t, d.ID)
+	assert.Equal(t, change.Revision, stored.Revision)
+	assert.Contains(t, stored.HTML, "<p>typed</p>")
+	assert.NotContains(t, stored.HTML, "the plan")
+}
+
 func TestComposeReplyQuote(t *testing.T) {
 	for _, format := range []string{core.FormatHTML, core.FormatPlain} {
 		t.Run(format, func(t *testing.T) {
@@ -199,6 +244,7 @@ func TestComposeReplyQuote(t *testing.T) {
 			st, err := f.page.Load(f.ctx(1))
 			require.NoError(t, err)
 			require.True(t, st.CanQuote)
+			require.True(t, st.CanRemoveQuote)
 			changed, err := f.page.SetFormat(f.ctx(1), format, st.Revision)
 			require.NoError(t, err)
 			stale, err := f.page.SetQuote(f.ctx(1), false, st.Revision)
@@ -209,6 +255,7 @@ func TestComposeReplyQuote(t *testing.T) {
 			require.False(t, removed.Conflict)
 			assert.Empty(t, removed.Quote)
 			assert.Empty(t, removed.QuoteHTML)
+			assert.True(t, removed.CanQuote)
 			edit := ComposeEdit{Body: "<p>thanks</p>", Subject: st.Subject, To: st.To, Revision: removed.Revision}
 			saved, err := f.page.Save(f.ctx(1), edit)
 			require.NoError(t, err)
