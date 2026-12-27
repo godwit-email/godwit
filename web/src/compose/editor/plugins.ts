@@ -17,7 +17,7 @@ import { type AnyPluginConfig, createSlatePlugin, NodeApi } from "platejs";
 import { createPlatePlugin, PlateElement, type PlateElementProps } from "platejs/react";
 import React, { createContext, useContext } from "react";
 import { CID_SRC, cellStyle, deserialize, safeHref, spreadsheet, toHTML } from "./html";
-import { cellColor, columnLayout, readColumns } from "./table";
+import { cellColor, colorKey, columnLayout, readColumns } from "./table";
 
 /**
  * Owns paste and drop: nothing reaches Plate's parsers or Slate's fragment insert. A Slate
@@ -167,6 +167,10 @@ export const FontFamilyPlugin = createPlatePlugin({
   },
 });
 
+function canvasInk(color: string) {
+  return colorKey(color) === "000000" ? `var(--compose-table-ink, ${color})` : color;
+}
+
 // Spreadsheets also put different text colors inside a single cell.
 const CellColorPlugin = createPlatePlugin({
   key: "cellColor",
@@ -175,7 +179,7 @@ const CellColorPlugin = createPlatePlugin({
     node: ({ children, leaf }) =>
       React.createElement(
         "span",
-        { style: { color: cellColor(leaf.cellColor) ? leaf.cellColor : undefined } },
+        { style: { color: cellColor(leaf.cellColor) ? canvasInk(leaf.cellColor) : undefined } },
         children,
       ),
   },
@@ -195,10 +199,20 @@ function parseCell({ element, type }: { element: HTMLElement; type: string }) {
 
 function Cell(props: PlateElementProps) {
   const style = cellStyle(props.element.cellStyle);
-  // A spreadsheet can supply only black text or only a light fill. Complete
-  // the pair on the editor's dark canvas without changing the draft.
-  if (style.color && !style.backgroundColor) style.backgroundColor = "white";
-  if (style.backgroundColor && !style.color) style.color = "black";
+  // Explicit fills keep their source palette. Transparent cells can use the
+  // dark canvas foreground for black text and black lines without editing the model.
+  if (style.backgroundColor) {
+    style["--compose-table-ink"] = "initial";
+    style.color ??= "black";
+  } else {
+    if (style.color) style.color = canvasInk(style.color);
+    for (const edge of ["borderTop", "borderRight", "borderBottom", "borderLeft"]) {
+      style[edge] = style[edge]?.replace(
+        /^(\S+ \S+ )(.+)$/,
+        (_match, line, color) => line + canvasInk(color),
+      );
+    }
+  }
   return React.createElement(PlateElement, {
     ...props,
     as: props.element.type === "th" ? "th" : "td",
@@ -218,7 +232,7 @@ function Table(props: PlateElementProps) {
           ? { tableLayout: "fixed", width: layout.width, wordBreak: "break-word" }
           : undefined,
         className:
-          "border-collapse [&_td]:border [&_th]:border [&_td]:border-current/40 [&_th]:border-current/40 [&_td]:px-2 [&_th]:px-2 [&_td]:py-1 [&_th]:py-1 [&_th]:font-bold [&_th]:align-top [&_td]:align-top [&_p]:m-0",
+          "border-collapse dark:[--compose-table-ink:var(--foreground)] [&_a]:text-inherit! [&_td]:border [&_th]:border [&_td]:border-current/40 [&_th]:border-current/40 [&_td]:px-2 [&_th]:px-2 [&_td]:py-1 [&_th]:py-1 [&_th]:font-bold [&_th]:align-top [&_td]:align-top [&_p]:m-0",
       },
       layout &&
         React.createElement(

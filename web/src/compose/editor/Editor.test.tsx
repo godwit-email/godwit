@@ -91,7 +91,8 @@ describe("Editor", () => {
       '<table><tr><td style="color:black">A</td><td bgcolor="#ddd">B</td><td>C</td></tr></table>',
     );
     const [a, b, c] = box.querySelectorAll("td");
-    expect(a.style.backgroundColor).toBe("white");
+    expect(a.style.backgroundColor).toBe("");
+    expect(a.style.color).toBe("var(--compose-table-ink, black)");
     expect(b.style.color).toBe("black");
     expect(c.style.backgroundColor).toBe("");
     expect(c.style.color).toBe("");
@@ -167,15 +168,16 @@ describe("Editor", () => {
       const outgoing = new DOMParser().parseFromString(last(onChange), "text/html");
       for (const root of [box, outgoing]) {
         const [a, b] = root.querySelectorAll("td");
-        expect(a.style.borderRight).toBe(`${width} solid black`);
-        expect(b.style.borderTop).toBe(`${width} solid black`);
+        const black = root === box ? "var(--compose-table-ink, black)" : "black";
+        expect(a.style.borderRight).toBe(`${width} solid ${black}`);
+        expect(b.style.borderTop).toBe(`${width} solid ${black}`);
         expect(b.style.borderLeftStyle).toBe("none");
         if (app === "Excel") {
           expect(b.style.borderBottom).toBe("1pt solid blue");
           expect(b.style.borderRight).toBe("1pt solid green");
           expect(a.style.backgroundColor).toBe("");
         } else {
-          expect(b.style.borderRight).toBe("1pt solid black");
+          expect(b.style.borderRight).toBe(`1pt solid ${black}`);
         }
       }
       expect(outgoing.querySelector("style, td[class]")).toBeNull();
@@ -211,6 +213,43 @@ describe("Editor", () => {
     expect(onChange.mock.calls.length).toBe(n);
     act(() => box.blur());
     expect(onFocusChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("adapts transparent black text and borders while keeping typed and reopened mail colors", async () => {
+    const initial =
+      '<table><tr><td style="border:1px solid black"><p><span style="color:black">Black</span> ordinary <a href="https://example.com"><span style="color:blue">Link</span></a></p></td><td style="background:#ffc000;color:black"><span style="color:black">Filled</span></td></tr></table>';
+    const { box, onChange, unmount } = setup(initial);
+    const check = (root: HTMLElement) => {
+      const [clear, filled] = root.querySelectorAll("td");
+      expect(clear.style.backgroundColor).toBe("");
+      expect(clear.style.borderRight).toContain("--compose-table-ink");
+      expect(clear.querySelector("span[style*=color]")?.getAttribute("style")).toContain(
+        "--compose-table-ink",
+      );
+      expect(clear.querySelector("a")).toHaveTextContent("Link");
+      expect(clear.querySelector("a span[style*=color]")?.getAttribute("style")).toContain("blue");
+      expect(filled.style.getPropertyValue("--compose-table-ink")).toBe("initial");
+      expect(filled.style.color).toBe("black");
+    };
+    check(box);
+    await select(box, 4, 0);
+    const ev = new KeyboardEvent("keypress", {
+      key: "!",
+      charCode: 33,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(ev, "which", { value: 33 });
+    act(() => {
+      box.dispatchEvent(ev);
+    });
+    await waitFor(() => expect(last(onChange)).toContain("Blac!k"));
+    const saved = last(onChange);
+    expect(saved).toContain("border: 1px solid black");
+    expect(saved).toContain('color: black">Blac!k');
+    expect(saved).not.toContain("--compose-table-ink");
+    unmount();
+    check(setup(saved).box);
   });
 
   it("typing calls onChange with HTML", async () => {
