@@ -114,6 +114,7 @@ var table = []Error{
 	{Code: "signature_image", Err: core.ErrSignatureImage},
 	{Code: "signature_image_count", Err: core.ErrSignatureImageCount},
 	{Code: "inline_image", Err: core.ErrInlineImage},
+	{Code: "network_path", Err: core.ErrNetworkPath},
 	{Code: "signature_not_found", Err: core.ErrSignatureNotFound},
 	{Code: "signature_name", Err: core.ErrSignatureName},
 	{Code: "identity_not_found", Err: core.ErrIdentityNotFound},
