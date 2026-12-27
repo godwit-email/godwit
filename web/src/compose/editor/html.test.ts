@@ -480,12 +480,43 @@ describe("paste", () => {
     expect(out).toContain("border: 1px solid blue");
   });
 
+  it.each([".xl65, .xl66", "TD, th", "th, .xl66", ".xl65, td, .xl65"])(
+    "treats the simple border selector list %s like separate rules",
+    (selectors) => {
+      const out = paste({
+        html: `<style>${selectors}{border:.5pt solid windowtext}</style>
+        <table border="0"><tr><th class="xl65">A</th><td class="xl66" style="border-left:none">B</td></tr></table>`,
+      });
+      const [a, b] = new DOMParser()
+        .parseFromString(out, "text/html")
+        .querySelectorAll<HTMLElement>("th,td");
+      expect(a.style.border).toBe("0.5pt solid black");
+      expect(b.style.borderLeftStyle).toBe("none");
+      expect([b.style.borderTop, b.style.borderRight, b.style.borderBottom]).toEqual(
+        Array(3).fill("0.5pt solid black"),
+      );
+      expect(round(out)).toBe(out);
+    },
+  );
+
+  it("keeps grouped none over table hints without extracting classes from complex selectors", () => {
+    const out = paste({
+      html: `<style>td,TH {border:none!important} table.no :is(.x, .a, .b){border:3px solid red!important}</style>
+        <table border="1"><tr><td class="a">A</td><th>B</th></tr></table>`,
+    });
+    expect(out.match(/border: none/g)).toHaveLength(2);
+    expect(round(out)).toBe(out);
+  });
+
   it("keeps only the winning declarations of repeated and interleaved class borders", () => {
-    const styles = `<style>${".a{border:1pt solid windowtext}".repeat(250)}
+    const styles = `<style>${".a, .X{border:1pt solid windowtext}".repeat(250)}
       .b{border-right:2px dashed red;border-bottom:2px dotted blue}
       .a{border-right-color:green}</style>`;
     const doc = new DOMParser().parseFromString(styles, "text/html");
-    expect(classBorders(doc).get(".a")).toHaveProperty("size", 12);
+    const rules = classBorders(doc);
+    expect(rules.get(".a")).toHaveProperty("size", 12);
+    expect(rules.get(".X")).toHaveProperty("size", 12);
+    expect(rules.has(".x")).toBe(false);
     const out = paste({
       html: `${styles}<table><tr><td class="b a" style="border-left:none">A</td></tr></table>`,
     });

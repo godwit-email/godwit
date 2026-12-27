@@ -149,7 +149,7 @@ function readBorders(style: CSSStyleDeclaration) {
 }
 
 // Excel puts gridlines in class rules and individual cell overrides inline. Parse the
-// rules without attaching the sheet, and keep only borders from simple class selectors.
+// rules without attaching the sheet, and keep only borders from simple cell or class selectors.
 type BorderDeclaration = { order: number; value: string; important: boolean };
 
 function wins(next: BorderDeclaration, previous: BorderDeclaration) {
@@ -170,27 +170,49 @@ export function classBorders(doc: Document) {
       (media && !media.split(",").some((branch) => /^(all|screen)$/i.test(branch.trim())))
     )
       continue;
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(style.textContent ?? "");
+    let sheet: CSSStyleSheet;
+    try {
+      sheet = new CSSStyleSheet();
+      sheet.replaceSync(style.textContent ?? "");
+    } catch {
+      // Keep inline borders and other sheets even if this sheet cannot be parsed.
+      continue;
+    }
     for (const rule of sheet.cssRules) {
       if (!(rule instanceof CSSStyleRule)) continue;
-      const name = /^(?:\.[\w-]+|td|th)$/.exec(rule.selectorText)?.[0];
-      if (!name) continue;
-      // CSSOM expands shorthands. Store at most one declaration per longhand and
-      // keep its position so classes cascade in stylesheet order.
-      const declarations = classes.get(name) ?? new Map<string, BorderDeclaration>();
+      // Validate the whole list first. A comma inside :is(...) or an attribute
+      // selector must never turn part of a complex selector into a global rule.
+      const names = new Set<string>();
+      for (const part of rule.selectorText.split(",")) {
+        const name = part.trim();
+        if (/^\.[\w-]+$/.test(name)) names.add(name);
+        else if (/^t[dh]$/i.test(name)) names.add(name.toLowerCase());
+        else {
+          names.clear();
+          break;
+        }
+      }
+      if (!names.size) continue;
+      // Read each longhand once per rule. All branches share its source order,
+      // and each tag or class keeps at most twelve winning declarations.
       for (const prop of borderProperties) {
         const value = rule.style.getPropertyValue(prop);
-        if (!value) continue;
+        if (!value || value.length > 80) continue;
         const next = {
           order,
           value,
           important: rule.style.getPropertyPriority(prop) === "important",
         };
-        const previous = declarations.get(prop);
-        if (!previous || wins(next, previous)) declarations.set(prop, next);
+        for (const name of names) {
+          let declarations = classes.get(name);
+          if (!declarations) {
+            declarations = new Map();
+            classes.set(name, declarations);
+          }
+          const previous = declarations.get(prop);
+          if (!previous || wins(next, previous)) declarations.set(prop, next);
+        }
       }
-      if (declarations.size) classes.set(name, declarations);
       order++;
     }
   }
