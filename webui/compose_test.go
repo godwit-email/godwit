@@ -1286,3 +1286,51 @@ func TestComposeSetFormat(t *testing.T) {
 	assert.Contains(t, ch.SignatureHTML, "Godwit")
 	assert.Contains(t, ch.QuoteHTML, "the plan", "an HTML draft's quote renders again")
 }
+
+// Simulate a file disappearing between the Local API response and the
+// preview read, without damaging the draft's own attachment.
+type missingPreviewFile struct {
+	Service
+	path string
+}
+
+func (s missingPreviewFile) DraftImageFiles(ctx context.Context, id int64, cids []string) ([]core.InlineImage, error) {
+	files, err := s.Service.DraftImageFiles(ctx, id, cids)
+	for i := range files {
+		files[i].Path = s.path
+	}
+	return files, err
+}
+
+func TestComposeRestoreWithoutPreviewImage(t *testing.T) {
+	f := newFixture(t, coretest.WithoutAutoSync())
+	img := pngOf(t, 2, 2)
+	f.e.Deliver(t, f.acc.ID, "INBOX", coretest.Msg("bob@example.org", f.acc.Email, "plan", "the plan",
+		coretest.HTML(`<p>the plan</p><img src="cid:x">`), coretest.Inline("x", "image/png", img)))
+	page, err := f.e.Svc.ListMessages(t.Context(), core.View{Unified: "inbox"}, "", 10)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	d := f.draft(t, "reply", page.Items[0].ID)
+	f.c.Attach(1, d.ID)
+	ctx := f.ctx(1)
+	st, err := f.page.Load(ctx)
+	require.NoError(t, err)
+	require.Contains(t, st.QuoteHTML, dataPNG(img))
+	removed, err := f.page.SetQuote(ctx, false, st.Revision)
+	require.NoError(t, err)
+	f.c.SetService(missingPreviewFile{uiService(t, f.e), filepath.Join(t.TempDir(), "missing.png")})
+	change, err := f.page.SetQuote(ctx, true, removed.Revision)
+	require.NoError(t, err)
+	require.Equal(t, removed.Revision+1, change.Revision)
+	assert.Equal(t, f.stored(t, d.ID).UpdatedAt.UnixMilli(), change.UpdatedAt)
+	assert.True(t, change.CanQuote)
+	assert.Contains(t, change.Quote, "the plan")
+	assert.Contains(t, change.QuoteHTML, "the plan")
+	assert.NotContains(t, change.QuoteHTML, "<img")
+	saved, err := f.page.Save(ctx, ComposeEdit{Body: "<p>typed</p>", Revision: change.Revision, To: st.To, Subject: st.Subject})
+	require.NoError(t, err)
+	require.False(t, saved.Conflict)
+	stored := f.stored(t, d.ID)
+	assert.Contains(t, stored.HTML, "typed")
+	assert.Len(t, mail.CIDs(stored.HTML), 1)
+}

@@ -659,10 +659,9 @@ func (p *ComposePage) SetQuote(ctx context.Context, include bool, revision int64
 		return QuoteChange{}, keyed(err)
 	}
 	s.adopt(d)
-	images, err := draftImageURLs(ctx, svc, d.ID, mail.CIDs(s.quote))
-	if err != nil {
-		return QuoteChange{}, err
-	}
+	// The change is committed. If preview files cannot be read, show the
+	// quote without images and still give the page its new revision.
+	images, _ := draftImageURLs(ctx, svc, d.ID, mail.CIDs(s.quote))
 	return QuoteChange{Revision: d.Revision, UpdatedAt: d.UpdatedAt.UnixMilli(),
 		Quote: quoteOf(d, s.quote), QuoteHTML: quoteHTMLOf(d, s.quote, images), CanQuote: d.SourceMessageID != 0}, nil
 }

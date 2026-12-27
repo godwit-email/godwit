@@ -108,6 +108,7 @@ const pages: Record<string, { states: string[]; entry: () => Promise<unknown>; s
         "ComposePage.Load": async () => ({
           ...fx.compose(mode, withBody),
           canQuote: true,
+          canRemoveQuote: true,
           quote,
           revision,
           scheduledFor,
@@ -125,6 +126,7 @@ const pages: Record<string, { states: string[]; entry: () => Promise<unknown>; s
         "ComposePage.Latest": async () => ({
           ...fx.compose(mode, true),
           canQuote: true,
+          canRemoveQuote: true,
           quote,
           revision,
           scheduledFor,
@@ -181,7 +183,13 @@ const pages: Record<string, { states: string[]; entry: () => Promise<unknown>; s
         "ComposePage.Undo": async () => changed(),
         "ComposePage.SetQuote": async (include: boolean) => {
           quote = include ? fx.compose(mode, true).quote : "";
-          return { revision: ++revision, conflict: false, quote, updatedAt: Date.now() };
+          return {
+            revision: ++revision,
+            conflict: false,
+            quote,
+            canQuote: true,
+            updatedAt: Date.now(),
+          };
         },
         "ComposePage.SetFormat": async (f: string) => {
           format = f;
