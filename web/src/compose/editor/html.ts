@@ -3,11 +3,11 @@ import {
   borderCSS,
   borderStyle,
   cellColor,
-  classBorders,
   colorKey,
   columnLayout,
   columnWidth,
-  mergeCellBorders,
+  mergeTableRules,
+  tableRules,
 } from "./table";
 
 // Removed with their content: anything that can load a resource or run, and form controls.
@@ -111,6 +111,16 @@ function importCellText(cell: HTMLElement) {
     ancestors.push(el);
     if (el.tagName === "TABLE") break;
   }
+  // Keep inherited type and alignment on the cell. Its descendants retain
+  // their own runs, and the cellStyle allowlist validates the resolved values.
+  for (const key of ["fontSize", "fontWeight", "textAlign"] as const) {
+    for (const el of ancestors) {
+      const value = el.style[key];
+      if (!value || value === "inherit" || value === "unset") continue;
+      if (el !== cell) cell.style[key] = value;
+      break;
+    }
+  }
   let fg = "";
   let bg = "";
   for (const el of ancestors.reverse()) {
@@ -186,36 +196,38 @@ function importCellText(cell: HTMLElement) {
  */
 export function sanitize(html: string, images = false, tables = true): HTMLElement {
   const body = new DOMParser().parseFromString(html, "text/html").body;
-  const rules =
-    tables && body.querySelector("td,th") ? classBorders(body.ownerDocument) : undefined;
+  const cells = tables ? body.querySelectorAll<HTMLTableCellElement>("td,th") : [];
+  const rules = cells.length ? tableRules(body.ownerDocument) : undefined;
   for (const el of body.querySelectorAll(LOADERS)) if (!(images && keptImage(el))) el.remove();
-  if (tables) {
-    for (const cell of body.querySelectorAll<HTMLTableCellElement>("td,th")) importCellText(cell);
+  if (rules) {
+    // Resolve class and tag rules before the first color walk. Rows can
+    // supply inherited ink and a run can override it within the same cell.
+    if (rules.size) {
+      for (const el of body.querySelectorAll("table[class],table [class]")) {
+        if (!(el instanceof HTMLElement) || el instanceof HTMLTableCellElement) continue;
+        if (TABLE_TAGS.has(el.tagName) || el.closest("td,th")) mergeTableRules(el, rules);
+      }
+    }
+    for (const cell of cells) {
+      mergeTableRules(cell, rules);
+      importCellText(cell);
+    }
   }
   for (const el of [...body.querySelectorAll("*")].reverse()) {
     const cell = tables && (el.tagName === "TD" || el.tagName === "TH");
     const col = tables && el.tagName === "COL";
-    const tableRules = el.getAttribute("rules")?.trim().toLowerCase();
+    const mode = el.getAttribute("rules")?.trim().toLowerCase();
     const borderless =
       tables &&
       el.tagName === "TABLE" &&
-      tableRules !== "all" &&
-      (el.getAttribute("border")?.trim() === "0" || tableRules === "none");
+      mode !== "all" &&
+      (el.getAttribute("border")?.trim() === "0" || mode === "none");
     const width =
       (cell || col) && el instanceof HTMLElement
         ? columnWidth(el.style.width || el.getAttribute("width") || "")
         : undefined;
     const cellText =
       tables && (el.tagName === "FONT" || el.tagName === "SPAN") && el.closest("td,th");
-    if (cell && el instanceof HTMLElement) {
-      const table = el.closest("table");
-      const mode = table?.getAttribute("rules")?.trim().toLowerCase();
-      const grid =
-        mode === "all" ||
-        ((!mode || mode === "auto") &&
-          /^0*[1-9]\d*$/.test(table?.getAttribute("border")?.trim() ?? ""));
-      mergeCellBorders(el, rules, grid);
-    }
     for (const a of [...el.attributes]) {
       if (col && a.name === "span" && validSpan(a.value)) continue;
       if (cell && (a.name === "rowspan" || a.name === "colspan") && validSpan(a.value)) continue;

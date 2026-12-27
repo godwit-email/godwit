@@ -132,17 +132,7 @@ describe("Editor", () => {
     check(setup(saved).box);
   });
 
-  it.each([
-    {
-      app: "Word",
-      html: `<table class="MsoTableGrid" border="1"><tr>
-        <td style="border:solid windowtext 1pt;mso-border-alt:solid windowtext .5pt">A</td>
-        <td style="border:solid WINDOWTEXT 1pt;border-left:none">B</td></tr></table>`,
-      width: "1pt",
-    },
-    {
-      app: "Excel",
-      html: `<html><head><style><!--
+  const excel = `<html><head><style><!--
         .xl66 { border-top:2pt dashed red; border-right:2pt dashed red; }
         .xl65 { mso-style-parent:style0; border:.5pt solid windowtext; }
         .xl65 { border-bottom:1pt solid blue; background-color:yellow; }
@@ -150,12 +140,31 @@ describe("Editor", () => {
         .unrelated { border:12pt solid red; }
         --></style></head><body><table border="0"><tr>
         <td class="xl65">A</td><td class="xl65 xl66" style="border-left:none;border-right:1pt solid green">B</td>
-        </tr></table></body></html>`,
+        </tr></table></body></html>`;
+  it.each([
+    {
+      app: "Word",
+      filled: false,
+      html: `<table class="MsoTableGrid" border="1"><tr>
+        <td style="border:solid windowtext 1pt;mso-border-alt:solid windowtext .5pt">A</td>
+        <td style="border:solid WINDOWTEXT 1pt;border-left:none">B</td></tr></table>`,
+      width: "1pt",
+    },
+    {
+      app: "Excel",
+      html: excel,
+      filled: true,
+      width: "0.5pt",
+    },
+    {
+      app: "Excel",
+      html: excel.replace("-->", ".xl65 { background-color: transparent } -->"),
+      filled: false,
       width: "0.5pt",
     },
   ])(
-    "keeps $app table borders in the editor and in outgoing HTML",
-    async ({ app, html, width }) => {
+    "keeps $app table borders in the editor and in outgoing HTML (filled=$filled)",
+    async ({ app, html, width, filled }) => {
       const { box, onChange } = setup("<p>replace</p>");
       await select(box, 0, 7);
       fireEvent.paste(box, {
@@ -169,16 +178,18 @@ describe("Editor", () => {
       const outgoing = new DOMParser().parseFromString(last(onChange), "text/html");
       for (const root of [box, outgoing]) {
         const [a, b] = root.querySelectorAll("td");
-        const black = root === box ? "var(--compose-table-ink, black)" : "black";
+        const black = root === box && !filled ? "var(--compose-table-ink, black)" : "black";
         expect(a.style.borderRight).toBe(`${width} solid ${black}`);
         expect(b.style.borderTop).toBe(`${width} solid ${black}`);
         expect(b.style.borderLeftStyle).toBe("none");
         if (app === "Excel") {
           expect(b.style.borderBottom).toBe(
-            root === box ? "1pt solid var(--compose-table-ink, blue)" : "1pt solid blue",
+            root === box && !filled ? "1pt solid var(--compose-table-ink, blue)" : "1pt solid blue",
           );
           expect(b.style.borderRight).toBe("1pt solid green");
-          expect(a.style.backgroundColor).toBe("");
+          for (const cell of [a, b]) {
+            expect(cell.style.backgroundColor).toBe(filled ? "yellow" : "");
+          }
         } else {
           expect(b.style.borderRight).toBe(`1pt solid ${black}`);
         }

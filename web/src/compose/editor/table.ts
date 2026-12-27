@@ -148,16 +148,26 @@ function readBorders(style: CSSStyleDeclaration) {
   return edges;
 }
 
-// Excel puts gridlines in class rules and individual cell overrides inline. Parse the
-// rules without attaching the sheet, and keep only borders from simple cell or class selectors.
-type BorderDeclaration = { order: number; value: string; important: boolean };
+// Read only the longhands used by the table importer. The inert document's
+// winning values still go through the same validation as inline formatting.
+const textProperties = [
+  "background-color",
+  "color",
+  "font-size",
+  "font-weight",
+  "text-align",
+  "vertical-align",
+  "text-decoration-line",
+];
+const cellProperties = [...borderProperties, ...textProperties];
+type Declaration = { order: number; value: string; important: boolean };
 
-function wins(next: BorderDeclaration, previous: BorderDeclaration) {
+function wins(next: Declaration, previous: Declaration) {
   return next.important !== previous.important ? next.important : next.order > previous.order;
 }
 
-export function classBorders(doc: Document) {
-  const classes = new Map<string, Map<string, BorderDeclaration>>();
+export function tableRules(doc: Document) {
+  const classes = new Map<string, Map<string, Declaration>>();
   if (typeof CSSStyleSheet === "undefined" || !CSSStyleSheet.prototype.replaceSync) return classes;
   let order = 0;
   for (const style of doc.querySelectorAll("style")) {
@@ -175,7 +185,7 @@ export function classBorders(doc: Document) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(style.textContent ?? "");
     } catch {
-      // Keep inline borders and other sheets even if this sheet cannot be parsed.
+      // Keep inline styles and other sheets even if this sheet cannot be parsed.
       continue;
     }
     for (const rule of sheet.cssRules) {
@@ -194,8 +204,8 @@ export function classBorders(doc: Document) {
       }
       if (!names.size) continue;
       // Read each longhand once per rule. All branches share its source order,
-      // and each tag or class keeps at most twelve winning declarations.
-      for (const prop of borderProperties) {
+      // and each tag or class keeps at most one winner per supported property.
+      for (const prop of cellProperties) {
         const value = rule.style.getPropertyValue(prop);
         if (!value || value.length > 80) continue;
         const next = {
@@ -219,32 +229,36 @@ export function classBorders(doc: Document) {
   return classes;
 }
 
-export function mergeCellBorders(
-  cell: HTMLElement,
-  rules: ReturnType<typeof classBorders> | undefined,
-  grid: boolean,
-) {
-  if (!grid && !rules?.size) return;
-  const tag = rules?.get(cell.localName);
-  const classes = Array.from(cell.classList, (name) => rules?.get(`.${name}`));
-  const css: string[] = [];
-  for (const prop of borderProperties) {
+export function mergeTableRules(el: HTMLElement, rules: ReturnType<typeof tableRules>) {
+  const cell = el instanceof HTMLTableCellElement;
+  const table = cell ? el.closest("table") : null;
+  const mode = table?.getAttribute("rules")?.trim().toLowerCase();
+  const grid =
+    table &&
+    (mode === "all" ||
+      ((!mode || mode === "auto") &&
+        /^0*[1-9]\d*$/.test(table.getAttribute("border")?.trim() ?? "")));
+  if (!grid && !rules.size) return;
+  const tag = rules.get(el.localName);
+  const classes = Array.from(el.classList, (name) => rules.get(`.${name}`));
+  for (const prop of cell ? cellProperties : textProperties) {
     const tagRule = tag?.get(prop);
-    let classRule: BorderDeclaration | undefined;
+    let classRule: Declaration | undefined;
     for (const match of classes) {
       const next = match?.get(prop);
       if (next && (!classRule || wins(next, classRule))) classRule = next;
     }
     const rule = tagRule?.important && !classRule?.important ? tagRule : (classRule ?? tagRule);
-    const inline = cell.style.getPropertyValue(prop);
-    if (rule && (!inline || (rule.important && !cell.style.getPropertyPriority(prop)))) {
-      css.push(`${prop}:${rule.value}${rule.important ? " !important" : ""};`);
-    } else if (!inline && grid) {
+    const hint = grid && prop.startsWith("border-");
+    if (!rule && !hint) continue;
+    const inline = el.style.getPropertyValue(prop);
+    if (rule && (!inline || (rule.important && !el.style.getPropertyPriority(prop)))) {
+      el.style.setProperty(prop, rule.value);
+    } else if (!inline && hint) {
       const value = prop.endsWith("-width") ? "1px" : prop.endsWith("-style") ? "solid" : "#999";
-      css.push(`${prop}:${value};`);
+      el.style.setProperty(prop, value);
     }
   }
-  if (css.length) cell.style.cssText += css.join("");
 }
 
 export function borderStyle(value: object) {

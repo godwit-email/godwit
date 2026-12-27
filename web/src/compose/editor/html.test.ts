@@ -10,7 +10,7 @@ import wpsDraft from "../../../../webui/testdata/wps-draft.html?raw";
 import wpsPaste from "../../../../webui/testdata/wps-paste.html?raw";
 import { fromHTML, offsetOf, safeHref, sanitize, toHTML, toText } from "./html";
 import { plugins, SafePastePlugin } from "./plugins";
-import { classBorders } from "./table";
+import { tableRules } from "./table";
 
 const editor = () => createPlateEditor({ plugins });
 const round = (s: string) => toHTML(fromHTML(editor(), s));
@@ -351,6 +351,76 @@ describe("paste", () => {
     expect(round(out)).toBe(out);
   });
 
+  it("cascades cell styles per property before resolving row and run colors", () => {
+    const out = paste({
+      html: `<style>
+        td,TH { color:red; font-size:10pt; font-weight:400; vertical-align:middle }
+        .row { color:white; font-size:14pt; text-align:right }
+        .a,.b { color:inherit; background:#111; font-weight:700; text-decoration:underline }
+        .a { color:green; text-align:left; text-decoration-line:none }
+        .b { color:currentColor; font-size:inherit; text-align:center!important }
+        .blue { color:blue; text-decoration-line:underline }
+      </style><table><tr class="row">
+        <td class="b a" style="text-align:right">A</td>
+        <th class="a b" style="text-align:left!important;color:yellow;font-size:11pt">B</th>
+        <td class="a" style="color:inherit">C<span class="blue">D</span></td>
+      </tr></table>`,
+    });
+    const cells = new DOMParser()
+      .parseFromString(out, "text/html")
+      .querySelectorAll<HTMLElement>("td,th");
+    expect(
+      Array.from(cells, ({ style: s }) => [
+        s.color,
+        s.backgroundColor,
+        s.fontSize,
+        s.fontWeight,
+        s.textAlign,
+        s.verticalAlign,
+      ]),
+    ).toEqual([
+      ["white", "rgb(17, 17, 17)", "14pt", "700", "center", "middle"],
+      ["yellow", "rgb(17, 17, 17)", "11pt", "700", "left", "middle"],
+      ["white", "rgb(17, 17, 17)", "10pt", "700", "left", "middle"],
+    ]);
+    expect(cells[2].innerHTML).toBe('<p>C<span style="color: blue"><u>D</u></span></p>');
+    expect(out.match(/<u>/g)).toHaveLength(1);
+    expect(round(out)).toBe(out);
+  });
+
+  it("keeps table hints separate from the text cascade and limits rules to safe cell formatting", () => {
+    const out = paste({
+      html: `<style media="print">.x{color:red!important}</style>
+        <style>.x{color:green; background-image:url(https://tracker.example); font-size:0;
+        font-weight:900; text-align:var(--x); width:777px; position:fixed; display:none; text-decoration:underline}
+        td { color:blue!important; text-decoration-line:none!important }
+        table .bad,.x { background:orange!important }</style>
+        <p class="x">Outside</p><table border="1"><tr><td class="x" style="color:white">A</td>
+        <td class="x" style="text-decoration:underline!important;color:purple!important">B</td></tr></table>`,
+    });
+    expect(out).toContain("<p>xOutside</p>");
+    expect(out.match(/border: 1px solid #999/g)).toHaveLength(2);
+    expect(out).toContain("color: blue; font-weight: 900");
+    expect(out).toContain("color: purple; font-weight: 900");
+    expect(out).toContain("<p>A</p>");
+    expect(out).toContain("<p><u>B</u></p>");
+    expect(out).not.toMatch(
+      /<a |tracker|url\(|fixed|display|font-size|text-align|background|var\(|777|class=/,
+    );
+    expect(round(out)).toBe(out);
+  });
+
+  it("bounds repeated sheet declarations and never applies them to the signature editor", () => {
+    const css =
+      ".a,.b{color:white;background:navy;font-size:12pt;font-weight:bold;text-align:right;vertical-align:middle;text-decoration:underline;border:1px solid red}";
+    const html = `<style>${css.repeat(250)}.a{font-size:14pt}</style><table><tr><td class="a">A</td></tr></table>`;
+    const rules = tableRules(new DOMParser().parseFromString(html, "text/html"));
+    expect(rules.get(".a")?.size).toBe(19);
+    expect(rules.get(".b")?.size).toBe(19);
+    expect(rules.get(".a")?.get("font-size")?.value).toBe("14pt");
+    expect(sanitize(html, false, false).innerHTML).toBe("<p>A</p>");
+  });
+
   // Real, redacted HTML clipboard samples from #1185. Both have seven logical
   // columns but no unmerged row from which the editor could infer their widths.
   describe.each([
@@ -647,7 +717,7 @@ describe("paste", () => {
       .b{border-right:2px dashed red;border-bottom:2px dotted blue}
       .a{border-right-color:green}</style>`;
     const doc = new DOMParser().parseFromString(styles, "text/html");
-    const rules = classBorders(doc);
+    const rules = tableRules(doc);
     expect(rules.get(".a")).toHaveProperty("size", 12);
     expect(rules.get(".X")).toHaveProperty("size", 12);
     expect(rules.has(".x")).toBe(false);
