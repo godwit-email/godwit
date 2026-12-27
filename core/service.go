@@ -164,6 +164,7 @@ type Service struct {
 	proxy      atomic.Pointer[proxyConfig] // the saved proxy (loadProxy, SetSettings), read by Proxy
 	switches   atomic.Pointer[netSwitches] // 网络隐私's saved switches (loadNetSwitches, SetSettings)
 	editMu     sync.Mutex                  // local changes (SetFlags, Move, Delete, drafts, Send) read then write
+	draftOps   map[int64]map[*draftOp]bool // quote restores in flight by draft (restoreQuote), revoked by enqueue; guarded by editMu
 	ruleRunMu  sync.Mutex                  // one rule run at a time (runRule): the consumer, a retry, a run over existing mail
 
 	outboxLocks sync.Map // account ID → 1-slot semaphore, independent of the receive lock

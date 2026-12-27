@@ -130,6 +130,21 @@ func (s *Service) setDraftFrom(ctx context.Context, id, accountID, identityID, r
 // Keep the source ID for threading. Never take replacement HTML or a source
 // ID from the page, and never change a different revision.
 func (s *Service) SetDraftQuote(ctx context.Context, id int64, include bool, revision int64) (Draft, error) {
+	var op *draftOp
+	if include {
+		// Register before reading the draft. A send followed by an undo
+		// leaves the same revision, so a revision check alone cannot tell.
+		s.editMu.Lock()
+		err := s.checkRevision(ctx, id, revision)
+		if err == nil {
+			op = s.beginDraftOp(id)
+		}
+		s.editMu.Unlock()
+		if err != nil {
+			return Draft{}, err
+		}
+		defer s.endDraftOp(id, op)
+	}
 	d, err := s.GetDraft(ctx, id)
 	if err != nil {
 		return Draft{}, err
@@ -156,10 +171,7 @@ func (s *Service) SetDraftQuote(ctx context.Context, id int64, include bool, rev
 	if len(rows.Values) == 0 {
 		return Draft{}, fmt.Errorf("message %d not found", d.SourceMessageID)
 	}
-	if err := s.populateQuote(ctx, &d, store.Int(rows.Values[0][0])); err != nil {
-		return Draft{}, err
-	}
-	return d, nil
+	return s.restoreQuote(ctx, d, op, store.Int(rows.Values[0][0]))
 }
 
 // SetDraftSignature puts signature signatureID in the body in place of the
@@ -411,7 +423,7 @@ func (s *Service) DeleteDraftIfEmpty(ctx context.Context, id, revision int64) (d
 	}
 	quoted, written := mail.CIDs(quote), mail.CIDs(ed)
 	for _, a := range d.Attachments {
-		// An image only the read-only quote shows came with the reply (copyQuoteImages), not from the user.
+		// An image only the read-only quote shows came with the reply (collectQuoteImages), not from the user.
 		if a.ContentID == "" || !slices.Contains(quoted, a.ContentID) || slices.Contains(written, a.ContentID) {
 			return false, nil
 		}

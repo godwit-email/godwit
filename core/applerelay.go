@@ -461,25 +461,26 @@ func (s *Service) appleRelayDraft(ctx context.Context, d *Draft) error {
 	return nil
 }
 
-// adoptAppleRelayReply sends a new reply through the Apple relay alias the
-// mail it answers came through: Apple's relay forwarded it (verified), or
-// its recipients are all relay addresses the account received verified
-// mail from (a follow-up to a reply sent through one). The alias leaves the
-// recipients: it is the user. A forward goes to new people, whom Apple does
-// not relay to, and stays as it is; so does a draft SimpleLogin took.
-func (s *Service) adoptAppleRelayReply(ctx context.Context, draftID, sourceID int64) error {
-	d, err := s.GetDraft(ctx, draftID)
-	if err != nil || d.Mode == "forward" || d.SimpleLoginAlias != "" {
-		return err
+// appleRelayReply has new reply d (not yet stored) go through the Apple
+// relay alias the mail it answers came through: Apple's relay forwarded it
+// (verified), or its recipients are all relay addresses the account
+// received verified mail from (a follow-up to a reply sent through one).
+// The alias leaves d's recipients: it is the user. ok reports that d is
+// such a reply, alias ("" when that mail named none) being the one to store.
+// A forward goes to new people, whom Apple does not relay to, and stays as
+// it is; so does a draft SimpleLogin took.
+func (s *Service) appleRelayReply(ctx context.Context, d *Draft, sourceID int64) (alias string, ok bool, err error) {
+	if d.Mode == "forward" || d.SimpleLoginAlias != "" {
+		return "", false, nil
 	}
 	f, err := s.appleRelayForward(ctx, sourceID)
 	if err != nil {
-		return err
+		return "", false, err
 	}
 	alias, bind := f.Alias, f.Verified && f.AccountID == d.AccountID
 	if !bind {
 		if alias, bind, err = s.appleRelayAliasOf(ctx, d.AccountID, append(append([]string{}, d.To...), d.Cc...)); err != nil || !bind {
-			return err
+			return "", false, err
 		}
 	}
 	drop := func(l []string) []string {
@@ -494,17 +495,11 @@ func (s *Service) adoptAppleRelayReply(ctx context.Context, draftID, sourceID in
 	// It leaves from the account's own address: the identity replyIdentity
 	// picked (the default one, as no identity is the alias) goes, with its
 	// Reply-To and the group it put in Cc.
-	auto, err := s.draftGroupCc(ctx, draftID)
-	if err != nil {
-		return err
-	}
-	cc, _ := switchGroupCc(d.To, d.Cc, auto, nil)
-	_, err = s.db.Transaction(ctx, []sqlite.Statement{
-		{SQL: "INSERT OR REPLACE INTO apple_relay_drafts(draft_id, alias) VALUES (?, ?)", Args: []any{draftID, alias}},
-		{SQL: "UPDATE drafts SET to_addrs = ?, cc_addrs = ?, identity_id = NULL, reply_to = '', group_cc = '' WHERE id = ?",
-			Args: []any{encodeList(drop(d.To)), encodeList(drop(cc)), draftID}},
-	})
-	return err
+	cc, _ := switchGroupCc(d.To, d.Cc, d.groupCc, nil)
+	d.To, d.Cc = drop(d.To), drop(cc)
+	d.IdentityID, d.ReplyTo, d.groupCc = 0, "", ""
+	d.AppleRelay, d.AppleRelayAlias = true, alias
+	return alias, true, nil
 }
 
 // appleRelayAliasOf reports whether addrs are all relay addresses the

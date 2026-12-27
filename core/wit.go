@@ -1131,7 +1131,7 @@ func (s *Service) applyDraft(ctx context.Context, a Approval) ([]sqlite.Statemen
 		return nil, nil, nil, err
 	}
 	draftID := res.LastInsertID
-	if err := s.addFetchedAttachments(db, draftID, nil, files); err != nil {
+	if err := s.addFetchedAttachments(db, draftID, files); err != nil {
 		// No half-made draft: the user could send it without its files.
 		return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(db, draftID))
 	}
@@ -1730,7 +1730,7 @@ func (s *Service) applyReplyOrForwardDraft(ctx context.Context, a Approval) ([]s
 	}
 	draftID := res.LastInsertID
 	if len(files) > 0 {
-		if err := s.addFetchedAttachments(db, draftID, nil, files); err != nil {
+		if err := s.addFetchedAttachments(db, draftID, files); err != nil {
 			// No half-made draft: the user could send it without its files.
 			return nil, nil, nil, errors.Join(fmt.Errorf("could not copy the attachments: %w", err), s.deleteDraft(db, draftID))
 		}
