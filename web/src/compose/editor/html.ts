@@ -72,23 +72,51 @@ function cellCSS(value: unknown) {
   return [borderCSS(style), "padding: 4px 8px", ...properties].join("; ");
 }
 
-const foreground = (el: HTMLElement) => el.style.color || el.getAttribute("color") || "";
-function background(el: HTMLElement) {
+// On the color property currentColor, like unset, takes the parent's color.
+// An explicit initial instead resets to the default ink of a light document.
+function foreground(el: HTMLElement) {
+  const value = el.style.color || el.getAttribute("color") || "";
+  if (/^(inherit|currentcolor|unset)$/i.test(value)) return "";
+  return /^initial$/i.test(value) ? "black" : value;
+}
+
+function background(el: HTMLElement, color: string) {
   const value = el.style.backgroundColor || el.getAttribute("bgcolor") || "";
-  return value === "transparent" || /^rgba\([^)]+,\s*0\)$/.test(value) ? "" : value;
+  if (/^(transparent|inherit|initial|unset)$/i.test(value) || /^rgba\([^)]+,\s*0\)$/.test(value))
+    return "";
+  return /^currentcolor$/i.test(value) ? color : value;
+}
+
+// Only opaque ink enters the model. Composite CSSOM's translucent rgb colors
+// on the retained backdrop rather than losing light text on dark fills.
+function opaqueInk(value: string, backdrop: string) {
+  if (cellColor(value)) return value;
+  const rgba = /^rgba\((\d{1,3}), ?(\d{1,3}), ?(\d{1,3}), ?(0?\.\d+)\)$/.exec(value);
+  if (!rgba || !Number(rgba[4])) return "";
+  const alpha = Number(rgba[4]);
+  const bg = colorKey(backdrop);
+  const rgb = rgba.slice(1, 4).map((v, i) => {
+    const behind = Number.parseInt(bg.slice(i * 2, i * 2 + 2), 16);
+    return Math.round(Math.min(255, Number(v)) * alpha + behind * (1 - alpha));
+  });
+  return `rgb(${rgb.join(", ")})`;
 }
 
 function importCellColors(cell: HTMLElement) {
+  const ancestors: HTMLElement[] = [];
+  for (let el: HTMLElement | null = cell; el; el = el.parentElement) {
+    ancestors.push(el);
+    if (el.tagName === "TABLE") break;
+  }
   let fg = "";
   let bg = "";
-  for (let el: HTMLElement | null = cell; el; el = el.parentElement) {
-    fg ||= foreground(el);
-    bg ||= background(el);
-    if (el.tagName === "TABLE" || (fg && bg)) break;
+  for (const el of ancestors.reverse()) {
+    fg = foreground(el) || fg;
+    bg = background(el, fg) || bg;
   }
   const same = (a: string, b: string) => colorKey(a) === colorKey(b);
   const backdrop = cellColor(bg) ? bg : "white";
-  let ink = cellColor(fg) ? fg : "";
+  let ink = opaqueInk(fg, backdrop);
   if (!cellColor(bg) && same(ink, backdrop)) ink = "";
   if (!ink && same(backdrop, "black")) ink = "white";
   cell.style.color = ink;
@@ -100,8 +128,8 @@ function importCellColors(cell: HTMLElement) {
     if (node instanceof HTMLElement) {
       if (node.tagName === "TABLE") return;
       const color = foreground(node);
-      const behind = background(node);
-      if (color) {
+      const behind = background(node, color || sourceColor);
+      if (node.style.color || node.hasAttribute("color")) {
         node.style.removeProperty("color");
         node.removeAttribute("color");
       }
@@ -112,7 +140,8 @@ function importCellColors(cell: HTMLElement) {
     }
     if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) return;
     const inherited = ink || "black";
-    let color = marked && cellColor(sourceColor) ? sourceColor : inherited;
+    const explicit = marked && opaqueInk(sourceColor, backdrop);
+    let color = explicit || inherited;
     // Repair text that only became invisible after stripping an unsupported paint or fragment fill.
     // Exact equality leaves intentionally low-contrast, but distinct, source colors intact.
     if (
@@ -121,8 +150,7 @@ function importCellColors(cell: HTMLElement) {
     ) {
       color = same(inherited, backdrop) ? (same(backdrop, "black") ? "white" : "black") : inherited;
     }
-    if (same(color, inherited) && !(marked && color === sourceColor && cellColor(sourceColor)))
-      return;
+    if (same(color, inherited) && color !== explicit) return;
     const span = cell.ownerDocument.createElement("span");
     span.style.color = color;
     node.parentNode?.replaceChild(span, node);

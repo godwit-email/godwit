@@ -227,6 +227,40 @@ describe("paste", () => {
     expect(round(out)).toBe(out);
   });
 
+  it.each(["inherit", "currentColor", "unset"])(
+    "resolves color: %s at cells and inside runs",
+    (word) => {
+      const out = paste({
+        html: `<table style="background:#111;color:white"><tr style="color:${word}">
+        <td style="color:${word};background:inherit">Cell</td>
+        <td style="color:yellow"><span style="color:white">W<b style="color:${word}">Due</b><em style="color:lime">Y</em></span>Tail</td>
+        </tr></table>`,
+      });
+      const [a, b] = new DOMParser().parseFromString(out, "text/html").querySelectorAll("td");
+      expect(a.style.color).toBe("white");
+      expect(a.style.backgroundColor).toBe("rgb(17, 17, 17)");
+      expect(b.style.color).toBe("yellow");
+      expect(b.innerHTML).toBe(
+        '<p><span style="color: white">W</span><span style="color: white"><strong>Due</strong></span><span style="color: lime"><em>Y</em></span>Tail</p>',
+      );
+      expect(round(out)).toBe(out);
+    },
+  );
+
+  it("flattens translucent ink against the retained fill without inheriting initial", () => {
+    const out = paste({
+      html: `<table><tr style="background:#101010"><td style="color:rgba(255,255,255,.9)">A</td>
+      <td><span style="color:rgba(255,255,255,.9)"><b style="color:inherit">B</b></span></td>
+      <td style="background:white;color:red"><span style="color:initial">C</span></td></tr></table>`,
+    });
+    const [a, b, c] = new DOMParser().parseFromString(out, "text/html").querySelectorAll("td");
+    expect(a.style.color).toBe("rgb(231, 231, 231)");
+    expect(b.querySelector("span")?.style.color).toBe(a.style.color);
+    expect(c.querySelector("span")?.style.color).toBe("black");
+    expect(out).not.toMatch(/rgba|initial|inherit/);
+    expect(round(out)).toBe(out);
+  });
+
   it("retains safe block and link paint and only repairs a fragment that loses its background", () => {
     const out = paste({
       html: `<table bgcolor="#000"><tr><td style="color:white">
