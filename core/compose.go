@@ -851,17 +851,15 @@ func (s *Service) AddAttachment(ctx context.Context, draftID int64, srcPath stri
 }
 
 // ErrNetworkPath refuses the mcp role a file on another computer.
-var ErrNetworkPath = errors.New("a network path is refused: opening it connects to that computer; use a file on this one")
+var ErrNetworkPath = errors.New("a network path is refused: opening it connects to that computer; give the full path of a file on this one")
 
 // networkPath reports whether opening path reaches the host it names, before
 // anyone approved it: Windows connects, and may sign in, to the host of
-// \\host\share, however it is spelled. A drive letter is one the user mapped.
+// \\host\share, however it is spelled, so only a full path on a drive letter,
+// one the user mapped at most, is not one. It looks at path as os.Open gets
+// it: filepath.Abs makes \??\UNC\host\share a path on the current drive.
 func networkPath(path string) bool {
-	if runtime.GOOS != "windows" {
-		return false
-	}
-	abs, err := filepath.Abs(path)
-	return err != nil || len(filepath.VolumeName(abs)) != len("C:")
+	return runtime.GOOS == "windows" && !(filepath.IsAbs(path) && len(filepath.VolumeName(path)) == len("C:"))
 }
 
 // addAttachmentFile is AddAttachment; a rev >= 0 adds only to that revision
