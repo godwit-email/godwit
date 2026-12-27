@@ -64,8 +64,7 @@ export function cellStyle(value: unknown): Record<string, string> {
   return { ...style, ...borderStyle(value) };
 }
 
-function cellCSS(value: unknown) {
-  const style = { verticalAlign: "top", ...cellStyle(value) };
+function cellCSS(style: Record<string, string>) {
   const properties = Object.entries(style)
     .filter(([key]) => !key.startsWith("border"))
     .map(([key, v]) => `${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${v}`);
@@ -338,7 +337,9 @@ export function spreadsheet(text: string, explicit: boolean): string | undefined
 const isInline = (n: Descendant) => isText(n) || n.type === "a";
 const textOf = (n: Descendant): string => (isText(n) ? n.text : n.children.map(textOf).join(""));
 
-function inline(n: Descendant): string {
+// A bare link uses the recipient's link color even when the cell sets its own.
+// Write the cell ink on otherwise unmarked link text, including links made after paste.
+function inline(n: Descendant, cellInk?: string, linked = false): string {
   if (isText(n)) {
     let s = esc(n.text).replace(/\n/g, "<br>");
     if (n.strikethrough) s = `<s>${s}</s>`;
@@ -346,7 +347,8 @@ function inline(n: Descendant): string {
     if (n.italic) s = `<em>${s}</em>`;
     if (n.bold) s = `<strong>${s}</strong>`;
     const style: string[] = [];
-    if (cellColor(n.cellColor)) style.push(`color: ${n.cellColor}`);
+    const ink = cellColor(n.cellColor) ? n.cellColor : linked && n.text && cellInk;
+    if (ink) style.push(`color: ${ink}`);
     if (typeof n.fontSize === "string" && SAFE_CSS_VALUE.test(n.fontSize)) {
       style.push(`font-size: ${esc(n.fontSize)}`);
     }
@@ -358,29 +360,30 @@ function inline(n: Descendant): string {
     }
     return s;
   }
-  const kids = n.children.map(inline).join("");
   const href = n.type === "a" ? safeHref(String(n.url ?? "")) : null;
+  const kids = n.children.map((child) => inline(child, cellInk, !!href)).join("");
   return href ? `<a href="${esc(href)}">${kids}</a>` : kids;
 }
 
 // A paragraph of inline nodes. As richtext.ToHTML: an empty one holds a <br>, and a trailing
 // break needs a second one.
-function para(children: Descendant[]): string {
-  let body = children.map(inline).join("");
+function para(children: Descendant[], cellInk?: string): string {
+  let body = children.map((n) => inline(n, cellInk)).join("");
   if (body === "" || lastText({ type: "p", children })?.text.endsWith("\n")) body += "<br>";
   return `<p>${body}</p>`;
 }
 
-const blocks = (children: Descendant[]) => children.map(block).join("");
+const blocks = (children: Descendant[], cellInk?: string) =>
+  children.map((n) => block(n, cellInk)).join("");
 
-function item(n: Descendant): string {
-  if (isText(n) || n.type !== "li") return `<li>${block(n)}</li>`;
-  return `<li>${n.children.every(isInline) ? para(n.children) : blocks(n.children)}</li>`;
+function item(n: Descendant, cellInk?: string): string {
+  if (isText(n) || n.type !== "li") return `<li>${block(n, cellInk)}</li>`;
+  return `<li>${n.children.every(isInline) ? para(n.children, cellInk) : blocks(n.children, cellInk)}</li>`;
 }
 
 // Writes only the format set (and the signature's or the draft's images); any other node (or one out of place)
 // becomes a paragraph of its text, or nothing when it has none (a rule).
-function block(n: Descendant): string {
+function block(n: Descendant, cellInk?: string): string {
   if (isText(n)) return para([n]);
   const inlineOnly = n.children.every(isInline);
   switch (n.type) {
@@ -403,8 +406,10 @@ function block(n: Descendant): string {
         const v = attrs?.[key];
         return validSpan(v) && Number(v) > 1 ? ` ${key}="${Number(v)}"` : "";
       };
-      const body = inlineOnly ? para(n.children) : blocks(n.children);
-      return `<${n.type}${span("colspan")}${span("rowspan")} style="${cellCSS(n.cellStyle)}">${body}</${n.type}>`;
+      const style: Record<string, string> = { verticalAlign: "top", ...cellStyle(n.cellStyle) };
+      const ink = style.color ?? (style.backgroundColor ? "black" : undefined);
+      const body = inlineOnly ? para(n.children, ink) : blocks(n.children, ink);
+      return `<${n.type}${span("colspan")}${span("rowspan")} style="${cellCSS(style)}">${body}</${n.type}>`;
     }
     case "img": {
       const src = String(n.url ?? "");
@@ -412,13 +417,13 @@ function block(n: Descendant): string {
     }
     case "p":
     case "lic":
-      if (inlineOnly) return para(n.children);
+      if (inlineOnly) return para(n.children, cellInk);
       break;
     case "blockquote":
-      return `<blockquote>${inlineOnly ? para(n.children) : blocks(n.children)}</blockquote>`;
+      return `<blockquote>${inlineOnly ? para(n.children, cellInk) : blocks(n.children, cellInk)}</blockquote>`;
     case "ul":
     case "ol":
-      return `<${n.type}>${n.children.map(item).join("")}</${n.type}>`;
+      return `<${n.type}>${n.children.map((child) => item(child, cellInk)).join("")}</${n.type}>`;
   }
   const text = textOf(n);
   return text ? para([{ text }]) : "";

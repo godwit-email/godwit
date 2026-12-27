@@ -1,7 +1,9 @@
+import { upsertLink } from "@platejs/link";
 import type { Descendant, Path, TText, Value } from "platejs";
 import { createPlateEditor } from "platejs/react";
 // The ⌘K contract's cases, shared with webui's plainText (Go).
 import shared from "../../../../webui/testdata/selection.json?raw";
+import tableLink from "../../../../webui/testdata/table-link.html?raw";
 import { fromHTML, offsetOf, safeHref, sanitize, toHTML, toText } from "./html";
 import { plugins, SafePastePlugin } from "./plugins";
 import { classBorders } from "./table";
@@ -277,6 +279,38 @@ describe("paste", () => {
     expect(cell?.querySelector("span > strong")?.textContent).toBe("Due");
     expect(out).toContain('<span style="color: yellow">Heading</span>');
     expect(out).not.toMatch(/color: black[^>]*>Amount/);
+    expect(round(out)).toBe(out);
+  });
+
+  it("writes the repaired and inherited link colors into the message itself", () => {
+    const out = paste({
+      html: `<table><tr style="background:#0000ee;color:white">
+        <td><a href="https://example.org/a?x=1&amp;y=2" style="background:white;color:#0000ee">repair</a></td>
+        <td><blockquote><p><a href="mailto:a@b.c" style="color:inherit">inherited<em style="color:yellow">Y</em></a></p></blockquote></td>
+        <td><a href="javascript:alert(1)">unsafe</a></td></tr></table>`,
+    });
+    expect(out).toContain(
+      '<a href="https://example.org/a?x=1&amp;y=2"><span style="color: white">repair</span></a>',
+    );
+    expect(out).toContain(
+      '<a href="mailto:a@b.c"><span style="color: white">inherited</span><span style="color: yellow"><em>Y</em></span></a>',
+    );
+    expect(out).not.toContain("javascript:");
+    expect(round(out)).toBe(out);
+  });
+
+  it("also colors links the toolbar creates later, only inside painted cells", () => {
+    const e = editor();
+    const link = '<a href="https://example.com/">plain</a>';
+    fromHTML(
+      e,
+      `<table><tr><td style="background:#0000ee;color:white">Budget</td><td>${link}</td></tr></table><p>${link}</p>`,
+    );
+    e.tf.select({ anchor: e.api.start([0, 0, 0]), focus: e.api.end([0, 0, 0]) });
+    upsertLink(e, { url: "https://example.org/a?x=1&y=2" });
+    const out = toHTML(e.children);
+    // The same body goes through TestComposeTableSaveReloadSend.
+    expect(out).toBe(tableLink.trim());
     expect(round(out)).toBe(out);
   });
 
