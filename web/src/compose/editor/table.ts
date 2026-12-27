@@ -66,7 +66,7 @@ function readBorders(style: CSSStyleDeclaration) {
     const key: Edge = `border${side}`;
     const line = style[`${key}Style`];
     const width = style[`${key}Width`];
-    const color = style[`${key}Color`];
+    const color = style[`${key}Color`].replace(/^windowtext$/i, "black");
     if (!line && !width && !color) continue;
     if (
       !line ||
@@ -81,6 +81,34 @@ function readBorders(style: CSSStyleDeclaration) {
     }
   }
   return edges;
+}
+
+// Excel puts gridlines in class rules and individual cell overrides inline. Parse the
+// rules without attaching the sheet, and keep only borders from simple class selectors.
+export function classBorders(doc: Document) {
+  const classes = new Map<string, { order: number; css: string }[]>();
+  if (typeof CSSStyleSheet === "undefined" || !CSSStyleSheet.prototype.replaceSync) return classes;
+  let order = 0;
+  for (const style of doc.querySelectorAll("style")) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(style.textContent ?? "");
+    for (const rule of sheet.cssRules) {
+      if (!(rule instanceof CSSStyleRule)) continue;
+      const name = /^\.([\w-]+)$/.exec(rule.selectorText)?.[1];
+      if (!name) continue;
+      const css = Array.from(rule.style)
+        .filter((prop) =>
+          /^border(?:-(?:top|right|bottom|left))?(?:-(?:color|style|width))?$/.test(prop),
+        )
+        .map((prop) => `${prop}:${rule.style.getPropertyValue(prop)};`)
+        .join("");
+      if (!css) continue;
+      const rules = classes.get(name) ?? [];
+      rules.push({ order: order++, css });
+      classes.set(name, rules);
+    }
+  }
+  return classes;
 }
 
 export function borderStyle(value: object) {

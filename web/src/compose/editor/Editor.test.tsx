@@ -130,6 +130,58 @@ describe("Editor", () => {
     check(setup(saved).box);
   });
 
+  it.each([
+    {
+      app: "Word",
+      html: `<table class="MsoTableGrid" border="1"><tr>
+        <td style="border:solid windowtext 1pt;mso-border-alt:solid windowtext .5pt">A</td>
+        <td style="border:solid WINDOWTEXT 1pt;border-left:none">B</td></tr></table>`,
+      width: "1pt",
+    },
+    {
+      app: "Excel",
+      html: `<html><head><style><!--
+        .xl66 { border-top:2pt dashed red; border-right:2pt dashed red; }
+        .xl65 { mso-style-parent:style0; border:.5pt solid windowtext; }
+        .xl65 { border-bottom:1pt solid blue; background-color:yellow; }
+        table .xl65 { border:12pt solid red; }
+        .unrelated { border:12pt solid red; }
+        --></style></head><body><table border="0"><tr>
+        <td class="xl65">A</td><td class="xl65 xl66" style="border-left:none;border-right:1pt solid green">B</td>
+        </tr></table></body></html>`,
+      width: "0.5pt",
+    },
+  ])(
+    "keeps $app table borders in the editor and in outgoing HTML",
+    async ({ app, html, width }) => {
+      const { box, onChange } = setup("<p>replace</p>");
+      await select(box, 0, 7);
+      fireEvent.paste(box, {
+        clipboardData: {
+          files: [],
+          types: ["text/html"],
+          getData: (type: string) => (type === "text/html" ? html : ""),
+        },
+      });
+      await waitFor(() => expect(last(onChange)).toContain("<table"));
+      const outgoing = new DOMParser().parseFromString(last(onChange), "text/html");
+      for (const root of [box, outgoing]) {
+        const [a, b] = root.querySelectorAll("td");
+        expect(a.style.borderRight).toBe(`${width} solid black`);
+        expect(b.style.borderTop).toBe(`${width} solid black`);
+        expect(b.style.borderLeftStyle).toBe("none");
+        if (app === "Excel") {
+          expect(b.style.borderBottom).toBe("1pt solid blue");
+          expect(b.style.borderRight).toBe("1pt solid green");
+          expect(a.style.backgroundColor).toBe("");
+        } else {
+          expect(b.style.borderRight).toBe("1pt solid black");
+        }
+      }
+      expect(outgoing.querySelector("style, td[class]")).toBeNull();
+    },
+  );
+
   it("⌘B toggles bold on a selection", async () => {
     const { box, onChange } = setup();
     await select(box, 0, 5);

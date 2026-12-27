@@ -1,5 +1,12 @@
 import type { Descendant, SlateEditor, TElement, TText, Value } from "platejs";
-import { borderCSS, borderStyle, cellColor, columnLayout, columnWidth } from "./table";
+import {
+  borderCSS,
+  borderStyle,
+  cellColor,
+  classBorders,
+  columnLayout,
+  columnWidth,
+} from "./table";
 
 // Removed with their content: anything that can load a resource or run, and form controls.
 const LOADERS =
@@ -70,6 +77,10 @@ function cellCSS(value: unknown) {
  */
 export function sanitize(html: string, images = false, tables = true): HTMLElement {
   const body = new DOMParser().parseFromString(html, "text/html").body;
+  const rules =
+    tables && body.querySelector("td[class],th[class]")
+      ? classBorders(body.ownerDocument)
+      : undefined;
   for (const el of body.querySelectorAll(LOADERS)) if (!(images && keptImage(el))) el.remove();
   for (const el of [...body.querySelectorAll("*")].reverse()) {
     const cell = tables && (el.tagName === "TD" || el.tagName === "TH");
@@ -86,6 +97,14 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
         el.style.color = el.getAttribute("color") ?? "";
       if (cell && !el.style.backgroundColor && el.hasAttribute("bgcolor"))
         el.style.backgroundColor = el.getAttribute("bgcolor") ?? "";
+    }
+    if (cell && rules?.size) {
+      const css = [...el.classList]
+        .flatMap((name) => rules.get(name) ?? [])
+        .sort((a, b) => a.order - b.order)
+        .map((rule) => rule.css)
+        .join("");
+      if (css) el.setAttribute("style", css + (el.getAttribute("style") ?? ""));
     }
     for (const a of [...el.attributes]) {
       if (col && a.name === "span" && validSpan(a.value)) continue;

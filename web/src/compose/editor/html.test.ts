@@ -288,8 +288,11 @@ describe("paste", () => {
     expect(round(out)).toBe(out);
   });
 
-  it("leaves an explicitly borderless table without a grid", () => {
-    const out = paste({ html: '<table border="0"><tr><td>A</td><td>B</td></tr></table>' });
+  it.each([
+    '<table border="0"><tr><td>A</td><td>B</td></tr></table>',
+    '<table><tr><td style="border:none">A</td><td style="border:none">B</td></tr></table>',
+  ])("leaves an explicitly borderless table without a grid (%s)", (html) => {
+    const out = paste({ html });
     expect(out.match(/border: none/g)).toHaveLength(2);
     expect(round(out)).toBe(out);
   });
