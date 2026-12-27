@@ -393,7 +393,6 @@ func (s *Service) newDraftRow(ctx context.Context, d *Draft, extra map[string]bo
 	if local, err := s.localArchive(ctx, d.AccountID); local || err != nil {
 		return sqlite.Statement{}, cmp.Or(err, ErrLocalArchive)
 	}
-	inScope := s.accessScope(ctx).messages("m")
 	if d.Format == "" {
 		if d.Format, err = s.defaultFormat(ctx, d.AccountID); err != nil {
 			return sqlite.Statement{}, err
@@ -412,10 +411,10 @@ func (s *Service) newDraftRow(ctx context.Context, d *Draft, extra map[string]bo
 	return sqlite.Statement{SQL: `INSERT INTO drafts(id, account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs,
 		reply_to, subject, body_html, updated_at, from_program, identity_id, format, group_cc)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-		WHERE ? = 0 OR EXISTS (SELECT 1 FROM messages m WHERE m.id = ? AND ` + inScope + `)`,
+		WHERE EXISTS (` + s.newDraftFound(ctx) + `)`,
 		Args: []any{nullID(d.ID), d.AccountID, d.Mode, nullID(d.SourceMessageID), encodeList(d.To), encodeList(d.Cc), encodeList(d.Bcc),
 			d.ReplyTo, d.Subject, d.HTML, time.Now().Unix(), fromProgram(ctx), nullID(d.IdentityID), d.Format, d.groupCc,
-			d.SourceMessageID, d.SourceMessageID}}, nil
+			d.AccountID, d.SourceMessageID, d.SourceMessageID}}, nil
 }
 
 // NewProgramDraft is NewDraft marked FromProgram (ADR 0043). The UI uses it
