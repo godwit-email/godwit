@@ -38,28 +38,32 @@ func (s *Service) draftQuote(orig *mail.Parsed, format string, st Settings, keep
 
 // populateQuote fills in a new draft's quoted images or restores a removed
 // quote. Only the quote changes, even after switching senders or formats.
-func (s *Service) populateQuote(ctx context.Context, d Draft, sourceAccount int64) (Draft, error) {
+func (s *Service) populateQuote(ctx context.Context, d *Draft, sourceAccount int64) error {
 	orig, err := s.sourceMessage(ctx, sourceAccount, d.SourceMessageID)
 	if err != nil {
-		return Draft{}, err
+		return err
 	}
 	ed, quote, sig := mail.SplitDraft(d.HTML)
 	var keep map[string]bool
 	if d.Format != FormatPlain || d.Mode == "forward" {
-		keep, err = s.copyQuoteImages(ctx, &d, orig)
+		keep, err = s.copyQuoteImages(ctx, d, orig)
 		if err != nil {
-			return Draft{}, err
+			return err
 		}
 	}
 	if keep == nil && quote != "" {
-		return d, nil // buildDraft already made the quote without images
+		return nil // buildDraft already made the quote without images
 	}
 	st, err := s.loadSettings(ctx)
 	if err != nil {
-		return Draft{}, err
+		return err
 	}
 	d.HTML = mail.JoinDraft(ed, s.draftQuote(orig, d.Format, st, keep), sig)
-	return s.saveDraft(ctx, d)
+	saved, err := s.saveDraft(ctx, *d)
+	if err == nil {
+		*d = saved
+	}
+	return err
 }
 
 // copyQuoteImages makes source image references draft-owned before saving the quote.
@@ -187,7 +191,11 @@ func (s *Service) copyQuoteImages(ctx context.Context, d *Draft, orig *mail.Pars
 		if err != nil {
 			continue
 		}
-		if _, d.Revision, err = s.addAttachment(ctx, d.ID, d.Revision, info.Filename, ct, cid, clean); err != nil {
+		_, next, err := s.addAttachment(ctx, d.ID, d.Revision, info.Filename, ct, cid, clean)
+		if next > 0 {
+			d.Revision = next
+		}
+		if err != nil {
 			return nil, err
 		}
 		total += len(data)

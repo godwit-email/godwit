@@ -5,6 +5,8 @@ import (
 	"github.com/godwit-email/godwit/core/mail"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -166,6 +168,86 @@ func TestPlainOutgoingQuotedImages(t *testing.T) {
 
 func TestQuotedImagesMissingIsDropped(t *testing.T) {
 	requireQuoteDropsBad(t, `<img src="cid:x">`, nil)
+}
+
+func TestNewDraftQuoteConflictPreservesConcurrentEdits(t *testing.T) {
+	for _, mode := range []string{"forward", "reply"} {
+		t.Run(mode, func(t *testing.T) {
+			e, id := quotedFixture(t, `<p>original</p><img src="cid:x">`, map[string][]byte{"x": logo(t, 1)})
+			file := imageFile(t, "mine.png", logo(t, 9))
+			unlock, err := e.s.lockAccount(bg, e.acc.ID)
+			require.NoError(t, err)
+			waiting := make(chan struct{}, 1)
+			setFor(t, &beforeLockWait, func(int64) {
+				select {
+				case waiting <- struct{}{}:
+				default:
+				}
+			})
+			done := make(chan error, 1)
+			go func() { _, err := e.s.NewDraft(t.Context(), e.acc.ID, mode, id); done <- err }()
+			defer func() {
+				if unlock != nil {
+					unlock()
+					<-done
+				}
+			}()
+			select {
+			case <-waiting:
+			case err := <-done:
+				unlock()
+				unlock = nil
+				t.Fatalf("draft creation finished before the image fetch waited: %v", err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("image fetch did not wait for the account lock")
+			}
+
+			ctx := WithUISession(bg, e.s)
+			page, err := e.s.ListDraftsPage(ctx, e.acc.ID, "", 0)
+			require.NoError(t, err)
+			require.Len(t, page.Drafts, 1)
+			d := page.Drafts[0]
+			d.HTML = "<p>my saved edit</p>" + d.HTML
+			d, err = e.s.SaveDraft(ctx, d)
+			require.NoError(t, err)
+			a, revision, err := e.s.AddAttachmentAt(ctx, d.ID, d.Revision, file, false)
+			require.NoError(t, err)
+			unlock()
+			unlock = nil
+			require.ErrorIs(t, <-done, ErrStaleDraft)
+
+			stored, err := e.s.GetDraft(ctx, d.ID)
+			require.NoError(t, err)
+			assert.Equal(t, d.HTML, stored.HTML)
+			assert.Equal(t, revision, stored.Revision)
+			assert.Equal(t, []DraftAttachment{a}, stored.Attachments)
+			files, err := e.s.DraftAttachmentFiles(ctx, d.ID, []int64{a.ID})
+			require.NoError(t, err)
+			require.Len(t, files, 1)
+			data, err := os.ReadFile(files[0].Path)
+			require.NoError(t, err)
+			assert.Equal(t, logo(t, 9), data)
+		})
+	}
+}
+
+func TestQuoteSecondImageStorageFailureRollsBack(t *testing.T) {
+	e, id := quotedFixture(t, `<img src="cid:a"><img src="cid:b">`, map[string][]byte{
+		"a": logo(t, 1), "b": logo(t, 9),
+	})
+	// The first image writes normally. A directory at the second attachment's
+	// destination makes the real atomic file rename fail.
+	dir := e.s.draftDir(1)
+	blocked := filepath.Join(dir, "2")
+	require.NoError(t, os.MkdirAll(blocked, 0o700))
+	_, err := e.s.NewDraft(bg, e.acc.ID, "reply", id)
+	var rename *os.LinkError
+	require.ErrorAs(t, err, &rename)
+	require.Equal(t, blocked, rename.New)
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM drafts"))
+	assert.Zero(t, e.count(t, "SELECT count(*) FROM draft_attachments"))
+	_, err = os.Stat(dir)
+	assert.ErrorIs(t, err, os.ErrNotExist)
 }
 
 func TestQuotedImagesStorageFailureRollsBack(t *testing.T) {

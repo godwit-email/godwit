@@ -156,7 +156,10 @@ func (s *Service) SetDraftQuote(ctx context.Context, id int64, include bool, rev
 	if len(rows.Values) == 0 {
 		return Draft{}, fmt.Errorf("message %d not found", d.SourceMessageID)
 	}
-	return s.populateQuote(ctx, d, store.Int(rows.Values[0][0]))
+	if err := s.populateQuote(ctx, &d, store.Int(rows.Values[0][0])); err != nil {
+		return Draft{}, err
+	}
+	return d, nil
 }
 
 // SetDraftSignature puts signature signatureID in the body in place of the

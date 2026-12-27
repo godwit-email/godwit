@@ -201,20 +201,20 @@ func (s *Service) NewDraft(ctx context.Context, accountID int64, mode string, so
 		// plain reply would attach quoted images as ordinary files.
 		_, quote, _ := mail.SplitDraft(d.HTML)
 		if mode == "forward" || (quote != "" && d.Format != FormatPlain) {
-			if _, err := s.populateQuote(ctx, d, accountID); err != nil {
-				return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+			if err := s.populateQuote(ctx, &d, accountID); err != nil {
+				return Draft{}, errors.Join(err, s.rollbackNewDraft(context.WithoutCancel(ctx), d.ID, d.Revision))
 			}
 		}
 		if err := s.adoptSimpleLoginReply(ctx, d.ID, sourceMessageID); err != nil {
-			return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+			return Draft{}, errors.Join(err, s.rollbackNewDraft(context.WithoutCancel(ctx), d.ID, d.Revision))
 		}
 		if err := s.adoptAppleRelayReply(ctx, d.ID, sourceMessageID); err != nil { // ADR 0058
-			return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+			return Draft{}, errors.Join(err, s.rollbackNewDraft(context.WithoutCancel(ctx), d.ID, d.Revision))
 		}
 	}
 	if mode == "forward" {
-		if err := s.copyAttachments(ctx, d.ID, sourceMessageID); err != nil {
-			return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+		if err := s.copyAttachments(ctx, &d, sourceMessageID); err != nil {
+			return Draft{}, errors.Join(err, s.rollbackNewDraft(context.WithoutCancel(ctx), d.ID, d.Revision))
 		}
 	}
 	return s.GetDraft(ctx, d.ID)
@@ -385,12 +385,16 @@ type fetchedAttachment struct {
 	filename, contentType, path string
 }
 
-func (s *Service) copyAttachments(ctx context.Context, draftID, messageID int64) error {
+func (s *Service) copyAttachments(ctx context.Context, d *Draft, messageID int64) error {
 	ids, err := s.messageAttachmentIDs(ctx, messageID)
 	if err != nil {
 		return err
 	}
-	return s.copyAttachmentIDs(ctx, draftID, ids)
+	files, err := s.fetchDraftAttachments(ctx, ids)
+	if err != nil {
+		return err
+	}
+	return s.addFetchedAttachments(ctx, d.ID, &d.Revision, files)
 }
 
 func (s *Service) messageAttachmentIDs(ctx context.Context, messageID int64) ([]int64, error) {
@@ -433,8 +437,8 @@ func (s *Service) fetchDraftAttachments(ctx context.Context, ids []int64) ([]fet
 }
 
 // addFetchedAttachments copies already-fetched attachments into draftID one
-// file at a time.
-func (s *Service) addFetchedAttachments(ctx context.Context, draftID int64, files []fetchedAttachment) error {
+// file at a time. When supplied, revision tracks this call's own writes.
+func (s *Service) addFetchedAttachments(ctx context.Context, draftID int64, revision *int64, files []fetchedAttachment) error {
 	for _, f := range files {
 		file, err := os.Open(f.path)
 		if err != nil {
@@ -448,21 +452,19 @@ func (s *Service) addFetchedAttachments(ctx context.Context, draftID int64, file
 		if int64(len(data)) > attachLimit {
 			return ErrTooLarge
 		}
-		if _, _, err := s.addAttachment(ctx, draftID, -1, f.filename, f.contentType, "", data); err != nil {
+		rev := int64(-1)
+		if revision != nil {
+			rev = *revision
+		}
+		_, next, err := s.addAttachment(ctx, draftID, rev, f.filename, f.contentType, "", data)
+		if revision != nil && next > 0 {
+			*revision = next
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// copyAttachmentIDs fetches each attachment id (downloading from the mail server
-// if not cached) and adds a copy to draftID.
-func (s *Service) copyAttachmentIDs(ctx context.Context, draftID int64, ids []int64) error {
-	files, err := s.fetchDraftAttachments(ctx, ids)
-	if err != nil {
-		return err
-	}
-	return s.addFetchedAttachments(ctx, draftID, files)
 }
 
 // SaveDraft inserts d (ID 0) or updates its addresses, subject, body and,
@@ -1039,12 +1041,28 @@ func (s *Service) removeAttachment(ctx context.Context, draftID, attachmentID, r
 }
 
 func (s *Service) deleteDraft(ctx context.Context, id int64) error {
+	return s.deleteDraftWhere(ctx, id, "", nil)
+}
+
+// rollbackNewDraft removes only the writable revision this NewDraft last wrote.
+func (s *Service) rollbackNewDraft(ctx context.Context, id, revision int64) error {
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	return s.deleteDraftWhere(ctx, id, " AND revision = ? AND NOT EXISTS (SELECT 1 FROM outbox WHERE draft_id = drafts.id) AND "+
+		s.accessScope(ctx).drafts("drafts"), []any{revision})
+}
+
+func (s *Service) deleteDraftWhere(ctx context.Context, id int64, condition string, args []any) error {
 	copies := s.serverDraftAccounts(ctx, id)
-	r, err := s.db.DurableExecute(ctx, "DELETE FROM drafts WHERE id = ?", id) // attachments cascade; server copies are let go
+	// Attachments cascade and server copies are let go only if the row is deleted.
+	r, err := s.db.DurableExecute(ctx, "DELETE FROM drafts WHERE id = ?"+condition, append([]any{id}, args...)...)
 	if err != nil {
 		return err
 	}
 	if r.Changes == 0 {
+		if condition != "" {
+			return nil // the draft changed, went to the outbox, or was already removed
+		}
 		return fmt.Errorf("draft %d not found", id)
 	}
 	s.bus.Publish(events.Event{Type: events.DraftsChanged})
