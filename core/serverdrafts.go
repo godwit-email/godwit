@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	netmail "net/mail"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -766,6 +767,11 @@ func (s *Service) copyDraft(ctx context.Context, d Draft) (Draft, error) {
 	files, err := s.draftFiles(ctx, d.ID)
 	if err != nil {
 		return Draft{}, err
+	}
+	if d.Format == FormatPlain {
+		// saveDraft already turned body and forwarded images into files.
+		// Don't let addAttachment turn a removed quote's images into files too.
+		files = slices.DeleteFunc(files, func(f mail.Attachment) bool { return f.ContentID != "" })
 	}
 	return s.createDraft(ctx, d, files, d.FromProgram)
 }
