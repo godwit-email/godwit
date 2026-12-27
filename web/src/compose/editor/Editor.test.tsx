@@ -2,6 +2,10 @@ import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-l
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { SignatureEditor } from "@/signature/Signature";
+import tencentDraft from "../../../../webui/testdata/tencent-docs-draft.html?raw";
+import tencentPaste from "../../../../webui/testdata/tencent-docs-paste.html?raw";
+import wpsDraft from "../../../../webui/testdata/wps-draft.html?raw";
+import wpsPaste from "../../../../webui/testdata/wps-paste.html?raw";
 import { Static } from "../review/Review";
 import { Editor, type EditorHandle } from "./Editor";
 
@@ -131,6 +135,37 @@ describe("Editor", () => {
     unmount();
     check(setup(saved).box);
   });
+
+  it.each([
+    { source: "Tencent Docs", html: tencentPaste, draft: tencentDraft, weight: "bold", count: 5 },
+    { source: "WPS", html: wpsPaste, draft: wpsDraft, weight: "700", count: 1 },
+  ])(
+    "shows $source spreadsheet formatting on paste and reopen",
+    async ({ html, draft, weight, count }) => {
+      const { box, onChange, unmount } = setup("<p>x</p>");
+      await select(box, 1, 0);
+      fireEvent.paste(box, {
+        clipboardData: {
+          files: [],
+          types: ["text/html"],
+          getData: (type: string) => (type === "text/html" ? html : ""),
+        },
+      });
+      await waitFor(() => expect(last(onChange)).toBe(draft.trim().replaceAll("/>", ">")));
+      const check = (root: HTMLElement) => {
+        const heading = root.querySelectorAll("tr")[1].cells[0];
+        expect(heading.style.backgroundColor).toBe("rgb(192, 0, 0)");
+        expect(heading.style.color).toBe("rgb(255, 255, 255)");
+        expect(heading.style.fontWeight).toBe(weight);
+        expect(root.querySelectorAll("td u")).toHaveLength(count);
+        expect(root.querySelector("a")).toBeNull();
+      };
+      check(box);
+      const saved = last(onChange);
+      unmount();
+      check(setup(saved).box);
+    },
+  );
 
   const excel = `<html><head><style><!--
         .xl66 { border-top:2pt dashed red; border-right:2pt dashed red; }
