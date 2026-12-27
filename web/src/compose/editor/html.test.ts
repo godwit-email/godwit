@@ -4,6 +4,10 @@ import { createPlateEditor } from "platejs/react";
 // The ⌘K contract's cases, shared with webui's plainText (Go).
 import shared from "../../../../webui/testdata/selection.json?raw";
 import tableLink from "../../../../webui/testdata/table-link.html?raw";
+import tencentDraft from "../../../../webui/testdata/tencent-docs-draft.html?raw";
+import tencentPaste from "../../../../webui/testdata/tencent-docs-paste.html?raw";
+import wpsDraft from "../../../../webui/testdata/wps-draft.html?raw";
+import wpsPaste from "../../../../webui/testdata/wps-paste.html?raw";
 import { fromHTML, offsetOf, safeHref, sanitize, toHTML, toText } from "./html";
 import { plugins, SafePastePlugin } from "./plugins";
 import { classBorders } from "./table";
@@ -312,6 +316,103 @@ describe("paste", () => {
     // The same body goes through TestComposeTableSaveReloadSend.
     expect(out).toBe(tableLink.trim());
     expect(round(out)).toBe(out);
+  });
+
+  // Real, redacted HTML clipboard samples from #1185. Both have seven logical
+  // columns but no unmerged row from which the editor could infer their widths.
+  describe.each([
+    {
+      source: "腾讯文档在线版 Excel",
+      html: tencentPaste,
+      draft: tencentDraft,
+      // The table says 0px, the title 2000px and a three-column cell 1418px.
+      widths: [121, 201, 480, 103, 666, 120, 140],
+      headingEdges: ["L", "RL", "TRBL", "L", "RBL"],
+      dataRows: 5,
+      multiline: true,
+    },
+    {
+      source: "WPS 表格",
+      html: wpsPaste,
+      draft: wpsDraft,
+      // 48pt, 170.8pt, four 48pt columns in one col, then 302.5pt.
+      widths: [64, 228, 64, 64, 64, 64, 403],
+      // td defaults to none. Rows 3–5 combine class edges with an inline right edge.
+      headingEdges: ["L", "RL", "TRL", "RL", "RBL", "L", "RBL"],
+      dataRows: 1,
+      multiline: false,
+    },
+  ])("$source", ({ html, draft, widths, headingEdges, dataRows, multiline }) => {
+    const header = headingEdges.length;
+    const read = (out: string) => new DOMParser().parseFromString(out, "text/html").body;
+
+    it("keeps the seven columns, spans, breaks, empty cells and individual edges on reload", () => {
+      const out = paste({ html, text: "plain fallback" });
+      expect(round(out)).toBe(out);
+      const body = read(out);
+      expect(body.querySelectorAll("table")).toHaveLength(1);
+      const table = body.querySelectorAll("table")[0];
+      expect(table.style.tableLayout).toBe("fixed");
+      expect(table.style.width).toBe(`${widths.reduce((a, b) => a + b)}px`);
+      expect(
+        Array.from(table.querySelectorAll("col"), (col) => [col.width, col.style.width, col.span]),
+      ).toEqual(widths.map((n) => [String(n), `${n}px`, 1]));
+      expect(table.rows).toHaveLength(11);
+      for (const [i, row] of Array.from(table.rows).entries()) {
+        expect(Array.from(row.cells, (cell) => cell.colSpan)).toEqual(
+          i < header ? [7] : [1, 1, 3, 2],
+        );
+        for (const cell of row.cells) {
+          expect(cell.rowSpan).toBe(1);
+          const edges = headingEdges[i] ?? "TRBL";
+          for (const side of ["Top", "Right", "Bottom", "Left"] as const) {
+            const key = `border${side}` as const;
+            if (edges.includes(side[0])) {
+              expect(cell.style[key]).toBe("0.5pt solid rgb(0, 0, 0)");
+            } else {
+              expect(cell.style[`${key}Style`]).toBe("none");
+            }
+          }
+          const blank = i === header - 2 || i > header + dataRows;
+          const lines = multiline && i === 2 ? 5 : 1;
+          expect(cell.textContent).toBe(blank ? "" : "示例".repeat(lines));
+          if (lines === 5)
+            expect(cell.innerHTML).toBe("<p>示例<br>示例<br>示例<br>示例<br>示例</p>");
+        }
+      }
+    });
+
+    it("keeps red and grey headings and blue underlined text without creating links", () => {
+      const out = paste({ html });
+      // The Go save/reopen/MIME test uses the expected stored body. Only the
+      // spelling of void tags (<br/>, <col .../>) differs from the editor.
+      const expected = draft.trim().replaceAll("/>", ">");
+      expect(round(draft.trim())).toBe(expected);
+      const body = read(out);
+      expect(body.querySelector("a")).toBeNull();
+      const rows = body.querySelectorAll("tr");
+      const paint = (cell: HTMLTableCellElement) => [cell.style.backgroundColor, cell.style.color];
+      for (const i of [1, header - 1]) {
+        expect.soft(paint(rows[i].cells[0])).toEqual(["rgb(192, 0, 0)", "rgb(255, 255, 255)"]);
+      }
+      expect
+        .soft(Array.from(rows[header].cells, paint))
+        .toEqual(Array(4).fill(["rgb(217, 217, 217)", "rgb(0, 0, 0)"]));
+      const heading = rows[header].cells[0].style;
+      expect
+        .soft([heading.fontSize, heading.textAlign, heading.verticalAlign])
+        .toEqual(["10pt", "center", "middle"]);
+      const blue = Array.from(rows)
+        .slice(header + 1, header + 1 + dataRows)
+        .map((row) => row.cells[1]);
+      for (const cell of blue) {
+        expect.soft((cell.querySelector("span") ?? cell).style.color).toBe("rgb(23, 92, 235)");
+      }
+      expect(blue.map((cell) => cell.querySelector("u")?.textContent)).toEqual(
+        Array(dataRows).fill("示例"),
+      );
+      expect(out).toBe(expected);
+    });
   });
 
   it("preserves Tencent Docs styled merged cells and inline font colors", () => {
