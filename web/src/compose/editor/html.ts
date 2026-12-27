@@ -3,10 +3,10 @@ import {
   borderCSS,
   borderStyle,
   cellColor,
-  classBorderCSS,
   classBorders,
   columnLayout,
   columnWidth,
+  mergeCellBorders,
 } from "./table";
 
 // Removed with their content: anything that can load a resource or run, and form controls.
@@ -79,14 +79,17 @@ function cellCSS(value: unknown) {
 export function sanitize(html: string, images = false, tables = true): HTMLElement {
   const body = new DOMParser().parseFromString(html, "text/html").body;
   const rules =
-    tables && body.querySelector("td[class],th[class]")
-      ? classBorders(body.ownerDocument)
-      : undefined;
+    tables && body.querySelector("td,th") ? classBorders(body.ownerDocument) : undefined;
   for (const el of body.querySelectorAll(LOADERS)) if (!(images && keptImage(el))) el.remove();
   for (const el of [...body.querySelectorAll("*")].reverse()) {
     const cell = tables && (el.tagName === "TD" || el.tagName === "TH");
     const col = tables && el.tagName === "COL";
-    const borderless = tables && el.tagName === "TABLE" && el.getAttribute("border") === "0";
+    const tableRules = el.getAttribute("rules")?.trim().toLowerCase();
+    const borderless =
+      tables &&
+      el.tagName === "TABLE" &&
+      tableRules !== "all" &&
+      (el.getAttribute("border")?.trim() === "0" || tableRules === "none");
     const width =
       (cell || col) && el instanceof HTMLElement
         ? columnWidth(el.style.width || el.getAttribute("width") || "")
@@ -99,9 +102,14 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
       if (cell && !el.style.backgroundColor && el.hasAttribute("bgcolor"))
         el.style.backgroundColor = el.getAttribute("bgcolor") ?? "";
     }
-    if (cell && rules?.size) {
-      const css = classBorderCSS(rules, el.classList);
-      if (css) el.setAttribute("style", css + (el.getAttribute("style") ?? ""));
+    if (cell && el instanceof HTMLElement) {
+      const table = el.closest("table");
+      const mode = table?.getAttribute("rules")?.trim().toLowerCase();
+      const grid =
+        mode === "all" ||
+        ((!mode || mode === "auto") &&
+          /^0*[1-9]\d*$/.test(table?.getAttribute("border")?.trim() ?? ""));
+      mergeCellBorders(el, rules, grid);
     }
     for (const a of [...el.attributes]) {
       if (col && a.name === "span" && validSpan(a.value)) continue;

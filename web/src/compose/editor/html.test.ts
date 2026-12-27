@@ -316,12 +316,58 @@ describe("paste", () => {
     expect(round(out)).toBe(out);
   });
 
+  it.each([
+    ['border="1"', "", "border-right-color:red", "1px solid rgb(153, 153, 153)", "1px solid red"],
+    ['border="1"', "", "border-right:none", "1px solid rgb(153, 153, 153)", "medium"],
+    ['border="0"', "td{border:1px solid blue}", "border-right:none", "1px solid blue", "medium"],
+    ['border="1" rules="none"', "", "border-right:1px solid red", "medium", "1px solid red"],
+    [
+      'border="0" rules="all"',
+      "",
+      "border-right:1px solid red",
+      "1px solid rgb(153, 153, 153)",
+      "1px solid red",
+    ],
+    [
+      "",
+      "td{border:1px solid teal!important}.x{border:1px solid red}.x{border-right-color:green!important}.x{border-right-color:purple}",
+      "border-right:3px dashed blue",
+      "1px solid teal",
+      "1px solid green",
+    ],
+    [
+      "",
+      ".x{border:none!important}",
+      "border:3px dashed blue!important",
+      "medium",
+      "3px dashed blue",
+    ],
+  ])(
+    "merges table and cell borders for %s with %s and %s",
+    (attrs, css, inline, aRight, bRight) => {
+      const out = paste({
+        html: `<style>${css}</style><table ${attrs}><tr><td>A</td><td class="x" style="${inline}">B</td></tr></table>`,
+      });
+      const [a, b] = new DOMParser().parseFromString(out, "text/html").querySelectorAll("td");
+      expect(a.style.borderRight).toBe(aRight);
+      expect(b.style.borderRight).toBe(bRight);
+      expect(round(out)).toBe(out);
+    },
+  );
+
+  it("imports an unconditional screen branch without consulting the viewport", () => {
+    const out = paste({
+      html: '<style media="(max-width: 600px)">td{border:none}</style><style media="print, screen">td{border:1px solid blue}</style><table><tr><td>A</td></tr></table>',
+    });
+    expect(out).toContain("border: 1px solid blue");
+  });
+
   it("keeps only the winning declarations of repeated and interleaved class borders", () => {
     const styles = `<style>${".a{border:1pt solid windowtext}".repeat(250)}
       .b{border-right:2px dashed red;border-bottom:2px dotted blue}
       .a{border-right-color:green}</style>`;
     const doc = new DOMParser().parseFromString(styles, "text/html");
-    expect(classBorders(doc).get("a")).toHaveProperty("size", 12);
+    expect(classBorders(doc).get(".a")).toHaveProperty("size", 12);
     const out = paste({
       html: `${styles}<table><tr><td class="b a" style="border-left:none">A</td></tr></table>`,
     });
