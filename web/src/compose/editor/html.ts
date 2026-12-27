@@ -4,6 +4,7 @@ import {
   borderStyle,
   cellColor,
   classBorders,
+  colorKey,
   columnLayout,
   columnWidth,
   mergeCellBorders,
@@ -71,6 +72,65 @@ function cellCSS(value: unknown) {
   return [borderCSS(style), "padding: 4px 8px", ...properties].join("; ");
 }
 
+const foreground = (el: HTMLElement) => el.style.color || el.getAttribute("color") || "";
+function background(el: HTMLElement) {
+  const value = el.style.backgroundColor || el.getAttribute("bgcolor") || "";
+  return value === "transparent" || /^rgba\([^)]+,\s*0\)$/.test(value) ? "" : value;
+}
+
+function importCellColors(cell: HTMLElement) {
+  let fg = "";
+  let bg = "";
+  for (let el: HTMLElement | null = cell; el; el = el.parentElement) {
+    fg ||= foreground(el);
+    bg ||= background(el);
+    if (el.tagName === "TABLE" || (fg && bg)) break;
+  }
+  const same = (a: string, b: string) => colorKey(a) === colorKey(b);
+  const backdrop = cellColor(bg) ? bg : "white";
+  let ink = cellColor(fg) ? fg : "";
+  if (!cellColor(bg) && same(ink, backdrop)) ink = "";
+  if (!ink && same(backdrop, "black")) ink = "white";
+  cell.style.color = ink;
+  cell.style.backgroundColor = cellColor(bg) ? bg : "";
+  cell.removeAttribute("color");
+  cell.removeAttribute("bgcolor");
+
+  function visit(node: Node, sourceColor: string, sourceBackground: string, marked: boolean) {
+    if (node instanceof HTMLElement) {
+      if (node.tagName === "TABLE") return;
+      const color = foreground(node);
+      const behind = background(node);
+      if (color) {
+        node.style.removeProperty("color");
+        node.removeAttribute("color");
+      }
+      for (const child of [...node.childNodes]) {
+        visit(child, color || sourceColor, behind || sourceBackground, marked || !!color);
+      }
+      return;
+    }
+    if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) return;
+    const inherited = ink || "black";
+    let color = marked && cellColor(sourceColor) ? sourceColor : inherited;
+    // Repair text that only became invisible after stripping an unsupported paint or fragment fill.
+    // Exact equality leaves intentionally low-contrast, but distinct, source colors intact.
+    if (
+      same(color, backdrop) &&
+      (!sourceColor || !sourceBackground || !same(sourceColor, sourceBackground))
+    ) {
+      color = same(inherited, backdrop) ? (same(backdrop, "black") ? "white" : "black") : inherited;
+    }
+    if (same(color, inherited) && !(marked && color === sourceColor && cellColor(sourceColor)))
+      return;
+    const span = cell.ownerDocument.createElement("span");
+    span.style.color = color;
+    node.parentNode?.replaceChild(span, node);
+    span.append(node);
+  }
+  for (const child of [...cell.childNodes]) visit(child, fg, bg, false);
+}
+
 /**
  * Parses html on an inert DOMParser document (no script runs, nothing loads) and returns its body
  * with loaders removed and only links, safe font styles and cell formatting kept.
@@ -81,6 +141,9 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
   const rules =
     tables && body.querySelector("td,th") ? classBorders(body.ownerDocument) : undefined;
   for (const el of body.querySelectorAll(LOADERS)) if (!(images && keptImage(el))) el.remove();
+  if (tables) {
+    for (const cell of body.querySelectorAll<HTMLTableCellElement>("td,th")) importCellColors(cell);
+  }
   for (const el of [...body.querySelectorAll("*")].reverse()) {
     const cell = tables && (el.tagName === "TD" || el.tagName === "TH");
     const col = tables && el.tagName === "COL";
@@ -96,12 +159,6 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
         : undefined;
     const cellText =
       tables && (el.tagName === "FONT" || el.tagName === "SPAN") && el.closest("td,th");
-    if (el instanceof HTMLElement && (cell || cellText)) {
-      if (!el.style.color && el.hasAttribute("color"))
-        el.style.color = el.getAttribute("color") ?? "";
-      if (cell && !el.style.backgroundColor && el.hasAttribute("bgcolor"))
-        el.style.backgroundColor = el.getAttribute("bgcolor") ?? "";
-    }
     if (cell && el instanceof HTMLElement) {
       const table = el.closest("table");
       const mode = table?.getAttribute("rules")?.trim().toLowerCase();

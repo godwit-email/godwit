@@ -196,6 +196,56 @@ describe("paste", () => {
     expect(round(out)).toBe(out);
   });
 
+  it.each([
+    ['<tr style="color:white"><td style="background:black">Due</td></tr>', "white", "black"],
+    ['<tr style="background:black"><td style="color:white">Due</td></tr>', "white", "black"],
+    [
+      '<thead style="background:#333"><tr><th style="color:white">Due</th></tr></thead>',
+      "white",
+      "rgb(51, 51, 51)",
+    ],
+    [
+      '<tr style="color:white"><td style="background:#ffc000">Due</td></tr>',
+      "white",
+      "rgb(255, 192, 0)",
+    ],
+    [
+      '<tr style="background:black;color:white"><td style="background:yellow;color:blue">Due</td></tr>',
+      "blue",
+      "yellow",
+    ],
+    ['<tr><td style="background:#ddd">Due</td></tr>', "", "rgb(221, 221, 221)"],
+    ['<tr><td style="color:blue">Due</td></tr>', "blue", ""],
+    ['<tr><td style="color:white;background:rgba(0,0,0,.9)">Due</td></tr>', "", ""],
+  ])("preserves safe effective cell paint in %s", (rows, color, background) => {
+    const out = paste({ html: `<table>${rows}</table>` });
+    const cell = new DOMParser()
+      .parseFromString(out, "text/html")
+      .querySelector<HTMLTableCellElement>("td,th");
+    expect(cell?.style.color).toBe(color);
+    expect(cell?.style.backgroundColor).toBe(background);
+    expect(round(out)).toBe(out);
+  });
+
+  it("retains safe block and link paint and only repairs a fragment that loses its background", () => {
+    const out = paste({
+      html: `<table bgcolor="#000"><tr><td style="color:white">
+      <div style="color:yellow">Heading</div><p><b style="color:#fff">Due</b>
+      <a href="https://example.com" style="color:yellow">Link</a>
+      <span style="color:black;background:white">Amount</span></p>
+      </td></tr></table>`,
+    });
+    const doc = new DOMParser().parseFromString(out, "text/html");
+    const cell = doc.querySelector("td");
+    expect(cell?.style.backgroundColor).toBe("rgb(0, 0, 0)");
+    expect(cell?.style.color).toBe("white");
+    expect(cell?.querySelector("a span")?.getAttribute("style")).toBe("color: yellow");
+    expect(cell?.querySelector("span > strong")?.textContent).toBe("Due");
+    expect(out).toContain('<span style="color: yellow">Heading</span>');
+    expect(out).not.toMatch(/color: black[^>]*>Amount/);
+    expect(round(out)).toBe(out);
+  });
+
   it("preserves Tencent Docs styled merged cells and inline font colors", () => {
     const html = `<table><tr><td colspan="7" style="background-color:rgb(192,0,0);color:rgb(255,255,255);font-size:12pt;font-weight:bold;text-align:left;vertical-align:middle;width:2000px">Title</td></tr>
       <tr><td style="background:#d9d9d9;color:black;text-align:center">Header</td><td colspan="6"><font style="color:rgb(255,0,0);font-weight:bold">Note</font></td></tr></table>`;

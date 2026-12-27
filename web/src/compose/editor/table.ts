@@ -9,6 +9,42 @@ export function cellColor(value: unknown): value is string {
   );
 }
 
+const namedColors: Record<string, string> = {
+  black: "000000",
+  white: "ffffff",
+  red: "ff0000",
+  green: "008000",
+  blue: "0000ff",
+  yellow: "ffff00",
+  gray: "808080",
+  grey: "808080",
+  navy: "000080",
+  teal: "008080",
+  purple: "800080",
+  orange: "ffa500",
+  silver: "c0c0c0",
+  maroon: "800000",
+  olive: "808000",
+  aqua: "00ffff",
+  fuchsia: "ff00ff",
+  lime: "00ff00",
+};
+
+// Compare the different opaque spellings CSSOM can return without using canvas or a live document.
+export function colorKey(value: string) {
+  const lower = value.trim().toLowerCase();
+  if (Object.hasOwn(namedColors, lower)) return namedColors[lower];
+  if (/^#[a-f0-9]{3}$/.test(lower)) return [...lower.slice(1)].map((c) => c + c).join("");
+  if (/^#[a-f0-9]{6}$/.test(lower)) return lower.slice(1);
+  const rgb = /^rgb\((\d{1,3}), ?(\d{1,3}), ?(\d{1,3})\)$/.exec(lower);
+  return rgb
+    ? rgb
+        .slice(1)
+        .map((c) => Number(c).toString(16).padStart(2, "0"))
+        .join("")
+    : lower;
+}
+
 // Keep a complete grid only. A merged cell can report a width different from
 // the sum of its columns. Limit both the expansion of <col span> and the size
 // of a table supplied in a Slate clipboard fragment.
