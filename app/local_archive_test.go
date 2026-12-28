@@ -18,9 +18,12 @@ func (h *harness) newArchive(name string) core.Account {
 	h.headerMenu(i18n.T("mail.other_folders"), i18n.T("mail.archive.new"))
 	h.typeText(name)
 	h.click(i18n.T("mail.archive.create"))
+	i := -1
+	h.until("the archive", func() bool { // its name shows in the dialog's input before it is made
+		i = slices.IndexFunc(h.app.accounts, func(a core.Account) bool { return a.Kind == core.KindLocalArchive })
+		return i >= 0
+	})
 	h.see(name)
-	i := slices.IndexFunc(h.app.accounts, func(a core.Account) bool { return a.Kind == core.KindLocalArchive })
-	require.GreaterOrEqual(h.t, i, 0)
 	return h.app.accounts[i]
 }
 

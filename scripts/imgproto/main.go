@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 )
 
 var (
@@ -88,7 +89,7 @@ setTimeout(()=>fetch('probe://app/done'),8000);
 </script></body></html>`
 
 func main() {
-	err := mygo.Protocol.HandleFunc("probe", func(w http.ResponseWriter, r *http.Request) {
+	err := protocol.HandleFunc("probe", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/log":
 			fmt.Printf("%s LOG %-14s %s\n", ts(), r.URL.Query().Get("k"), r.URL.Query().Get("v"))
@@ -105,7 +106,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	err = mygo.Protocol.HandleFunc("godwit-img", func(w http.ResponseWriter, r *http.Request) {
+	err = protocol.HandleFunc("godwit-img", func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		tag, kind, _ := strings.Cut(name, "-")
 		k := tag + "/" + strings.TrimRight(kind, "0123456789")
