@@ -65,7 +65,7 @@ func TestAskTimeNote(t *testing.T) {
 // in time.Local; an unknown zone falls back to time.Local.
 func TestAskTimeNoteZone(t *testing.T) {
 	e := newSkillEnv(t)
-	e.s.clock = testclock.New(time.Date(2026, 10, 21, 14, 20, 0, 0, time.UTC))
+	e.s.SetClockForTest(testclock.New(time.Date(2026, 10, 21, 14, 20, 0, 0, time.UTC)))
 	ask := func(zone string) string {
 		conv := e.askConv(t)
 		e.srv.Script(testllm.Turn{Text: []string{"Hi."}})
@@ -93,7 +93,7 @@ func TestSetTimeZoneAndExtract(t *testing.T) {
 	}
 
 	e := newSkillEnv(t)
-	e.s.clock = testclock.New(time.Date(2026, 10, 21, 14, 20, 0, 0, time.UTC))
+	e.s.SetClockForTest(testclock.New(time.Date(2026, 10, 21, 14, 20, 0, 0, time.UTC)))
 	askPlain := func() string {
 		conv := e.askConv(t)
 		e.srv.Script(testllm.Turn{Text: []string{"Hi."}})
