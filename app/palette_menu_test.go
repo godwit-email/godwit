@@ -39,6 +39,7 @@ func TestPaletteMenuClosesOnNewResults(t *testing.T) {
 	p := &h.app.palette
 	h.tt.Key(0, ui.KeyBackspace) // a new search starts; its answer waits in the queue
 	h.tt.Frame()
+	h.tt.Key(0, ui.KeyDown) // past 查看全部, which has no menu
 	h.tt.Key(ui.Alt, ui.KeyEnter)
 	h.tt.Frame()
 	if !p.m.open {

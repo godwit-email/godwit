@@ -51,7 +51,7 @@ func (p *palette) viewAll() {
 	p.a.mail.searchFor(p.query, sf)
 }
 
-// viewAllItem is the row after the mail hits when some are left out.
+// viewAllItem is the first row of a search's mail hits.
 func (p *palette) viewAllItem(total int) palItem {
 	return palItem{icon: "list", bare: true, title: i18n.Tf("palette.view_all", total), kbd: "⌘↵", open: p.viewAll}
 }

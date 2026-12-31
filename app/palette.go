@@ -434,8 +434,10 @@ func (p *palette) groups() []palGroup {
 		}
 		return n
 	}
-	if (p.hl != "" || p.hf) && r.Mail.Total > len(mail) {
-		mail = append(mail, p.viewAllItem(r.Mail.Total))
+	// first, so ↵ on a search shows its hits filtered in the list; ↓ picks one mail.
+	// A single hit needs no list: ↵ opens it.
+	if (p.hl != "" || p.hf) && r.Mail.Total > 1 {
+		mail = append([]palItem{p.viewAllItem(r.Mail.Total)}, mail...)
 	}
 	add(palGroup{kindLabel("mail"), total(r.Mail.Total), mail})
 	add(palGroup{kindLabel("conversation"), total(r.Conversations.Total), convs})
@@ -616,5 +618,7 @@ func (p *mailPage) searchFor(query string, sf searchFilters) {
 	p.a.navigate(Route{Page: PageMail, View: v})
 	p.closeSearch()
 	p.searchOpen, p.query, p.sf = true, query, sf
+	// the keys go to the hits, not the box, so ↑↓ walk them at once
+	p.listFirst = true
 	p.runSearch()
 }
