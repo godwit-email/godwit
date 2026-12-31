@@ -128,6 +128,9 @@ type mailPage struct {
 	found  listSel // the search results', apart: they are other rows
 	filter int     // 0 all, 1 unread
 
+	labelAll  bool // a label's views show its archived mail too (the All tab)
+	inboxOnly bool // the list read is a label's mail in the inbox alone (core.View.InboxOnly)
+
 	folders                  map[int64][]core.Folder // by account
 	outbox                   []outboxEntry           // every account's
 	scheduled                []outboxEntry           // every account's, sent later (isScheduled); not in outbox
@@ -424,7 +427,8 @@ func (p *mailPage) viewsPending() bool {
 func (p *mailPage) reloadList(cached bool) {
 	a := p.a
 	v := p.shownView()
-	reset := v != p.view
+	inboxOnly := p.labelInboxOnly(v)
+	reset := v != p.view || inboxOnly != p.inboxOnly
 	if !reset && p.list.loading {
 		p.listAgain = true
 		p.countsDue = p.countsDue || a.fresh != nil // a load just landed: the reload after reads what it read
@@ -470,7 +474,7 @@ func (p *mailPage) reloadList(cached bool) {
 		viewWant = p.viewsKnownCounts()
 	}
 	if reset {
-		p.view, p.items, p.cursor, p.stalled = v, nil, "", false
+		p.view, p.items, p.cursor, p.stalled, p.inboxOnly = v, nil, "", false, inboxOnly
 		p.listLanded = false
 		p.viewGroups = nil
 		p.clearLeaving()
@@ -618,7 +622,9 @@ func (p *mailPage) reloadList(cached bool) {
 				return cmp.Or(y.Date.Compare(x.Date), cmp.Compare(y.ID, x.ID))
 			})
 		default:
-			items, cursor, err = fetchItems(ctx, a.svc, v, threads, "", want, toEnd)
+			lv := v
+			lv.InboxOnly = inboxOnly
+			items, cursor, err = fetchItems(ctx, a.svc, lv, threads, "", want, toEnd)
 		}
 		if hook != nil {
 			hook()
@@ -783,6 +789,7 @@ func (p *mailPage) loadMore() bool {
 	}
 	a := p.a
 	v, threads, cursor := p.view, p.threads, p.cursor
+	v.InboxOnly = p.inboxOnly
 	var got []mailItem
 	var next string
 	p.list.Run(a, func(ctx context.Context) (err error) {
@@ -905,7 +912,7 @@ func (p *mailPage) leavesView(op string) bool {
 		return op == "delete" || op == "junk" || op == "archive"
 	}
 	if p.view.LabelID != 0 || p.savedViewID() != 0 {
-		return op == "delete" || op == "junk"
+		return op == "delete" || op == "junk" || op == "archive" && p.inboxOnly
 	}
 	return false
 }
@@ -1565,6 +1572,9 @@ func (p *mailPage) Title() (string, string) {
 			}
 			count, unread = al.Count, al.Unread
 		}
+		if p.labelInboxOnly(v) { // the label's counts take in its archived mail, which its list leaves out
+			return l.Name, withSelected("", sel)
+		}
 		return l.Name, folderSub(count, unread, sel)
 	}
 	if id, ok := identityOf(v); ok {
@@ -1818,7 +1828,49 @@ func (p *mailPage) showsFilterTabs() bool {
 		p.savedViewID() == 0 && !p.isDraftsView()
 }
 
+// labelInboxOnly reports whether the list of v is a label's mail still in the
+// inbox alone, as its Inbox and Unread tabs show: archiving takes mail out of
+// it, as out of the inbox. Its All tab shows the archived mail too.
+func (p *mailPage) labelInboxOnly(v core.View) bool {
+	return v.LabelID != 0 && !(p.labelAll && p.filter == 0)
+}
+
+// filterTabs are the list's tabs: All and Unread, and in a label's view
+// Inbox, Unread and All.
 func (p *mailPage) filterTabs() {
+	live.On(func() bool { return p.view.LabelID != 0 }, func(label bool) {
+		if label {
+			p.labelTabs()
+			return
+		}
+		p.allTabs()
+	})
+}
+
+func (p *mailPage) labelTabs() {
+	const inbox, unread, all = 0, 1, 2
+	tab := inbox
+	switch {
+	case p.filter != 0:
+		tab = unread
+	case p.labelAll:
+		tab = all
+	}
+	kit.Tabs(live.SigChoice(&tab), kit.TabsOpts{}, kit.TabLabels(i18n.T("mail.folder.inbox"), i18n.T("mail.filter.unread"), i18n.T("mail.filter.all"))).Style(style.NoShrink(true)).OnChange(func() {
+		live.Sync()
+		defer live.Bump()
+		p.main.kept = ""
+		p.filter, p.labelAll = 0, tab == all
+		if tab == unread {
+			p.filter = 1
+		}
+		if p.labelInboxOnly(p.view) != p.inboxOnly {
+			p.reload()
+		}
+	})
+}
+
+func (p *mailPage) allTabs() {
 	kit.Tabs(live.SigChoice(&p.filter), kit.TabsOpts{}, kit.TabLabels(i18n.T("mail.filter.all"), i18n.T("mail.filter.unread"))).Style(style.NoShrink(true)).OnChange(func() {
 		live.Sync()
 		defer live.Bump()

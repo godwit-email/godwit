@@ -21,6 +21,9 @@ type View struct {
 	Unified   string
 	LabelID   int64
 	AccountID int64
+	// InboxOnly narrows a label's view to its mail still in an inbox: what
+	// is archived leaves it, as it leaves the inbox.
+	InboxOnly bool `json:",omitempty"`
 }
 
 // ThreadSummary is a conversation as listed. Count, Unread and Flagged cover the whole thread.

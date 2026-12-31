@@ -250,6 +250,34 @@ func TestLabelView(t *testing.T) {
 	require.Error(t, err)
 }
 
+// InboxOnly keeps a label's mail that is in an inbox: archived mail shows
+// only without it. (Threads: TestLabelViewInboxTabs in app.)
+func TestLabelViewInboxOnly(t *testing.T) {
+	s := newLabelService(t, "", "zh-CN")
+	ctx := t.Context()
+	otp := labelIDs(t, s)["otp"]
+	_, err := s.db.Execute(ctx, `INSERT INTO folders(id, account_id, name, role) VALUES (2, 1, 'Archive', 'archive')`)
+	require.NoError(t, err)
+	a := addMessage(t, s, "a", "a@x", "", "", 1)
+	b := addMessage(t, s, "b", "b@x", "", "", 2)
+	for _, id := range []int64{a, b} {
+		setRow(t, s, id, otp, "auto", 1)
+	}
+	_, err = s.db.Execute(ctx, `UPDATE message_locations SET folder_id = 2 WHERE message_id = ?`, b)
+	require.NoError(t, err)
+	for _, acc := range []int64{0, 1} {
+		for inbox, want := range map[bool]int{true: 1, false: 2} {
+			v := View{LabelID: otp, AccountID: acc, InboxOnly: inbox}
+			p, err := s.ListMessages(ctx, v, "", 10)
+			require.NoError(t, err)
+			require.Len(t, p.Items, want, "%+v", v)
+			require.Equal(t, a, p.Items[len(p.Items)-1].ID)
+		}
+	}
+	_, err = s.ListMessages(ctx, View{Unified: "inbox", InboxOnly: true}, "", 10)
+	require.Error(t, err)
+}
+
 // Deleting from a label's view moves the mail to Trash, which takes it out
 // of the view and the label's counts, as Junk does.
 func TestLabelViewLeavesOutTrashAndJunk(t *testing.T) {
