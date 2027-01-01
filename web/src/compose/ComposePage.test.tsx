@@ -22,6 +22,8 @@ vi.mock("@/mygo", () => ({
     openPGPMissing: vi.fn(),
     setFrom: vi.fn(),
     setAlias: vi.fn(),
+    setMasked: vi.fn(),
+    maskFor: vi.fn(async () => ({ site: "", address: "" })),
     confirmFrom: vi.fn(),
     aliasOptions: vi.fn(),
     newAlias: vi.fn(),
@@ -800,6 +802,32 @@ test("a cancelled alias creation cannot replace a later failed choice", async ()
   expect(sendButton()).toBeDisabled();
   fireEvent.keyDown(editor, { key: "Enter", metaKey: true });
   expect(api.send).not.toHaveBeenCalled();
+});
+
+test("a new masked address can be chosen: its prefix, from the site, and its domain", async () => {
+  vi.mocked(api.load).mockResolvedValue({
+    ...withShop,
+    masked: true,
+    accounts: [{ ...withShop.accounts[0], simpleLogin: true }, withShop.accounts[1]],
+  });
+  vi.mocked(api.maskFor).mockResolvedValue({ site: "Books", address: "" });
+  vi.mocked(api.aliasOptions).mockResolvedValue({
+    canCreate: true,
+    suffixes: [
+      { suffix: "@own.example", signedSuffix: "own.signed", custom: true },
+      { suffix: ".cat@sl.example", signedSuffix: "cat.signed", custom: false },
+    ],
+  });
+  vi.mocked(api.newAlias).mockResolvedValue({ ...shop, id: 99, email: "books@own.example" });
+  render(<ComposePage />);
+  await body();
+  await userEvent.click(await screen.findByRole("button", { name: "选择地址…" }));
+  const domain = await screen.findByRole("combobox", { name: "后缀" });
+  await waitFor(() => expect(domain).toHaveValue("cat.signed")); // not the user's own domain by itself
+  expect(screen.getByRole("textbox", { name: "前缀" })).toHaveValue("books");
+  await userEvent.selectOptions(domain, "@own.example");
+  await userEvent.click(screen.getByRole("button", { name: "创建" }));
+  expect(api.newAlias).toHaveBeenCalledWith(1, false, "books", "own.signed", "");
 });
 
 test("the menu confirms the identity address actually returned by the server", async () => {
@@ -1827,4 +1855,27 @@ test("at 640 by 480 the fields and body scroll while the toolbar and Send stay p
   expect(bar.parentElement).toHaveClass("flex", "flex-col", "overflow-hidden", "h-full");
   expect(container.querySelector("main")).toHaveClass("h-screen", "flex-col");
   vi.unstubAllGlobals();
+});
+
+test("hides the account's address with one switch", async () => {
+  vi.mocked(api.load).mockResolvedValue({
+    ...state,
+    accounts: state.accounts.map((a) => ({ ...a, simpleLogin: true })),
+  });
+  vi.mocked(api.maskFor).mockResolvedValue({ site: "Shop", address: "" });
+  vi.mocked(api.setMasked).mockResolvedValue({
+    ...asShop,
+    from: 1,
+    masked: true,
+    fromAddress: "me@x.com",
+  });
+  render(<ComposePage />);
+  await body();
+  const toggle = screen.getByRole("switch", { name: "隐藏我的地址" });
+  expect(toggle).toHaveAttribute("aria-checked", "false");
+  fireEvent.click(toggle);
+  await waitFor(() => expect(api.setMasked).toHaveBeenCalledWith(true, expect.any(Number)));
+  await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
+  // The account's own address no longer reads as what the recipient sees.
+  expect(screen.getByRole("button", { name: "发件账户" })).toHaveTextContent("新的隐藏地址");
 });

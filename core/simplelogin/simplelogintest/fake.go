@@ -125,7 +125,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, map[string]any{"aliases": out})
 	case r.Method == http.MethodGet && r.URL.Path == "/api/v5/alias/options":
 		reply(200, simplelogin.Options{CanCreate: true, PrefixSuggestion: r.URL.Query().Get("hostname"),
-			Suffixes: []simplelogin.Suffix{{Suffix: ".cat@sl.example", SignedSuffix: ".cat@sl.example.SIGNED"}}})
+			Suffixes: []simplelogin.Suffix{{Suffix: "@own.example", SignedSuffix: "@own.example.SIGNED", Custom: true},
+				{Suffix: ".cat@sl.example", SignedSuffix: ".cat@sl.example.SIGNED"}, {Suffix: ".dog@other.example", SignedSuffix: ".dog@other.example.SIGNED"}}})
 	case r.Method == http.MethodPost && r.URL.Path == "/api/alias/random/new":
 		s.nextID++
 		a := simplelogin.Alias{ID: s.nextID, Email: fmt.Sprintf("random%d@sl.example", s.nextID), Enabled: true,
@@ -165,6 +166,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 3 && r.Method == http.MethodPatch:
 			if n, ok := body["name"].(string); ok {
 				a.Name = n
+			}
+			if n, ok := body["note"].(string); ok {
+				a.Note = n
 			}
 			if ids, ok := body["mailbox_ids"].([]any); ok {
 				a.Mailboxes = nil
