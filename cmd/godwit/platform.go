@@ -28,6 +28,7 @@ import (
 	"github.com/godwit-email/godwit/core"
 	"github.com/godwit-email/godwit/core/plugins"
 	"github.com/godwit-email/godwit/internal/i18n"
+	"github.com/godwit-email/godwit/internal/kit"
 	"github.com/godwit-email/godwit/internal/theme"
 	"github.com/godwit-email/godwit/webui"
 )
@@ -339,7 +340,7 @@ func (p *platform) ComposeOpen(id int64) bool { return p.windows.IsOpen(id) }
 type readerShell interface {
 	ui.NativeWebView
 	Page() *mygo.Page
-	CapturePage() ([]byte, error)
+	CaptureVisible() ([]byte, kit.Rows, error)
 	SetBackgroundColor(color string) error
 	load() error
 	signal(webui.ReaderBinding) error
@@ -351,6 +352,9 @@ type nativeReaderShell struct {
 	engineDark bool // enableEngineDark
 }
 
+func (s nativeReaderShell) CaptureVisible() ([]byte, kit.Rows, error) {
+	return captureVisible(s.WebView)
+}
 func (s nativeReaderShell) load() error {
 	if s.engineDark {
 		return s.Page().LoadURL("/reader.html?enginedark")
@@ -379,16 +383,16 @@ type bodyView struct {
 	roles *webui.Pages
 }
 
-// CapturePage may wait for the UI thread while its shell is reassigned.
-func (v *bodyView) CapturePage() ([]byte, error) {
+// CaptureVisible may wait for the UI thread while its shell is reassigned.
+func (v *bodyView) CaptureVisible() ([]byte, kit.Rows, error) {
 	if _, ok := v.roles.Key(v.id); !ok {
-		return nil, webui.ErrWrongPage
+		return nil, kit.Rows{}, webui.ErrWrongPage
 	}
-	b, err := v.shell.CapturePage()
+	b, rows, err := v.shell.CaptureVisible()
 	if _, ok := v.roles.Key(v.id); !ok {
-		return nil, webui.ErrWrongPage
+		return nil, kit.Rows{}, webui.ErrWrongPage
 	}
-	return b, err
+	return b, rows, err
 }
 
 // NewBodyView assigns a shell to message. A cold shell is locked, registered
