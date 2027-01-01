@@ -7,7 +7,7 @@
       "devDependencies": {
         "@cloudflare/workers-types": "5.20261128.1",
         "@expo-google-fonts/noto-sans-sc": "0.4.4",
-        "@fontsource-variable/geist": "5.3.0",
+        "@fontsource-variable/geist": "6.0.1",
         "@fontsource-variable/geist-mono": "5.3.0",
         "@resvg/resvg-js": "2.6.2",
         "@tailwindcss/vite": "4.3.5",
@@ -179,7 +179,7 @@
 
     "@expo-google-fonts/noto-sans-sc": ["@expo-google-fonts/noto-sans-sc@0.4.4", "", {}, "sha512-LF4+p6xdtgUArufW0K+l9/FeDiXrW8FcEkEbOPIUC5ZnPupeFVA6yY9qCZ0sBrdAeLdlusDhv0R7q2x3onXo3w=="],
 
-    "@fontsource-variable/geist": ["@fontsource-variable/geist@5.3.0", "", {}, "sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA=="],
+    "@fontsource-variable/geist": ["@fontsource-variable/geist@6.0.1", "", {}, "sha512-4/ativG71vj54y7bqfHT6PvSzTmKAIQSg8h9ESi0PeSIdCzwrlrcGW/H9P3yE9UkJ3V1ef6U5XSqrZyKzYzgYw=="],
 
     "@fontsource-variable/geist-mono": ["@fontsource-variable/geist-mono@5.3.0", "", {}, "sha512-vBbuwDEo9AkrqADMXOrlAR3DFcJi4/JxeuU43FoiQERnNwsfXNnvxvReZG02cQKmyk4DZkZdBZX3oTDvy2zBAw=="],
 
