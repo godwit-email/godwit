@@ -186,6 +186,23 @@ func TestResolveModelErrors(t *testing.T) {
 	assert.Equal(t, "m1", r.Model)
 }
 
+// A model the catalog lists resolves with its output limit, which an
+// Anthropic run asks for as max_tokens (TestPiAnthropicMaxTokensIsTheModels).
+func TestResolveModelOutputLimit(t *testing.T) {
+	s, bg := modelSvc(t), context.Background()
+	c, _, err := ai.ParseModelCatalog([]byte(`{"zhipuai": {"api": "https://open.bigmodel.cn/api/paas/v4", "models": {"glm-5.3-flash": {"name": "GLM-5.3-Flash", "limit": {"context": 1000000, "output": 131072}}}}}`))
+	require.NoError(t, err)
+	s.catalog.Store(c)
+	_, err = s.AddModelService(bg, ModelServiceInput{Name: "bigmodel", Kind: "anthropic", BaseURL: "https://open.bigmodel.cn/api/anthropic", APIKey: "k", Models: []string{"glm-5.3-flash", "mine"}})
+	require.NoError(t, err)
+	m, err := s.resolveModel(bg, "bigmodel/glm-5.3-flash")
+	require.NoError(t, err)
+	assert.Equal(t, 131072, m.MaxOutput, "by its service's host")
+	m, err = s.resolveModel(bg, "bigmodel/mine")
+	require.NoError(t, err)
+	assert.Zero(t, m.MaxOutput, "a model the catalog does not list")
+}
+
 func TestUpdateFailureKeepsCredentials(t *testing.T) {
 	s, bg := modelSvc(t), context.Background()
 	in := ModelServiceInput{Name: "a", Kind: "openai", BaseURL: "https://a.com", APIKey: "old", Models: []string{"m"}}

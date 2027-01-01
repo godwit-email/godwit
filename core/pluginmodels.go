@@ -202,8 +202,9 @@ func (s *Service) resolvePluginModel(ctx context.Context, ref string) (ai.Resolv
 	}
 	h := fnv.New64a()
 	fmt.Fprint(h, rp.hash, "\x00", store.Int(rows.Values[0][0]))
+	c, _ := s.catalogModel("", m.ID)
 	return ai.ResolvedModel{ServiceID: pluginServiceID(ref), Version: int64(h.Sum64() >> 1), Kind: protocolKinds[m.Protocol], BaseURL: strings.TrimRight(m.BaseURL, "/"),
-		Model: m.ID, Client: s.pluginModelClient(name, rp, m.ID, cfg)}, nil
+		Model: m.ID, Client: s.pluginModelClient(name, rp, m.ID, cfg), MaxOutput: c.Output}, nil
 }
 
 // pluginServiceID is a plugin model's engine ServiceID: negative, a hash of

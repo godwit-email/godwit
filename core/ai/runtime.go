@@ -340,8 +340,17 @@ func errLimit() *Error {
 }
 
 // thinkingBudget is the Anthropic thinking budget per effort; max_tokens is
-// raised above it by the answer's own room, Genkit's default 4096.
+// raised above it by the answer's own room (anthropicAnswerRoom), Genkit's
+// default 4096.
 var thinkingBudget = map[string]int64{"low": 2048, "medium": 8192, "high": 16384}
+
+// anthropicAnswerRoom is what an Anthropic reply gets beyond its thinking
+// budget, and all of max_tokens when a run asks for no effort: Genkit's
+// default, which no model refuses. A model that thinks whether asked or not
+// (GLM-5.3) spends its reasoning from the same room, so a model whose output
+// limit the catalog lists (ResolvedModel.MaxOutput) gets that instead: at the
+// default its reply was cut off at max_tokens before it had answered.
+const anthropicAnswerRoom int64 = 4096
 
 type callIDKey struct{}
 

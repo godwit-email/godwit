@@ -1028,7 +1028,8 @@ func (s *Service) serviceModelRef(ctx context.Context, ref string) (ai.ResolvedM
 	if m.Kind == "" || !slices.Contains(m.Models, r.Model) { // generate off: its models don't resolve
 		return ai.ResolvedModel{}, "", fmt.Errorf("%w: %s", ErrModelNotFound, ref)
 	}
-	return ai.ResolvedModel{ServiceID: m.ID, Version: m.Version, Kind: m.Kind, BaseURL: m.BaseURL, Model: r.Model, APIKey: key},
+	c, _ := s.catalogModel(m.BaseURL, r.Model)
+	return ai.ResolvedModel{ServiceID: m.ID, Version: m.Version, Kind: m.Kind, BaseURL: m.BaseURL, Model: r.Model, APIKey: key, MaxOutput: c.Output},
 		m.Slug + "/" + r.Model, nil
 }
 

@@ -29,6 +29,9 @@ type ResolvedModel struct {
 	Kind, BaseURL, Model, APIKey string
 	Client                       *http.Client
 	OnDevice                     bool
+	// MaxOutput is the most tokens the model answers in, as its catalog
+	// lists it; 0 unknown.
+	MaxOutput int
 }
 
 // Message is a conversation message for display; it is never used to resume.

@@ -155,7 +155,8 @@ func (s *Service) catalogAge() time.Duration {
 }
 
 // startCatalogRefresh fetches the catalog whenever it is stale, now and every
-// catalogLook after, until Close; fetchCatalog skips it while it is off.
+// catalogLook after, until Close; fetchCatalog skips it while it is off. A
+// cache from before output limits were read is stale whatever its age.
 func (s *Service) startCatalogRefresh() {
 	ctx, end, err := s.begin(context.Background(), 0)
 	if err != nil {
@@ -166,7 +167,7 @@ func (s *Service) startCatalogRefresh() {
 		t := time.NewTicker(catalogLook)
 		defer t.Stop()
 		for {
-			if s.catalogAge() >= catalogStale {
+			if s.catalogAge() >= catalogStale || !s.catalog.Load().ListsOutput() {
 				s.fetchCatalog(ctx)
 			}
 			select {

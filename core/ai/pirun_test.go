@@ -110,6 +110,31 @@ func TestPiAsksForTheEffort(t *testing.T) {
 	assert.Equal(t, CodeBadResponse, res.Err.Code)
 }
 
+// An Anthropic reply's max_tokens is its model's own output limit where the
+// catalog lists one: GLM-5.3 thinks whether asked or not, and at the default
+// its reply was cut off at max_tokens (CodeIncomplete) before it had answered.
+func TestPiAnthropicMaxTokensIsTheModels(t *testing.T) {
+	e := newEngine(t)
+	for name, tc := range map[string]struct {
+		limit  int
+		effort string
+		want   string
+	}{
+		"a listed model":                  {131072, "", `"max_tokens":131072`},
+		"a listed model, with an effort":  {131072, "high", `"max_tokens":131072`},
+		"a limit under the effort's room": {8192, "high", `"max_tokens":20480`},
+		"a model the catalog omits":       {0, "", `"max_tokens":4096`},
+	} {
+		srv := testllm.Start(t, "anthropic")
+		srv.Script(testllm.Turn{Text: []string{"ok"}})
+		m := modelFor(srv, "anthropic", "k")
+		m.MaxOutput = tc.limit
+		_, res := run(e, Request{Model: m, Prompt: "p", Effort: tc.effort})
+		require.Nil(t, res.Err, name)
+		assert.Contains(t, string(srv.Requests()[0].Body), tc.want, name)
+	}
+}
+
 // What used to fall back to Genkit runs on pi (#236): a one-off with tools
 // (the first question of a new conversation) and a conversation that did not
 // convert to pi messages.
