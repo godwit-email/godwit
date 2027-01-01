@@ -30,7 +30,8 @@ const (
 // AddAttachmentAt only with inline: it reads the file at a path the program
 // names into a draft as an image for its body, and only a png, jpeg, gif or
 // webp (sniffed, stored without its metadata); never any other file, and
-// nothing is fetched from a URL.
+// nothing is fetched from a URL or, on Windows, opened from a network path,
+// which would connect to the host it names (core.ErrNetworkPath).
 // SetThreadDeadline sets or clears one conversation's 期限 on this device
 // only, as the program source: it sends nothing, changes no mail, and cannot
 // replace or clear one the user set (core checks the message it cites).

@@ -618,6 +618,11 @@ func TestMCPAddDraftImage(t *testing.T) {
 
 	out, isErr := call(t, cs, "add_draft_image", map[string]any{"draft_id": d.ID, "revision": d.Revision, "path": text})
 	assert.True(t, isErr, out)
+	if runtime.GOOS == "windows" { // which would connect to the host
+		out, isErr = call(t, cs, "add_draft_image", map[string]any{"draft_id": d.ID, "revision": d.Revision, "path": `\\127.0.0.1\share\shot.png`})
+		assert.True(t, isErr)
+		assert.Contains(t, out, "a network path is refused")
+	}
 	out = ok(t, cs, "add_draft_image", map[string]any{"draft_id": d.ID, "revision": d.Revision, "path": png})
 	assert.Contains(t, out, "image in the body")
 	got, err := e.Svc.GetDraft(ctx, d.ID)
