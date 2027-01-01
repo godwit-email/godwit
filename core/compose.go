@@ -169,9 +169,14 @@ func nullID(id int64) any {
 }
 
 // NewDraft starts and saves a draft. reply and reply_all address the source's
-// sender (and everyone, for reply_all) and quote it; forward quotes it and copies
-// its non-inline attachments, downloading them if needed. The account signature
-// ends the body.
+// sender (and everyone, for reply_all) and quote it by default. A forward copies
+// the original and its non-inline attachments, downloading them if needed.
+// The account signature ends the body.
+//
+// The draft is stored once, whole: until its quoted images and files are in,
+// no list shows it and nothing can edit, send or delete it, and a failure or
+// cancellation before then leaves nothing. Once stored it is returned even if
+// ctx ends meanwhile.
 func (s *Service) NewDraft(ctx context.Context, accountID int64, mode string, sourceMessageID int64) (Draft, error) {
 	if mode == "new" { // a new draft has no source, so an unused ID must not decide its audit
 		sourceMessageID = 0
@@ -183,37 +188,234 @@ func (s *Service) NewDraft(ctx context.Context, accountID int64, mode string, so
 	if err := s.auditMCPDraft(ctx, "NewDraft", sourceMessageID, s.newDraftFound(ctx), accountID, sourceMessageID, sourceMessageID); err != nil {
 		return Draft{}, err
 	}
-	// From reading the signature to storing the draft, no signature change
-	// can clean up the images the draft is about to show.
-	s.sigMu.Lock()
-	d, err := s.buildDraft(ctx, accountID, mode, sourceMessageID)
-	if err == nil {
-		auto := d.groupCc
-		if d, err = s.saveDraft(ctx, d); err == nil && auto != "" { // what a From switch may take out again (ADR 0052)
-			_, err = s.db.Execute(ctx, "UPDATE drafts SET group_cc = ? WHERE id = ?", auto, d.ID)
-		}
-	}
-	s.sigMu.Unlock()
+	// What the draft copies is read first, holding no lock: a sync may keep
+	// the account for minutes, and other drafts stay editable meanwhile.
+	plan, err := s.buildDraft(ctx, accountID, mode, sourceMessageID)
 	if err != nil {
 		return Draft{}, err
 	}
+	copies, quoted, err := s.newDraftCopies(ctx, plan, accountID)
+	if err != nil {
+		return Draft{}, err
+	}
+	id, err := s.reserveDraftID(ctx)
+	if err != nil {
+		return Draft{}, err
+	}
+	dir := s.draftDir(id)
+	staged, err := stageDraftCopies(ctx, dir, copies)
+	stored := false
+	defer func() {
+		removeStagedFiles(staged) // the files no row took
+		if !stored {
+			os.Remove(dir) // empty: the draft never was
+		}
+	}()
+	if err != nil {
+		return Draft{}, err
+	}
+	if err := s.publishDraft(ctx, id, accountID, mode, sourceMessageID, quoted, staged); err != nil {
+		return Draft{}, err
+	}
+	stored = true
+	if draftCommitHook != nil {
+		draftCommitHook("after", id)
+	}
+	// Stored whole: neither a caller gone meanwhile nor a failed read may
+	// undo it, nor invite a retry that makes a second one.
+	d, err := s.GetDraft(context.WithoutCancel(ctx), id)
+	if err != nil {
+		return Draft{}, fmt.Errorf("draft %d was created but could not be read: %w", id, err)
+	}
+	return d, nil
+}
+
+// quotedSource is the mail a new draft quotes, its HTML showing the images
+// the draft copies by their draft CIDs (keep).
+type quotedSource struct {
+	orig *mail.Parsed
+	keep map[string]bool
+}
+
+// newDraftCopies reads what new draft d copies from its source, storing
+// nothing: the images its quote shows (quoted, nil to keep buildDraft's quote)
+// and, for a forward, the attachments, downloaded if needed.
+func (s *Service) newDraftCopies(ctx context.Context, d Draft, sourceAccount int64) ([]draftCopy, *quotedSource, error) {
+	if d.Mode != "reply" && d.Mode != "reply_all" && d.Mode != "forward" {
+		return nil, nil, nil
+	}
+	var copies []draftCopy
+	var quoted *quotedSource
+	// An omitted quote must not come back through image copying. A plain
+	// reply would attach quoted images as ordinary files.
+	if _, quote, _ := mail.SplitDraft(d.HTML); d.Mode == "forward" || (quote != "" && d.Format != FormatPlain) {
+		orig, err := s.sourceMessage(ctx, sourceAccount, d.SourceMessageID)
+		if err != nil {
+			return nil, nil, err
+		}
+		keep, images, err := s.collectQuoteImages(ctx, d, orig)
+		if err != nil {
+			return nil, nil, err
+		}
+		if keep != nil {
+			quoted, copies = &quotedSource{orig: orig, keep: keep}, images
+		}
+	}
+	if d.Mode == "forward" {
+		ids, err := s.messageAttachmentIDs(ctx, d.SourceMessageID)
+		if err != nil {
+			return nil, nil, err
+		}
+		files, err := s.fetchDraftAttachments(ctx, ids)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, f := range files {
+			copies = append(copies, draftCopy{filename: f.filename, contentType: f.contentType, src: f.path})
+		}
+	}
+	return copies, quoted, nil
+}
+
+// publishDraft stores new draft id as buildDraft makes it now, with the
+// signature and settings of this moment, its quote showing quoted's images and
+// staged listed as its attachments, in one durable transaction: the draft
+// appears whole or not at all. The staged files it lists are the draft's from
+// then on (their paths cleared); the others stay the caller's to remove.
+func (s *Service) publishDraft(ctx context.Context, id, accountID int64, mode string, sourceMessageID int64, quoted *quotedSource, staged []stagedDraftFile) error {
+	if draftCommitHook != nil {
+		draftCommitHook("before", id)
+	}
+	// From reading the signature to storing the draft, no signature change
+	// can clean up the images the draft is about to show.
+	s.sigMu.Lock()
+	defer s.sigMu.Unlock()
+	d, err := s.buildDraft(ctx, accountID, mode, sourceMessageID)
+	if err != nil {
+		return err
+	}
+	d.ID = id
+	// The images go in only where they were copied for: a quote still there
+	// (OmitReplyQuote may have changed), and one able to show them or, for a
+	// forward, pass them on as files.
+	_, quote, _ := mail.SplitDraft(d.HTML)
+	images := quoted != nil && quote != "" && (d.Format != FormatPlain || d.Mode == "forward")
+	if images {
+		st, err := s.loadSettings(ctx)
+		if err != nil {
+			return err
+		}
+		ed, _, sig := mail.SplitDraft(d.HTML)
+		d.HTML = mail.JoinDraft(ed, s.draftQuote(quoted.orig, d.Format, st, quoted.keep), sig)
+	}
+	var listed []int
+	shown := map[string]bool{}
+	for i := range staged {
+		if staged[i].cid != "" {
+			if !images {
+				continue
+			}
+			if d.Format == FormatPlain {
+				staged[i].cid = "" // a plain body shows no image: it is attached as a file
+			} else {
+				shown[staged[i].cid] = true
+			}
+		}
+		listed = append(listed, i)
+	}
+	var extra []sqlite.Statement
 	if mode == "reply" || mode == "reply_all" || mode == "forward" {
-		if _, err := s.copyQuoteImages(ctx, d, accountID); err != nil {
-			return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+		alias, err := s.simpleLoginReply(ctx, &d, sourceMessageID)
+		if err != nil {
+			return err
 		}
-		if err := s.adoptSimpleLoginReply(ctx, d.ID, sourceMessageID); err != nil {
-			return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+		if alias != "" {
+			extra = append(extra, sqlite.Statement{SQL: "INSERT OR REPLACE INTO simplelogin_drafts(draft_id, alias) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM drafts WHERE id = ?)",
+				Args: []any{id, alias, id}})
 		}
-		if err := s.adoptAppleRelayReply(ctx, d.ID, sourceMessageID); err != nil { // ADR 0058
-			return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+		relay, ok, err := s.appleRelayReply(ctx, &d, sourceMessageID) // ADR 0058
+		if err != nil {
+			return err
+		}
+		if ok {
+			extra = append(extra, sqlite.Statement{SQL: "INSERT OR REPLACE INTO apple_relay_drafts(draft_id, alias) SELECT ?, ? WHERE EXISTS (SELECT 1 FROM drafts WHERE id = ?)",
+				Args: []any{id, relay, id}})
 		}
 	}
-	if mode == "forward" {
-		if err := s.copyAttachments(ctx, d.ID, sourceMessageID); err != nil {
-			return Draft{}, errors.Join(err, s.deleteDraft(context.WithoutCancel(ctx), d.ID))
+	s.editMu.Lock()
+	defer s.editMu.Unlock()
+	insert, err := s.newDraftRow(ctx, &d, shown)
+	if err != nil {
+		return err
+	}
+	stmts := []sqlite.Statement{insert}
+	if len(listed) > 0 {
+		files := make([]stagedDraftFile, len(listed))
+		for i, j := range listed {
+			files[i] = staged[j]
+		}
+		stmts = append(stmts, draftFilesStmt(id, files, "EXISTS (SELECT 1 FROM drafts WHERE id = ?)", id))
+	}
+	rs, err := s.db.DurableTransaction(ctx, append(stmts, extra...))
+	if err != nil {
+		return err
+	}
+	if rs[0].Changes == 0 { // nothing stored: the source went, or out of the caller's scope
+		return fmt.Errorf("message %d not found", sourceMessageID)
+	}
+	for _, i := range listed {
+		staged[i].path = "" // the draft's now
+	}
+	s.bus.Publish(events.Event{Type: events.DraftsChanged}) // the sidebar counts drafts
+	s.draftChanged(context.WithoutCancel(ctx), id)
+	return nil
+}
+
+// newDraftRow checks new draft d, its ID 0 or the one reserved for it, and
+// returns the statement that stores it: one that stores nothing (no change)
+// once its source is gone or out of the caller's scope. The body keeps the
+// signature images and those in extra, which the caller stores with it. The
+// caller holds editMu.
+func (s *Service) newDraftRow(ctx context.Context, d *Draft, extra map[string]bool) (sqlite.Statement, error) {
+	cids, err := s.signatureCIDs(ctx)
+	if err != nil {
+		return sqlite.Statement{}, err
+	}
+	for cid := range extra {
+		cids[cid] = true
+	}
+	d.HTML = mail.SanitizeDraft(d.HTML, cids) // stored safe, so every read of a draft is safe
+	if d.Format != "" && !draftFormats[d.Format] {
+		return sqlite.Statement{}, fmt.Errorf("unknown draft format %q", d.Format)
+	}
+	if !draftModes[d.Mode] {
+		return sqlite.Statement{}, fmt.Errorf("unknown draft mode %q", d.Mode)
+	}
+	if local, err := s.localArchive(ctx, d.AccountID); local || err != nil {
+		return sqlite.Statement{}, cmp.Or(err, ErrLocalArchive)
+	}
+	if d.Format == "" {
+		if d.Format, err = s.defaultFormat(ctx, d.AccountID); err != nil {
+			return sqlite.Statement{}, err
 		}
 	}
-	return s.GetDraft(ctx, d.ID)
+	if d.Format == FormatPlain {
+		d.HTML = plainDraft(d.HTML)
+	}
+	if d.IdentityID != 0 {
+		if _, err := s.identity(ctx, d.IdentityID, d.AccountID); err != nil {
+			return sqlite.Statement{}, err
+		}
+	}
+	// A reply carries its source's headers. Treat an out-of-scope source
+	// as missing (ADR 0045), checking at insertion even for SaveDraft.
+	return sqlite.Statement{SQL: `INSERT INTO drafts(id, account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs,
+		reply_to, subject, body_html, updated_at, from_program, identity_id, format, group_cc)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+		WHERE EXISTS (` + s.newDraftFound(ctx) + `)`,
+		Args: []any{nullID(d.ID), d.AccountID, d.Mode, nullID(d.SourceMessageID), encodeList(d.To), encodeList(d.Cc), encodeList(d.Bcc),
+			d.ReplyTo, d.Subject, d.HTML, time.Now().Unix(), fromProgram(ctx), nullID(d.IdentityID), d.Format, d.groupCc,
+			d.AccountID, d.SourceMessageID, d.SourceMessageID}}, nil
 }
 
 // NewProgramDraft is NewDraft marked FromProgram (ADR 0043). The UI uses it
@@ -274,11 +476,6 @@ func (s *Service) buildDraft(ctx context.Context, accountID int64, mode string, 
 				d.Format = FormatPlain
 			}
 		}
-		if d.Format == FormatPlain && orig.Text != "" {
-			text := *orig // a plain reply quotes the mail's own text, not its HTML made text
-			text.HTML = ""
-			orig = &text
-		}
 		from = replyIdentity(acc, ids, orig) // answered from the address it was sent to
 		d.SourceMessageID = sourceMessageID
 		if mode == "forward" {
@@ -293,10 +490,10 @@ func (s *Service) buildDraft(ctx context.Context, accountID int64, mode string, 
 			d.Subject = mail.ReplySubject(orig.Subject)
 		}
 		d.Subject = defuseRefs(d.Subject) // a reference planted in the mail would block sending the reply
-		// The marker blockquote only marks the quote (attribution line included)
-		// as read-only for Wit; it is styled away so the quote is not indented twice.
-		lang := cmp.Or(st.ReadingLanguage, st.UILanguage, s.opts.SystemLanguage)
-		d.HTML = `<p></p><blockquote data-godwit="quote" style="margin:0;padding:0;border:0">` + defuseRefs(mail.QuoteHTMLIn(orig, lang)) + "</blockquote>"
+		d.HTML = "<p></p>"
+		if mode == "forward" || !st.OmitReplyQuote {
+			d.HTML += s.draftQuote(orig, d.Format, st, nil)
+		}
 	}
 	if from != nil {
 		d.IdentityID, d.ReplyTo = from.ID, from.ReplyTo
@@ -402,14 +599,6 @@ type fetchedAttachment struct {
 	filename, contentType, path string
 }
 
-func (s *Service) copyAttachments(ctx context.Context, draftID, messageID int64) error {
-	ids, err := s.messageAttachmentIDs(ctx, messageID)
-	if err != nil {
-		return err
-	}
-	return s.copyAttachmentIDs(ctx, draftID, ids)
-}
-
 func (s *Service) messageAttachmentIDs(ctx context.Context, messageID int64) ([]int64, error) {
 	rows, err := s.db.Query(ctx, "SELECT id FROM attachments WHERE message_id = ? AND inline = 0 ORDER BY id", messageID)
 	if err != nil {
@@ -424,7 +613,7 @@ func (s *Service) messageAttachmentIDs(ctx context.Context, messageID int64) ([]
 
 // fetchDraftAttachments downloads (if needed) each attachment id into the
 // local cache and checks attachLimit before any draft row is created. Files
-// stay on disk until addFetchedAttachments copies them one at a time.
+// stay on disk until copied one at a time.
 func (s *Service) fetchDraftAttachments(ctx context.Context, ids []int64) ([]fetchedAttachment, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -470,16 +659,6 @@ func (s *Service) addFetchedAttachments(ctx context.Context, draftID int64, file
 		}
 	}
 	return nil
-}
-
-// copyAttachmentIDs fetches each attachment id (downloading from the mail server
-// if not cached) and adds a copy to draftID.
-func (s *Service) copyAttachmentIDs(ctx context.Context, draftID int64, ids []int64) error {
-	files, err := s.fetchDraftAttachments(ctx, ids)
-	if err != nil {
-		return err
-	}
-	return s.addFetchedAttachments(ctx, draftID, files)
 }
 
 // SaveDraft inserts d (ID 0) or updates its addresses, subject, body and,
@@ -562,6 +741,21 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 	// Draft changes and Send never interleave.
 	s.editMu.Lock()
 	defer s.editMu.Unlock()
+	if d.ID == 0 {
+		insert, err := s.newDraftRow(ctx, &d, nil)
+		if err != nil {
+			return Draft{}, err
+		}
+		r, err := s.db.Execute(ctx, insert.SQL, insert.Args...)
+		if err != nil {
+			return Draft{}, err
+		}
+		if r.Changes == 0 { // the source went meanwhile
+			return Draft{}, fmt.Errorf("message %d not found", d.SourceMessageID)
+		}
+		s.bus.Publish(events.Event{Type: events.DraftsChanged}) // the sidebar counts drafts
+		return s.GetDraft(ctx, r.LastInsertID)
+	}
 	html, err := s.sanitizeDraft(ctx, d.ID, d.HTML) // stored safe, so every read of a draft is safe
 	if err != nil {
 		return Draft{}, err
@@ -571,60 +765,29 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 		return Draft{}, fmt.Errorf("unknown draft format %q", d.Format)
 	}
 	now := time.Now().Unix()
-	if d.ID == 0 {
-		if !draftModes[d.Mode] {
-			return Draft{}, fmt.Errorf("unknown draft mode %q", d.Mode)
-		}
-		if local, err := s.localArchive(ctx, d.AccountID); local || err != nil {
-			return Draft{}, cmp.Or(err, ErrLocalArchive)
-		}
-		if d.SourceMessageID != 0 { // outside the mcp scope as missing (ADR 0045): a reply would carry its headers
-			rows, err := s.db.Query(ctx, "SELECT 1 FROM messages m WHERE m.id = ? AND "+s.accessScope(ctx).messages("m"), d.SourceMessageID)
-			if err != nil {
-				return Draft{}, err
-			}
-			if len(rows.Values) == 0 {
-				return Draft{}, fmt.Errorf("message %d not found", d.SourceMessageID)
-			}
-		}
-		if d.Format == "" {
-			if d.Format, err = s.defaultFormat(ctx, d.AccountID); err != nil {
-				return Draft{}, err
-			}
-		}
-		if d.Format == FormatPlain {
-			d.HTML = plainDraft(d.HTML)
-		}
-		if d.IdentityID != 0 {
-			if _, err := s.identity(ctx, d.IdentityID, d.AccountID); err != nil {
-				return Draft{}, err
-			}
-		}
-		r, err := s.db.Execute(ctx, `INSERT INTO drafts(account_id, mode, source_message_id, to_addrs, cc_addrs, bcc_addrs,
-			reply_to, subject, body_html, updated_at, from_program, identity_id, format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			d.AccountID, d.Mode, nullID(d.SourceMessageID), encodeList(d.To), encodeList(d.Cc), encodeList(d.Bcc),
-			d.ReplyTo, d.Subject, d.HTML, now, fromProgram(ctx), nullID(d.IdentityID), d.Format)
-		if err != nil {
-			return Draft{}, err
-		}
-		s.bus.Publish(events.Event{Type: events.DraftsChanged}) // the sidebar counts drafts
-		return s.GetDraft(ctx, r.LastInsertID)
-	}
 	if err := s.checkWritable(ctx, d.ID); err != nil {
 		return Draft{}, err
 	}
 	inScope := s.accessScope(ctx).drafts("drafts")
-	format := d.Format
-	if format == "" { // kept: a plain draft's body still becomes text
-		rows, err := s.db.Query(ctx, "SELECT format FROM drafts WHERE id = ? AND "+inScope, d.ID)
+	format, mode := d.Format, ""
+	if format == "" || format == FormatPlain {
+		rows, err := s.db.Query(ctx, "SELECT format, mode FROM drafts WHERE id = ? AND "+inScope, d.ID)
 		if err != nil {
 			return Draft{}, err
 		}
 		if len(rows.Values) > 0 {
-			format = store.Str(rows.Values[0][0])
+			format = cmp.Or(format, store.Str(rows.Values[0][0]))
+			mode = store.Str(rows.Values[0][1])
 		}
 	}
+	var shown []string
 	if format == FormatPlain {
+		ed, quote, _ := mail.SplitDraft(d.HTML)
+		shown = mail.CIDs(ed)
+		// A forward passes on the original's images as files in plain text.
+		if mode == "forward" {
+			shown = append(shown, mail.CIDs(quote)...)
+		}
 		d.HTML = plainDraft(d.HTML)
 	}
 	q, args := `UPDATE drafts SET to_addrs = ?, cc_addrs = ?, bcc_addrs = ?, reply_to = ?, subject = ?,
@@ -636,8 +799,12 @@ func (s *Service) saveDraft(ctx context.Context, d Draft) (out Draft, err error)
 	}
 	// A plain body shows no image: the draft's images in the body become its
 	// files, sent as attachments, not dropped with the <img> that showed them.
-	rs, err := s.db.Transaction(ctx, []sqlite.Statement{{SQL: q, Args: args}, {SQL: `UPDATE draft_attachments SET cid = NULL
-		WHERE draft_id = ? AND cid IS NOT NULL AND changes() > 0 AND EXISTS (SELECT 1 FROM drafts WHERE id = ? AND format = ?)`, Args: []any{d.ID, d.ID, FormatPlain}}})
+	stmts := []sqlite.Statement{{SQL: q, Args: args}}
+	if len(shown) != 0 {
+		stmts = append(stmts, sqlite.Statement{SQL: `UPDATE draft_attachments SET cid = NULL
+			WHERE draft_id = ? AND changes() > 0 AND cid IN (SELECT value FROM json_each(?))`, Args: []any{d.ID, encodeList(shown)}})
+	}
+	rs, err := s.db.Transaction(ctx, stmts)
 	if err != nil {
 		return Draft{}, err
 	}
@@ -1496,6 +1663,9 @@ func (s *Service) enqueue(ctx context.Context, draftID, rev int64, checked []str
 		os.Remove(rawPath)
 		return err
 	}
+	// A quote restore begun before must not write the draft, even once it is
+	// taken back at the revision it was queued at.
+	s.revokeDraftOps(draftID)
 	s.bus.Publish(events.Event{Type: events.OutboxChanged, AccountID: p.draft.AccountID})
 	s.wakeSender(p.draft.AccountID) // arm the deadline even during a long fetch
 	s.wakeWorker(p.draft.AccountID)

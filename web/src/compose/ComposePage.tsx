@@ -1,6 +1,8 @@
 import {
+  RiArrowGoBackLine,
   RiArrowRightSLine,
   RiAttachment2,
+  RiDeleteBinLine,
   RiFileTextLine,
   RiImageLine,
   RiRefreshLine,
@@ -453,6 +455,7 @@ function Compose({
   } | null>(null); // recipient key lookup result for the matching recipientsKey
   const [signature, setSignature] = useState(sigOf(state));
   const [quote, setQuote] = useState(state.quote);
+  const [canQuote, setCanQuote] = useState(state.canQuote);
   const [quoteHtml, setQuoteHtml] = useState(state.quoteHtml ?? "");
   const [showQuote, setShowQuote] = useState(false);
   const quoteColors = usePageColors();
@@ -593,6 +596,7 @@ function Compose({
       setPgp(l.openpgp);
       setSignature(sigOf(l));
       setQuote(l.quote);
+      if ("draftId" in l) setCanQuote(l.canQuote);
       setQuoteHtml(l.quoteHtml ?? "");
       setAttachments(l.attachments);
       if ("images" in l) addImages(l.images);
@@ -895,6 +899,29 @@ function Compose({
       failure(e);
     }
   };
+  // Save pending input before changing the quote. Commit its preview before
+  // the saver releases a queued send, without replacing the user's editor.
+  const toggleQuote = async () => {
+    if (!sv || locked || witLocked) return;
+    setApplied(false);
+    try {
+      await sv.run(async (revision) => {
+        const result = await api.setQuote(!quote, revision);
+        if (!result.conflict) {
+          flushSync(() => {
+            setQuote(result.quote);
+            setCanQuote(result.canQuote);
+            setQuoteHtml(result.quoteHtml ?? "");
+            setShowQuote(!!result.quote);
+            setSavedAt(fmt(new Date(result.updatedAt)));
+          });
+        }
+        return result;
+      });
+    } catch (e) {
+      failure(e);
+    }
+  };
   // Sign and Encrypt (ADR 0046), saved against the revision as an account switch is.
   const onOpenPGP = async (sign: boolean, encrypt: string) => {
     if (!sv) return;
@@ -1091,6 +1118,7 @@ function Compose({
         setPgp(l.openpgp);
         setSignature(sigOf(l));
         setQuote(l.quote);
+        setCanQuote(l.canQuote);
         setQuoteHtml(l.quoteHtml ?? "");
         setAttachments(l.attachments);
         addImages(l.images);
@@ -1185,21 +1213,42 @@ function Compose({
           dangerouslySetInnerHTML={{ __html: signature.html }}
         />
       )}
-      {quote && (
+      {(quote || canQuote) && (
         <div className="mt-2 text-xs text-muted-foreground">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2 gap-1.5 px-2 font-normal text-muted-foreground text-xs"
-            aria-expanded={showQuote}
-            onClick={() => setShowQuote(!showQuote)}
-          >
-            <RiArrowRightSLine
-              className={`size-3.5 transition-transform ${showQuote ? "rotate-90" : ""}`}
-            />
-            {t("compose.quote.show")}
-          </Button>
-          {showQuote &&
+          <div className="-ml-2 flex flex-wrap items-center gap-x-1">
+            {quote && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1.5 px-2 font-normal text-muted-foreground text-xs"
+                aria-expanded={showQuote}
+                onClick={() => setShowQuote(!showQuote)}
+              >
+                <RiArrowRightSLine
+                  className={`size-3.5 transition-transform ${showQuote ? "rotate-90" : ""}`}
+                />
+                {t("compose.quote.show")}
+              </Button>
+            )}
+            {(quote ? state.canRemoveQuote : canQuote) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="gap-1.5 px-2 font-normal text-muted-foreground text-xs"
+                disabled={locked || witLocked || sv?.status === "conflict"}
+                onClick={toggleQuote}
+              >
+                {quote ? (
+                  <RiDeleteBinLine className="size-3.5" />
+                ) : (
+                  <RiArrowGoBackLine className="size-3.5" />
+                )}
+                {quote ? t("compose.quote.remove") : t("compose.quote.restore")}
+              </Button>
+            )}
+          </div>
+          {quote &&
+            showQuote &&
             (quoteHtml ? (
               <iframe
                 title={t("compose.quote.show")}

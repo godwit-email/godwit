@@ -190,6 +190,106 @@ func TestComposeSaveKeepsQuoteAndSignature(t *testing.T) {
 	assert.Equal(t, "<p>thanks</p>", ed)
 }
 
+func TestComposeRemovesQuoteAfterSourceDeleted(t *testing.T) {
+	f := newFixture(t, coretest.WithoutAutoSync())
+	ctx := t.Context()
+	f.e.Deliver(t, f.acc.ID, "Trash", coretest.Msg("Bob <bob@example.org>", f.acc.Email, "Plan", "the plan"))
+	folders, err := f.e.Svc.ListFolders(ctx, f.acc.ID)
+	require.NoError(t, err)
+	var trash int64
+	for _, folder := range folders {
+		if folder.Name == "Trash" {
+			trash = folder.ID
+		}
+	}
+	require.NotZero(t, trash)
+	page, err := f.e.Svc.ListMessages(ctx, core.View{FolderID: trash}, "", 10)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	src := page.Items[0].ID
+	d := f.draft(t, "reply", src)
+	d.HTML = "<p>typed</p>" + d.HTML
+	d, err = f.e.Svc.SaveDraft(ctx, d)
+	require.NoError(t, err)
+	require.NoError(t, f.e.Svc.DeleteForever(ctx, []int64{src}))
+	f.e.AdvanceClock(core.UndoPurgeWindow)
+	require.NoError(t, f.e.Svc.SyncNow(ctx, f.acc.ID))
+	d, err = f.e.Svc.GetDraft(ctx, d.ID)
+	require.NoError(t, err)
+	require.Zero(t, d.SourceMessageID)
+	f.c.Attach(1, d.ID)
+	st, err := f.page.Load(f.ctx(1))
+	require.NoError(t, err)
+	require.Contains(t, st.Quote, "the plan")
+	assert.True(t, st.CanRemoveQuote)
+	assert.False(t, st.CanQuote)
+	change, err := f.page.SetQuote(f.ctx(1), false, st.Revision)
+	require.NoError(t, err)
+	require.Empty(t, change.Quote)
+	assert.False(t, change.CanQuote)
+	_, err = f.page.SetQuote(f.ctx(1), true, change.Revision)
+	require.Error(t, err)
+	stored := f.stored(t, d.ID)
+	assert.Equal(t, change.Revision, stored.Revision)
+	assert.Contains(t, stored.HTML, "<p>typed</p>")
+	assert.NotContains(t, stored.HTML, "the plan")
+}
+
+func TestComposeReplyQuote(t *testing.T) {
+	for _, format := range []string{core.FormatHTML, core.FormatPlain} {
+		t.Run(format, func(t *testing.T) {
+			f := newFixture(t, coretest.WithoutAutoSync())
+			d := f.replyDraft(t)
+			f.c.Attach(1, d.ID)
+			st, err := f.page.Load(f.ctx(1))
+			require.NoError(t, err)
+			require.True(t, st.CanQuote)
+			require.True(t, st.CanRemoveQuote)
+			changed, err := f.page.SetFormat(f.ctx(1), format, st.Revision)
+			require.NoError(t, err)
+			stale, err := f.page.SetQuote(f.ctx(1), false, st.Revision)
+			require.NoError(t, err)
+			require.True(t, stale.Conflict)
+			removed, err := f.page.SetQuote(f.ctx(1), false, changed.Revision)
+			require.NoError(t, err)
+			require.False(t, removed.Conflict)
+			assert.Empty(t, removed.Quote)
+			assert.Empty(t, removed.QuoteHTML)
+			assert.True(t, removed.CanQuote)
+			edit := ComposeEdit{Body: "<p>thanks</p>", Subject: st.Subject, To: st.To, Revision: removed.Revision}
+			saved, err := f.page.Save(f.ctx(1), edit)
+			require.NoError(t, err)
+			require.False(t, saved.Conflict)
+			f.c.Release(1)
+			f.c.Attach(2, d.ID)
+			reopened, err := f.page.Load(f.ctx(2))
+			require.NoError(t, err)
+			assert.True(t, reopened.CanQuote)
+			assert.Empty(t, reopened.Quote)
+			assert.Contains(t, reopened.SignatureHTML, "Godwit")
+			restored, err := f.page.SetQuote(f.ctx(2), true, reopened.Revision)
+			require.NoError(t, err)
+			assert.Contains(t, restored.Quote, "the plan")
+			assert.Equal(t, format == core.FormatPlain, restored.QuoteHTML == "")
+			edit.Revision = restored.Revision
+			saved, err = f.page.Save(f.ctx(2), edit)
+			require.NoError(t, err)
+			assert.Contains(t, f.stored(t, d.ID).HTML, "the plan")
+			removed, err = f.page.SetQuote(f.ctx(2), false, saved.Revision)
+			require.NoError(t, err)
+			sent, err := f.page.Send(f.ctx(2), removed.Revision, "", 0)
+			require.NoError(t, err)
+			require.True(t, sent.Sent)
+			msg, err := mail.Parse(f.queuedRaw(t, d.ID))
+			require.NoError(t, err)
+			assert.Contains(t, msg.Text, "thanks")
+			assert.Contains(t, msg.Text, "Godwit")
+			assert.NotContains(t, msg.Text+msg.HTML, "the plan")
+			assert.NotEmpty(t, msg.InReplyTo)
+		})
+	}
+}
+
 func TestComposeStaleRevisionConflicts(t *testing.T) {
 	f := newFixture(t)
 	d := f.draft(t, "new", 0)
@@ -289,7 +389,7 @@ func TestComposeBoundSurface(t *testing.T) {
 	sort.Strings(names)
 	assert.Equal(t, []string{"AddAttachments", "AddImage", "AliasOptions", "Answer", "Ask", "AttachDropped", "CheckCited", "Closed", "ConfirmFrom", "Decide", "DecideAll", "DecideWithArgs", "Editing", "Finish", "Follow", "Latest", "Load",
 		"Models", "NewAlias", "OpenAttachment", "OpenCited", "OpenLink", "OpenModels", "OpenPGPMissing", "PopupMenu", "RemoveAttachment", "Review", "Rewrite", "Save", "SearchContacts", "SearchMail", "Send", "SendLater", "SetAccount", "SetAlias",
-		"SetFormat", "SetFrom", "SetModel", "SetOpenPGP", "SetSignature", "Skill", "Stop", "TitleBar", "Toast", "Undo", "WitInfo"}, names)
+		"SetFormat", "SetFrom", "SetModel", "SetOpenPGP", "SetQuote", "SetSignature", "Skill", "Stop", "TitleBar", "Toast", "Undo", "WitInfo"}, names)
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -1185,6 +1285,54 @@ func TestComposeSetFormat(t *testing.T) {
 	assert.Equal(t, mail.PlainHTML("Sure.\n\n  Two spaces"), ch.Body, "the paragraphs, now HTML")
 	assert.Contains(t, ch.SignatureHTML, "Godwit")
 	assert.Contains(t, ch.QuoteHTML, "the plan", "an HTML draft's quote renders again")
+}
+
+// Simulate a file disappearing between the Local API response and the
+// preview read, without damaging the draft's own attachment.
+type missingPreviewFile struct {
+	Service
+	path string
+}
+
+func (s missingPreviewFile) DraftImageFiles(ctx context.Context, id int64, cids []string) ([]core.InlineImage, error) {
+	files, err := s.Service.DraftImageFiles(ctx, id, cids)
+	for i := range files {
+		files[i].Path = s.path
+	}
+	return files, err
+}
+
+func TestComposeRestoreWithoutPreviewImage(t *testing.T) {
+	f := newFixture(t, coretest.WithoutAutoSync())
+	img := pngOf(t, 2, 2)
+	f.e.Deliver(t, f.acc.ID, "INBOX", coretest.Msg("bob@example.org", f.acc.Email, "plan", "the plan",
+		coretest.HTML(`<p>the plan</p><img src="cid:x">`), coretest.Inline("x", "image/png", img)))
+	page, err := f.e.Svc.ListMessages(t.Context(), core.View{Unified: "inbox"}, "", 10)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	d := f.draft(t, "reply", page.Items[0].ID)
+	f.c.Attach(1, d.ID)
+	ctx := f.ctx(1)
+	st, err := f.page.Load(ctx)
+	require.NoError(t, err)
+	require.Contains(t, st.QuoteHTML, dataPNG(img))
+	removed, err := f.page.SetQuote(ctx, false, st.Revision)
+	require.NoError(t, err)
+	f.c.SetService(missingPreviewFile{uiService(t, f.e), filepath.Join(t.TempDir(), "missing.png")})
+	change, err := f.page.SetQuote(ctx, true, removed.Revision)
+	require.NoError(t, err)
+	require.Equal(t, removed.Revision+1, change.Revision)
+	assert.Equal(t, f.stored(t, d.ID).UpdatedAt.UnixMilli(), change.UpdatedAt)
+	assert.True(t, change.CanQuote)
+	assert.Contains(t, change.Quote, "the plan")
+	assert.Contains(t, change.QuoteHTML, "the plan")
+	assert.NotContains(t, change.QuoteHTML, "<img")
+	saved, err := f.page.Save(ctx, ComposeEdit{Body: "<p>typed</p>", Revision: change.Revision, To: st.To, Subject: st.Subject})
+	require.NoError(t, err)
+	require.False(t, saved.Conflict)
+	stored := f.stored(t, d.ID)
+	assert.Contains(t, stored.HTML, "typed")
+	assert.Len(t, mail.CIDs(stored.HTML), 1)
 }
 
 // The page names the signature in the draft (#1226): the sender's own from the

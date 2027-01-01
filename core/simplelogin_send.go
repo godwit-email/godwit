@@ -153,35 +153,31 @@ func (s *Service) bindDraftAlias(ctx context.Context, draftID, revision int64, a
 	return s.GetDraft(ctx, draftID)
 }
 
-// adoptSimpleLoginReply sends a new reply or forward from the alias the
-// mail it answers came through: SimpleLogin forwarded it (and Godwit
-// believes so), or, for a reply, its recipients are reverse aliases of one
-// alias (a follow-up to mail sent from one). The alias itself leaves the
-// recipients: it is the user. With the integration off, or no such alias,
-// the draft stays as it is.
-func (s *Service) adoptSimpleLoginReply(ctx context.Context, draftID, sourceID int64) error {
+// simpleLoginReply has new reply or forward d (not yet stored) send from
+// the alias the mail it answers came through: SimpleLogin forwarded it (and
+// Godwit believes so), or, for a reply, its recipients are reverse aliases
+// of one alias (a follow-up to mail sent from one). It returns the alias,
+// which leaves d's recipients (it is the user) and is d.SimpleLoginAlias;
+// with the integration off, or no such alias, "" and d stays as it is.
+func (s *Service) simpleLoginReply(ctx context.Context, d *Draft, sourceID int64) (string, error) {
 	r, err := s.simpleLoginRow(ctx)
 	if err != nil || !r.Enabled {
-		return err
+		return "", err
 	}
 	f, err := s.simpleLoginForward(ctx, sourceID)
 	if err != nil {
-		return err
-	}
-	d, err := s.GetDraft(ctx, draftID)
-	if err != nil {
-		return err
+		return "", err
 	}
 	alias := ""
 	if f.Trusted {
 		alias = f.Alias
 	} else if d.Mode == "forward" {
-		return nil // a forward goes to new people: only the forward's own alias carries over
+		return "", nil // a forward goes to new people: only the forward's own alias carries over
 	} else if alias, err = s.simpleLoginAliasOfReverse(ctx, append(append([]string{}, d.To...), d.Cc...)); err != nil {
-		return err
+		return "", err
 	}
 	if alias == "" {
-		return nil
+		return "", nil
 	}
 	drop := func(l []string) []string {
 		out := []string{}
@@ -192,11 +188,8 @@ func (s *Service) adoptSimpleLoginReply(ctx context.Context, draftID, sourceID i
 		}
 		return out
 	}
-	_, err = s.db.Transaction(ctx, []sqlite.Statement{
-		{SQL: "INSERT OR REPLACE INTO simplelogin_drafts(draft_id, alias) VALUES (?, ?)", Args: []any{draftID, alias}},
-		{SQL: "UPDATE drafts SET to_addrs = ?, cc_addrs = ? WHERE id = ?", Args: []any{encodeList(drop(d.To)), encodeList(drop(d.Cc)), draftID}},
-	})
-	return err
+	d.To, d.Cc, d.SimpleLoginAlias = drop(d.To), drop(d.Cc), alias
+	return alias, nil
 }
 
 // simpleLoginAliasOfReverse is the one alias the addresses among addrs that

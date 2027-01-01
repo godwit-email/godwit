@@ -103,6 +103,11 @@ type ComposeState struct {
 	// shows it as is, read-only. A plain draft's is its text, escaped, for a
 	// white-space: pre-wrap block.
 	Quote string `json:"quote"`
+	// CanQuote is true for replies linked to a source, including replies
+	// created without a quote.
+	CanQuote bool `json:"canQuote,omitempty"`
+	// CanRemoveQuote lets a reply discard a quote even after its source is gone.
+	CanRemoveQuote bool `json:"canRemoveQuote,omitempty"`
 	// QuoteHTML is read-only sanitized HTML, with draft-scoped images as
 	// validated raster data URLs and links made inert. Quote is its text
 	// fallback, and all a plain draft has ("").

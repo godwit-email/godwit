@@ -323,6 +323,8 @@ func (p *ComposePage) Load(ctx context.Context) (ComposeState, error) {
 		FromAddress: s.fromAddress, FromError: s.fromError, ReplyTo: d.ReplyTo, Subject: d.Subject, Body: pageBody(d, editable), Quote: quoteOf(d, s.quote),
 		Attachments: attachments(d), Revision: d.Revision, Format: d.Format,
 		UpdatedAt: d.UpdatedAt.UnixMilli(), Theme: ThemeOf(st), Locale: i18n.Language(), FromProgram: d.FromProgram, OpenPGP: pgp}
+	out.CanRemoveQuote = d.Mode == "reply" || d.Mode == "reply_all"
+	out.CanQuote = out.CanRemoveQuote && d.SourceMessageID != 0
 	if !d.ScheduledFor.IsZero() {
 		out.ScheduledFor = d.ScheduledFor.UnixMilli()
 	}
@@ -673,6 +675,38 @@ func (p *ComposePage) SetSignature(ctx context.Context, id, revision int64) (Cha
 		ch.SignatureID = id
 	}
 	return ch, err
+}
+
+// QuoteChange leaves the editable body and its undo history alone.
+type QuoteChange struct {
+	Conflict  bool   `json:"conflict"`
+	Revision  int64  `json:"revision"`
+	UpdatedAt int64  `json:"updatedAt"`
+	Quote     string `json:"quote"`
+	QuoteHTML string `json:"quoteHtml,omitempty"`
+	CanQuote  bool   `json:"canQuote,omitempty"`
+}
+
+// SetQuote removes or restores the original message in the calling window's reply.
+func (p *ComposePage) SetQuote(ctx context.Context, include bool, revision int64) (QuoteChange, error) {
+	_, svc, s, err := p.open(ctx)
+	if err != nil {
+		return QuoteChange{}, err
+	}
+	defer s.mu.Unlock()
+	d, err := svc.SetDraftQuote(ctx, s.draftID, include, revision)
+	if errors.Is(err, core.ErrStaleDraft) {
+		return QuoteChange{Conflict: true}, nil
+	}
+	if err != nil {
+		return QuoteChange{}, keyed(err)
+	}
+	s.adopt(d)
+	// The change is committed. If preview files cannot be read, show the
+	// quote without images and still give the page its new revision.
+	images, _ := draftImageURLs(ctx, svc, d.ID, mail.CIDs(s.quote))
+	return QuoteChange{Revision: d.Revision, UpdatedAt: d.UpdatedAt.UnixMilli(),
+		Quote: quoteOf(d, s.quote), QuoteHTML: quoteHTMLOf(d, s.quote, images), CanQuote: d.SourceMessageID != 0}, nil
 }
 
 // SetFormat saves the calling window's draft in format, core.FormatHTML or
