@@ -34,6 +34,10 @@ var table = []Error{
 	{Code: "use_assist", Err: core.ErrUseAssist},
 	{Code: "stale_approval", Err: core.ErrStaleApproval},
 	{Code: "too_large", Err: core.ErrTooLarge},
+	{Code: "attachment_not_found", Err: core.ErrAttachmentNotFound},
+	{Code: "attachment_no_text", Err: core.ErrAttachmentNoText},
+	{Code: "attachment_corrupt", Err: core.ErrAttachmentCorrupt},
+	{Code: "attachment_blocked", Err: core.ErrAttachmentBlocked},
 	// The Local API's own: a request, result or stream event over one message's budget.
 	{Code: "message_too_large", Err: rpc.ErrTooLarge},
 	{Code: "link_ref", Err: core.ErrLinkRef},
@@ -110,6 +114,7 @@ var table = []Error{
 	{Code: "signature_image", Err: core.ErrSignatureImage},
 	{Code: "signature_image_count", Err: core.ErrSignatureImageCount},
 	{Code: "inline_image", Err: core.ErrInlineImage},
+	{Code: "network_path", Err: core.ErrNetworkPath},
 	{Code: "signature_not_found", Err: core.ErrSignatureNotFound},
 	{Code: "signature_name", Err: core.ErrSignatureName},
 	{Code: "identity_not_found", Err: core.ErrIdentityNotFound},
@@ -287,6 +292,9 @@ var uiOnly = map[string]bool{
 	// Results too large for one response, written as 0600 files in the data directory: a
 	// message's original (up to MaxMessageBytes) and the account export.
 	"RawMessageFile": true, "ExportAccountsFile": true,
+	// The reader's rest of a body a sync cut: stored for its own read, or, too long for that, a
+	// file for 在浏览器中查看.
+	"LoadFullBody": true, "FullBodyFile": true,
 	// Account import from the file the interface's user picked, read by the backend: an export
 	// can outgrow one request. The preview's digest binds the import to the bytes shown.
 	"PreviewAccountImportFile": true, "ImportAccountsFile": true,
