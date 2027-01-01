@@ -124,6 +124,9 @@ func (a *App) watchMenu(c *ui.Context) {
 		ls := a.mail.ls()
 		ls.key.Get()
 		ls.sel.Keys()
+		if a.mail.draftChosen != nil {
+			a.mail.draftChosen.Keys()
+		}
 		if a.menu.onState == nil {
 			return MenuState{}
 		}
@@ -151,6 +154,15 @@ func (a *App) menuState() MenuState {
 		return s
 	}
 	p := a.mail
+	if p.isDraftsView() {
+		if p.viewEdit == nil {
+			if n := len(p.chosenDrafts()); n > 0 {
+				s.Chosen = n
+				s.Can = map[MenuCommand]bool{MenuDelete: true}
+			}
+		}
+		return s
+	}
 	if _, ok := p.menuReader(); ok {
 		s.Reply, s.Document = true, true
 	}
@@ -249,6 +261,10 @@ func (a *App) RunMenuCommand(cmd MenuCommand) {
 			return
 		}
 		p := a.mail
+		if cmd == MenuDelete && p.isDraftsView() {
+			p.deleteDrafts(p.chosenDrafts())
+			return
+		}
 		p.doAct(string(cmd), p.menuTargets())
 	}
 }

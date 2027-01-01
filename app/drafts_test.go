@@ -427,3 +427,122 @@ func TestForeignServerDraftsShownInDraftsView(t *testing.T) {
 		t.Fatalf("adopted draft subject = %q, want Remote draft", d.Subject)
 	}
 }
+
+func TestDraftMultiSelectBulkDelete(t *testing.T) {
+	t.Run("keyboard_backspace_and_subtitle", func(t *testing.T) {
+		h, ds := draftsHarness(t, "Draft one", "Draft two", "Draft three")
+		var told MenuState
+		h.app.OnMenuState(func(s MenuState) { told = s })
+		// List is sorted newest first: Draft three, Draft two, Draft one.
+		h.click("Draft three")
+		h.tt.Key(ui.Shift, ui.KeyDown)
+		h.until("two drafts selected", func() bool {
+			_, sub := h.app.mail.Title()
+			return h.app.mail.selectedCount() == 2 && sub == i18n.Tf("mail.selected_count", 2) && told.Chosen == 2 && told.Can[MenuDelete]
+		})
+		h.tt.Key(0, ui.KeyBackspace)
+		h.until("two drafts deleted, one remains", func() bool {
+			return !h.tt.HasText("Draft three") && !h.tt.HasText("Draft two") && h.tt.HasText("Draft one")
+		})
+		h.called(fmt.Sprint("DraftDeleted ", ds[2].ID))
+		h.called(fmt.Sprint("DraftDeleted ", ds[1].ID))
+		if _, err := h.env.Svc.GetDraft(context.Background(), ds[0].ID); err != nil {
+			t.Fatalf("unselected draft was deleted: %v", err)
+		}
+	})
+
+	t.Run("context_menu_selected_and_unselected", func(t *testing.T) {
+		h, _ := draftsHarness(t, "Draft one", "Draft two", "Draft three")
+		h.click("Draft three")
+		h.tt.Key(ui.Shift, ui.KeyDown)
+		h.until("two selected", func() bool { return h.app.mail.selectedCount() == 2 })
+
+		// Right-clicking an unselected draft deletes only that draft.
+		if err := h.tt.RightClick("Draft one"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.tt.ChooseMenuItem(i18n.T("mail.draft.delete")); err != nil {
+			t.Fatalf("%v; menu %q", err, h.tt.Menu())
+		}
+		h.until("only unselected draft deleted", func() bool {
+			return !h.tt.HasText("Draft one") && h.tt.HasText("Draft two") && h.tt.HasText("Draft three")
+		})
+
+		// Selecting all remaining drafts and right-clicking one deletes both.
+		h.click("Draft three")
+		h.tt.Key(ui.Cmd, ui.KeyA)
+		h.until("remaining two selected", func() bool { return h.app.mail.selectedCount() == 2 })
+		if err := h.tt.RightClick("Draft two"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.tt.ChooseMenuItem(i18n.T("mail.draft.delete")); err != nil {
+			t.Fatalf("%v; menu %q", err, h.tt.Menu())
+		}
+		h.until("all drafts deleted", func() bool {
+			return !h.tt.HasText("Draft two") && !h.tt.HasText("Draft three") && len(h.app.mail.drafts) == 0
+		})
+	})
+
+	t.Run("draft_bar_delete_button_and_menu_command", func(t *testing.T) {
+		h, _ := draftsHarness(t, "Draft one", "Draft two", "Draft three", "Draft four")
+		h.click("Draft four")
+		h.tt.Key(ui.Shift, ui.KeyDown)
+		h.until("two selected", func() bool { return h.app.mail.selectedCount() == 2 })
+		h.click(i18n.T("mail.draft.delete"))
+		h.until("top two deleted via draft bar", func() bool {
+			return !h.tt.HasText("Draft four") && !h.tt.HasText("Draft three") && h.tt.HasText("Draft two") && h.tt.HasText("Draft one")
+		})
+
+		// Remaining two deleted via MenuDelete command, unless the view editor covers Drafts.
+		h.click("Draft two")
+		h.tt.Key(ui.Cmd, ui.KeyA)
+		h.until("remaining two selected", func() bool { return h.app.mail.selectedCount() == 2 })
+		h.post(func() { h.app.mail.viewEdit = &viewEditor{p: h.app.mail} })
+		h.tt.Frame()
+		h.app.RunMenuCommand(MenuDelete)
+		h.drain()
+		h.tt.Frame()
+		if len(h.app.mail.drafts) != 2 {
+			t.Fatalf("MenuDelete ran while view editor was open: %d drafts left", len(h.app.mail.drafts))
+		}
+		h.post(func() { h.app.mail.viewEdit = nil })
+		h.tt.Frame()
+		h.app.RunMenuCommand(MenuDelete)
+		h.until("remaining two deleted via menu", func() bool {
+			return len(h.app.mail.drafts) == 0
+		})
+	})
+
+	t.Run("with_foreign_server_drafts", func(t *testing.T) {
+		h, accs := mailHarness(t, nil, "alice@example.com")
+		im := h.env.IMAP(accs[0].ID)
+		if err := im.User.Create("Drafts", nil); err != nil {
+			t.Fatal(err)
+		}
+		h.put(accs[0], "Drafts", []byte("Message-ID: <remote-draft@x>\r\nFrom: alice@example.com\r\nTo: Bob <bob@example.com>\r\nSubject: Remote draft\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nRemote body\r\n"))
+		h.syncNow(accs[0])
+		for _, subj := range []string{"Local one", "Local two"} {
+			d, err := h.env.Svc.NewDraft(context.Background(), accs[0].ID, "new", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d.Subject, d.To, d.HTML = subj, []string{"bob@example.com"}, "<p>"+subj+"</p>"
+			if _, err = h.env.Svc.SaveDraft(context.Background(), d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h.navigate(Route{Page: PageMail, View: core.View{FolderID: h.folderOf(accs[0], "drafts").ID}})
+		h.see("服务器上的草稿")
+		h.see("Local two")
+		h.click("Remote draft")
+		h.until("remote draft selected", func() bool { return h.app.mail.serverDraftSel != 0 })
+		h.click("Local two")
+		h.until("local draft cleared remote selection", func() bool { return h.app.mail.serverDraftSel == 0 })
+		h.tt.Key(ui.Shift, ui.KeyDown)
+		h.until("two local drafts selected", func() bool { return h.app.mail.selectedCount() == 2 })
+		h.tt.Key(0, ui.KeyBackspace)
+		h.until("both local drafts deleted while remote draft stays", func() bool {
+			return len(h.app.mail.drafts) == 0 && !h.tt.HasText("Local one") && !h.tt.HasText("Local two") && h.tt.HasText("Remote draft")
+		})
+	})
+}
