@@ -14,7 +14,7 @@ import (
 )
 
 // View selects what a list shows: one folder, a unified view ("inbox",
-// "starred"), an identity's mailbox ("identity:<id>", IdentityView) or one
+// "starred", "junk", "trash"), an identity's mailbox ("identity:<id>", IdentityView) or one
 // label's mail across accounts. Exactly one is set.
 type View struct {
 	FolderID  int64
