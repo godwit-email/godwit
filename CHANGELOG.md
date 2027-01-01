@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.50.1](https://github.com/godwit-email/godwit/compare/v1.50.0...v1.50.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **mail:** find French secure sign-in links ([#1234](https://github.com/godwit-email/godwit/issues/1234)) ([@franklintra](https://github.com/franklintra)) ([7a90af9](https://github.com/godwit-email/godwit/commit/7a90af99c4b6a3ba646eb6f88778cdd442faa205))
+* **rpc:** keep the window's connection when it stops reading for a while ([#1238](https://github.com/godwit-email/godwit/issues/1238)) ([@ko-stack](https://github.com/ko-stack)) ([a4bceaa](https://github.com/godwit-email/godwit/commit/a4bceaaa13ad91cf6deedb7c5a38a4fc4312fe6c))
+
 ## [1.50.0](https://github.com/godwit-email/godwit/compare/v1.49.0...v1.50.0) (2026-12-29)
 
 
