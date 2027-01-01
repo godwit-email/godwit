@@ -1,4 +1,14 @@
 import type { Descendant, SlateEditor, TElement, TText, Value } from "platejs";
+import {
+  borderCSS,
+  borderStyle,
+  cellColor,
+  colorKey,
+  columnLayout,
+  columnWidth,
+  mergeTableRules,
+  tableRules,
+} from "./table";
 
 // Removed with their content: anything that can load a resource or run, and form controls.
 const LOADERS =
@@ -35,27 +45,200 @@ function inSizeRange(v: string): boolean {
   return pt >= 9 && pt <= 36;
 }
 
+// Read only these properties, both from the inert document and from a Slate
+// fragment. Fragments go through toHTML before they reach sanitize.
+export function cellStyle(value: unknown): Record<string, string> {
+  const style: Record<string, string> = {};
+  if (!value || typeof value !== "object") return style;
+  const { backgroundColor, color, fontSize, fontWeight, textAlign, verticalAlign } =
+    value as Record<string, unknown>;
+  if (cellColor(backgroundColor)) style.backgroundColor = backgroundColor;
+  if (cellColor(color)) style.color = color;
+  if (typeof fontSize === "string" && inSizeRange(fontSize)) style.fontSize = fontSize;
+  if (typeof fontWeight === "string" && /^(normal|bold|[1-9]00)$/.test(fontWeight))
+    style.fontWeight = fontWeight;
+  if (typeof textAlign === "string" && /^(left|center|right|justify|start|end)$/.test(textAlign))
+    style.textAlign = textAlign;
+  if (typeof verticalAlign === "string" && /^(middle|bottom|baseline)$/.test(verticalAlign))
+    style.verticalAlign = verticalAlign;
+  return { ...style, ...borderStyle(value) };
+}
+
+function cellCSS(style: Record<string, string>) {
+  const properties = Object.entries(style)
+    .filter(([key]) => !key.startsWith("border"))
+    .map(([key, v]) => `${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${v}`);
+  return [borderCSS(style), "padding: 4px 8px", ...properties].join("; ");
+}
+
+// On the color property currentColor, like unset, takes the parent's color.
+// An explicit initial instead resets to the default ink of a light document.
+function foreground(el: HTMLElement) {
+  const value = el.style.color || el.getAttribute("color") || "";
+  if (/^(inherit|currentcolor|unset)$/i.test(value)) return "";
+  return /^initial$/i.test(value) ? "black" : value;
+}
+
+function background(el: HTMLElement, color: string) {
+  const value = el.style.backgroundColor || el.getAttribute("bgcolor") || "";
+  if (/^(transparent|inherit|initial|unset)$/i.test(value) || /^rgba\([^)]+,\s*0\)$/.test(value))
+    return "";
+  return /^currentcolor$/i.test(value) ? color : value;
+}
+
+// Only opaque ink enters the model. Composite CSSOM's translucent rgb colors
+// on the retained backdrop rather than losing light text on dark fills.
+function opaqueInk(value: string, backdrop: string) {
+  if (cellColor(value)) return value;
+  const rgba = /^rgba\((\d{1,3}), ?(\d{1,3}), ?(\d{1,3}), ?(0?\.\d+)\)$/.exec(value);
+  if (!rgba || !Number(rgba[4])) return "";
+  const alpha = Number(rgba[4]);
+  const bg = colorKey(backdrop);
+  const rgb = rgba.slice(1, 4).map((v, i) => {
+    const behind = Number.parseInt(bg.slice(i * 2, i * 2 + 2), 16);
+    return Math.round(Math.min(255, Number(v)) * alpha + behind * (1 - alpha));
+  });
+  return `rgb(${rgb.join(", ")})`;
+}
+
+function underlined(el: HTMLElement) {
+  return el.style.textDecorationLine.split(/\s+/).includes("underline");
+}
+
+function importCellText(cell: HTMLElement) {
+  const ancestors: HTMLElement[] = [];
+  for (let el: HTMLElement | null = cell; el; el = el.parentElement) {
+    ancestors.push(el);
+    if (el.tagName === "TABLE") break;
+  }
+  // Keep inherited type and alignment on the cell. Its descendants retain
+  // their own runs, and the cellStyle allowlist validates the resolved values.
+  for (const key of ["fontSize", "fontWeight", "textAlign"] as const) {
+    for (const el of ancestors) {
+      const value = el.style[key];
+      if (!value || value === "inherit" || value === "unset") continue;
+      if (el !== cell) cell.style[key] = value;
+      break;
+    }
+  }
+  let fg = "";
+  let bg = "";
+  for (const el of ancestors.reverse()) {
+    fg = foreground(el) || fg;
+    bg = background(el, fg) || bg;
+  }
+  const same = (a: string, b: string) => colorKey(a) === colorKey(b);
+  const backdrop = cellColor(bg) ? bg : "white";
+  let ink = opaqueInk(fg, backdrop);
+  if (!cellColor(bg) && same(ink, backdrop)) ink = "";
+  if (!ink && same(backdrop, "black")) ink = "white";
+  cell.style.color = ink;
+  cell.style.backgroundColor = cellColor(bg) ? bg : "";
+  cell.removeAttribute("color");
+  cell.removeAttribute("bgcolor");
+
+  function visit(
+    node: Node,
+    sourceColor: string,
+    sourceBackground: string,
+    marked: boolean,
+    underline: boolean,
+  ) {
+    if (node instanceof HTMLElement) {
+      if (node.tagName === "TABLE") return;
+      const color = foreground(node);
+      const behind = background(node, color || sourceColor);
+      if (node.style.color || node.hasAttribute("color")) {
+        node.style.removeProperty("color");
+        node.removeAttribute("color");
+      }
+      // Decorations propagate across inline descendants, even those with
+      // text-decoration:none. Only the originating element can cancel its line.
+      const line = underline || underlined(node);
+      for (const child of [...node.childNodes]) {
+        visit(child, color || sourceColor, behind || sourceBackground, marked || !!color, line);
+      }
+      return;
+    }
+    if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) return;
+    // Use the existing editable mark, never a synthetic link or a cell-wide
+    // style that cannot be toggled off for an individual run.
+    if (underline) {
+      const u = cell.ownerDocument.createElement("u");
+      node.parentNode?.replaceChild(u, node);
+      u.append(node);
+    }
+    const inherited = ink || "black";
+    const explicit = marked && opaqueInk(sourceColor, backdrop);
+    let color = explicit || inherited;
+    // Repair text that only became invisible after stripping an unsupported paint or fragment fill.
+    // Exact equality leaves intentionally low-contrast, but distinct, source colors intact.
+    if (
+      same(color, backdrop) &&
+      (!sourceColor || !sourceBackground || !same(sourceColor, sourceBackground))
+    ) {
+      color = same(inherited, backdrop) ? (same(backdrop, "black") ? "white" : "black") : inherited;
+    }
+    if (same(color, inherited) && color !== explicit) return;
+    const span = cell.ownerDocument.createElement("span");
+    span.style.color = color;
+    node.parentNode?.replaceChild(span, node);
+    span.append(node);
+  }
+  const line = underlined(cell);
+  for (const child of [...cell.childNodes]) visit(child, fg, bg, false, line);
+}
+
 /**
  * Parses html on an inert DOMParser document (no script runs, nothing loads) and returns its body
- * with every loader element removed and every attribute dropped but <a href> and safe font styles.
+ * with loaders removed and only links, safe font styles and cell formatting kept.
  * With images (an editor's load), an <img> whose src is IMAGE_SRC or CID_SRC stays, with its src only.
  */
 export function sanitize(html: string, images = false, tables = true): HTMLElement {
   const body = new DOMParser().parseFromString(html, "text/html").body;
+  const cells = tables ? body.querySelectorAll<HTMLTableCellElement>("td,th") : [];
+  const rules = cells.length ? tableRules(body.ownerDocument) : undefined;
   for (const el of body.querySelectorAll(LOADERS)) if (!(images && keptImage(el))) el.remove();
+  if (rules) {
+    // Resolve class and tag rules before the first color walk. Rows can
+    // supply inherited ink and a run can override it within the same cell.
+    if (rules.size) {
+      for (const el of body.querySelectorAll("table[class],table [class]")) {
+        if (!(el instanceof HTMLElement) || el instanceof HTMLTableCellElement) continue;
+        if (TABLE_TAGS.has(el.tagName) || el.closest("td,th")) mergeTableRules(el, rules);
+      }
+    }
+    for (const cell of cells) {
+      mergeTableRules(cell, rules);
+      importCellText(cell);
+    }
+  }
   for (const el of [...body.querySelectorAll("*")].reverse()) {
+    const cell = tables && (el.tagName === "TD" || el.tagName === "TH");
+    const col = tables && el.tagName === "COL";
+    const mode = el.getAttribute("rules")?.trim().toLowerCase();
+    const borderless =
+      tables &&
+      el.tagName === "TABLE" &&
+      mode !== "all" &&
+      (el.getAttribute("border")?.trim() === "0" || mode === "none");
+    const width =
+      (cell || col) && el instanceof HTMLElement
+        ? columnWidth(el.style.width || el.getAttribute("width") || "")
+        : undefined;
+    const cellText =
+      tables && (el.tagName === "FONT" || el.tagName === "SPAN") && el.closest("td,th");
     for (const a of [...el.attributes]) {
-      if (
-        tables &&
-        (el.tagName === "TD" || el.tagName === "TH") &&
-        (a.name === "rowspan" || a.name === "colspan") &&
-        validSpan(a.value)
-      )
-        continue;
+      if (col && a.name === "span" && validSpan(a.value)) continue;
+      if (cell && (a.name === "rowspan" || a.name === "colspan") && validSpan(a.value)) continue;
       if (a.name === "style" && el instanceof HTMLElement) {
         const fs = el.style.fontSize;
         const ff = el.style.fontFamily;
+        const styles = cell || cellText ? cellStyle(el.style) : {};
         el.removeAttribute("style");
+        if (cell) Object.assign(el.style, styles);
+        if (cellText && styles.color) el.style.color = styles.color;
+        if (cellText && styles.fontWeight) el.style.fontWeight = styles.fontWeight;
         if (inSizeRange(fs)) el.style.fontSize = fs;
         if (ff && SAFE_CSS_VALUE.test(ff)) el.style.fontFamily = ff;
         if (!el.getAttribute("style")) el.removeAttribute("style");
@@ -65,11 +248,16 @@ export function sanitize(html: string, images = false, tables = true): HTMLEleme
         el.removeAttribute(a.name);
       }
     }
+    if (width) el.setAttribute("width", String(width));
+    if (tables && el instanceof HTMLTableElement) {
+      const cells = Array.from(el.rows).flatMap((row) => Array.from(row.cells));
+      // Keep the default grid only for tables without any border information.
+      if (borderless || cells.some((c) => c.style.borderTopStyle)) {
+        for (const c of cells) if (!c.style.borderTopStyle) c.style.border = "none";
+      }
+    }
     if (tables && TABLE_TAGS.has(el.tagName)) {
-      if (
-        (el.tagName === "TD" || el.tagName === "TH") &&
-        ![...el.children].some((c) => BLOCK.has(c.tagName))
-      ) {
+      if (cell && ![...el.children].some((c) => BLOCK.has(c.tagName))) {
         const p = el.ownerDocument.createElement("p");
         p.append(...el.childNodes);
         if (!p.hasChildNodes()) p.append(el.ownerDocument.createElement("br"));
@@ -182,7 +370,9 @@ export function spreadsheet(text: string, explicit: boolean): string | undefined
 const isInline = (n: Descendant) => isText(n) || n.type === "a";
 const textOf = (n: Descendant): string => (isText(n) ? n.text : n.children.map(textOf).join(""));
 
-function inline(n: Descendant): string {
+// A bare link uses the recipient's link color even when the cell sets its own.
+// Write the cell ink on otherwise unmarked link text, including links made after paste.
+function inline(n: Descendant, cellInk?: string, linked = false): string {
   if (isText(n)) {
     let s = esc(n.text).replace(/\n/g, "<br>");
     if (n.strikethrough) s = `<s>${s}</s>`;
@@ -190,6 +380,8 @@ function inline(n: Descendant): string {
     if (n.italic) s = `<em>${s}</em>`;
     if (n.bold) s = `<strong>${s}</strong>`;
     const style: string[] = [];
+    const ink = cellColor(n.cellColor) ? n.cellColor : linked && n.text && cellInk;
+    if (ink) style.push(`color: ${ink}`);
     if (typeof n.fontSize === "string" && SAFE_CSS_VALUE.test(n.fontSize)) {
       style.push(`font-size: ${esc(n.fontSize)}`);
     }
@@ -201,34 +393,43 @@ function inline(n: Descendant): string {
     }
     return s;
   }
-  const kids = n.children.map(inline).join("");
   const href = n.type === "a" ? safeHref(String(n.url ?? "")) : null;
+  const kids = n.children.map((child) => inline(child, cellInk, !!href)).join("");
   return href ? `<a href="${esc(href)}">${kids}</a>` : kids;
 }
 
 // A paragraph of inline nodes. As richtext.ToHTML: an empty one holds a <br>, and a trailing
 // break needs a second one.
-function para(children: Descendant[]): string {
-  let body = children.map(inline).join("");
+function para(children: Descendant[], cellInk?: string): string {
+  let body = children.map((n) => inline(n, cellInk)).join("");
   if (body === "" || lastText({ type: "p", children })?.text.endsWith("\n")) body += "<br>";
   return `<p>${body}</p>`;
 }
 
-const blocks = (children: Descendant[]) => children.map(block).join("");
+const blocks = (children: Descendant[], cellInk?: string) =>
+  children.map((n) => block(n, cellInk)).join("");
 
-function item(n: Descendant): string {
-  if (isText(n) || n.type !== "li") return `<li>${block(n)}</li>`;
-  return `<li>${n.children.every(isInline) ? para(n.children) : blocks(n.children)}</li>`;
+function item(n: Descendant, cellInk?: string): string {
+  if (isText(n) || n.type !== "li") return `<li>${block(n, cellInk)}</li>`;
+  return `<li>${n.children.every(isInline) ? para(n.children, cellInk) : blocks(n.children, cellInk)}</li>`;
 }
 
 // Writes only the format set (and the signature's or the draft's images); any other node (or one out of place)
 // becomes a paragraph of its text, or nothing when it has none (a rule).
-function block(n: Descendant): string {
+function block(n: Descendant, cellInk?: string): string {
   if (isText(n)) return para([n]);
   const inlineOnly = n.children.every(isInline);
   switch (n.type) {
-    case "table":
-      return `<table border="1" cellpadding="4" cellspacing="0" style="border-collapse: collapse"><tbody>${blocks(n.children)}</tbody></table>`;
+    case "table": {
+      const layout = columnLayout(n.colSizes);
+      const size = layout
+        ? `; table-layout: fixed; width: ${layout.width}px; word-break: break-word`
+        : "";
+      const cols = layout
+        ? `<colgroup>${layout.widths.map((px) => `<col width="${px}" style="width: ${px}px">`).join("")}</colgroup>`
+        : "";
+      return `<table border="0" cellpadding="4" cellspacing="0" style="border-collapse: collapse${size}">${cols}<tbody>${blocks(n.children)}</tbody></table>`;
+    }
     case "tr":
       return `<tr>${blocks(n.children)}</tr>`;
     case "td":
@@ -238,8 +439,10 @@ function block(n: Descendant): string {
         const v = attrs?.[key];
         return validSpan(v) && Number(v) > 1 ? ` ${key}="${Number(v)}"` : "";
       };
-      const body = inlineOnly ? para(n.children) : blocks(n.children);
-      return `<${n.type}${span("colspan")}${span("rowspan")} style="border: 1px solid #999; padding: 4px 8px; vertical-align: top">${body}</${n.type}>`;
+      const style: Record<string, string> = { verticalAlign: "top", ...cellStyle(n.cellStyle) };
+      const ink = style.color ?? (style.backgroundColor ? "black" : undefined);
+      const body = inlineOnly ? para(n.children, ink) : blocks(n.children, ink);
+      return `<${n.type}${span("colspan")}${span("rowspan")} style="${cellCSS(style)}">${body}</${n.type}>`;
     }
     case "img": {
       const src = String(n.url ?? "");
@@ -247,13 +450,13 @@ function block(n: Descendant): string {
     }
     case "p":
     case "lic":
-      if (inlineOnly) return para(n.children);
+      if (inlineOnly) return para(n.children, cellInk);
       break;
     case "blockquote":
-      return `<blockquote>${inlineOnly ? para(n.children) : blocks(n.children)}</blockquote>`;
+      return `<blockquote>${inlineOnly ? para(n.children, cellInk) : blocks(n.children, cellInk)}</blockquote>`;
     case "ul":
     case "ol":
-      return `<${n.type}>${n.children.map(item).join("")}</${n.type}>`;
+      return `<${n.type}>${n.children.map((child) => item(child, cellInk)).join("")}</${n.type}>`;
   }
   const text = textOf(n);
   return text ? para([{ text }]) : "";

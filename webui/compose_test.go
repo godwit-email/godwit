@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -783,30 +784,56 @@ func (f *fixture) queuedRaw(t *testing.T, id int64) []byte {
 }
 
 func TestComposeTableSaveReloadSend(t *testing.T) {
+	// The editor test pins the HTML of a link added to a pasted, colored cell.
+	linked, err := os.ReadFile("testdata/table-link.html")
+	require.NoError(t, err)
+	body := `<table border="0" cellpadding="4" cellspacing="0" style="border-collapse: collapse; table-layout: fixed; width: 360px; word-break: break-word">` +
+		`<colgroup><col width="90" style="width: 90px"/><col width="150" style="width: 150px"/><col width="120" style="width: 120px"/></colgroup><tbody>` +
+		`<tr><th style="background-color: rgb(23, 105, 170); color: white; text-align: center">Item</th><th colspan="2">Details</th></tr>` +
+		`<tr><td style="border-top: none; border-right: 0.5pt solid rgb(0, 0, 0); border-bottom: 1px dashed red; border-left: none"><p>Tea</p></td><td></td><td><p></p></td></tr></tbody></table>` + string(bytes.TrimSpace(linked))
+	msg := saveReloadSendTable(t, body, body)
+	assert.Contains(t, msg.Text, "https://example.org/a?x=1&y=2")
+}
+
+func TestComposeSpreadsheetSaveReloadSend(t *testing.T) {
+	// html.test.ts checks each redacted clipboard sample against its expected editor output.
+	for _, source := range []string{"tencent-docs", "wps"} {
+		t.Run(source, func(t *testing.T) {
+			draft, err := os.ReadFile("testdata/" + source + "-draft.html")
+			require.NoError(t, err)
+			// The editor emits <col> and <br>. Draft storage writes <col/> and <br/>.
+			want := string(bytes.TrimSpace(draft))
+			msg := saveReloadSendTable(t, strings.ReplaceAll(want, "/>", ">"), want)
+			assert.Equal(t, strings.Count(want, "示例"), strings.Count(msg.Text, "示例"))
+			assert.NotContains(t, msg.HTML, "<a ")
+		})
+	}
+}
+
+func saveReloadSendTable(t *testing.T, body, want string) *mail.Parsed {
+	t.Helper()
 	f := newFixture(t, coretest.WithoutAutoSync())
 	d := f.draft(t, "new", 0)
 	f.c.Attach(1, d.ID)
-	const body = `<table border="1" cellpadding="4" cellspacing="0"><tbody>` +
-		`<tr><th>Item</th><th colspan="2">Details</th></tr>` +
-		`<tr><td><p>Tea</p></td><td></td><td><p></p></td></tr></tbody></table>`
 	res, err := f.page.Save(f.ctx(1), ComposeEdit{To: []string{"bob@example.com"}, Subject: "Order", Body: body, Revision: d.Revision})
 	require.NoError(t, err)
 	require.False(t, res.Conflict)
 	stored, err := f.e.Svc.GetDraft(t.Context(), d.ID)
 	require.NoError(t, err)
-	assert.Equal(t, body, stored.HTML)
+	assert.Equal(t, want, stored.HTML)
 
 	f.c.Release(1)
 	f.c.Attach(2, d.ID)
 	st, err := f.page.Load(f.ctx(2))
 	require.NoError(t, err)
-	assert.Equal(t, body, st.Body)
+	assert.Equal(t, want, st.Body)
 	sent, err := f.page.Send(f.ctx(2), st.Revision, "", 0)
 	require.NoError(t, err)
 	require.True(t, sent.Sent)
 	msg, err := mail.Parse(f.queuedRaw(t, d.ID))
 	require.NoError(t, err)
-	assert.Contains(t, msg.HTML, body)
+	assert.Equal(t, want, msg.HTML)
+	return msg
 }
 
 // A program's change while the window is open is not sent unseen: the send

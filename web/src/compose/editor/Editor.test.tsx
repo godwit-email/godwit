@@ -2,6 +2,11 @@ import { act, createEvent, fireEvent, render, screen, waitFor } from "@testing-l
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { SignatureEditor } from "@/signature/Signature";
+import tencentDraft from "../../../../webui/testdata/tencent-docs-draft.html?raw";
+import tencentPaste from "../../../../webui/testdata/tencent-docs-paste.html?raw";
+import wpsDraft from "../../../../webui/testdata/wps-draft.html?raw";
+import wpsPaste from "../../../../webui/testdata/wps-paste.html?raw";
+import { Static } from "../review/Review";
 import { Editor, type EditorHandle } from "./Editor";
 
 // jsdom lacks isContentEditable, which Slate checks on every event target.
@@ -68,6 +73,166 @@ async function select(box: HTMLElement, from: number, len: number) {
 const last = (f: ReturnType<typeof vi.fn>) => f.mock.calls.at(-1)?.[0] as string;
 
 describe("Editor", () => {
+  it("renders original column sizes and individual borders inside a scrollable table", () => {
+    const { box } = setup(
+      '<table><colgroup><col width="90"><col width="230"></colgroup><tr><td style="border-left:2px dotted red">A</td><td>B</td></tr></table>',
+    );
+    const table = box.querySelector("table");
+    expect(table?.style.width).toBe("320px");
+    expect(table?.style.tableLayout).toBe("fixed");
+    expect(table?.parentElement).toHaveClass("overflow-x-auto");
+    expect(Array.from(box.querySelectorAll("col"), (col) => col.style.width)).toEqual([
+      "90px",
+      "230px",
+    ]);
+    const [a, b] = box.querySelectorAll("td");
+    expect(a.style.borderLeftStyle).toBe("dotted");
+    expect(a.style.borderTopStyle).toBe("none");
+    expect(b.style.borderRightStyle).toBe("none");
+  });
+
+  it("uses spreadsheet defaults for cells with just one color on the dark canvas", () => {
+    const { box } = setup(
+      '<table><tr><td style="color:black">A</td><td bgcolor="#ddd">B</td><td>C</td></tr></table>',
+    );
+    const [a, b, c] = box.querySelectorAll("td");
+    expect(a.style.backgroundColor).toBe("");
+    expect(a.style.color).toBe("var(--compose-table-ink, black)");
+    expect(b.style.color).toBe("black");
+    expect(c.style.backgroundColor).toBe("");
+    expect(c.style.color).toBe("");
+  });
+
+  it("shows pasted spreadsheet colors while composing and after reloading the draft", async () => {
+    const { box, onChange, unmount } = setup("<p>replace</p>");
+    await select(box, 0, 7);
+    const html =
+      '<table><tr><td colspan="2" style="background-color:#c00000;color:white;font-size:12pt;font-weight:bold;text-align:left;vertical-align:middle">Heading</td></tr><tr><td style="background-color:#d9d9d9">A</td><td><font color="#ff0000">B</font></td></tr></table>';
+    fireEvent.paste(box, {
+      clipboardData: {
+        files: [],
+        types: ["text/html"],
+        getData: (type: string) => (type === "text/html" ? html : ""),
+      },
+    });
+    const check = (root: HTMLElement) => {
+      const heading = root.querySelector("td");
+      expect(heading).toHaveAttribute("colspan", "2");
+      expect(heading?.style.backgroundColor).toBe("rgb(192, 0, 0)");
+      expect(heading?.style.color).toBe("white");
+      expect(heading?.style.fontSize).toBe("12pt");
+      expect(heading?.style.fontWeight).toBe("bold");
+      expect(heading?.style.textAlign).toBe("left");
+      expect(heading?.style.verticalAlign).toBe("middle");
+      expect(root.querySelectorAll("td")[1].style.backgroundColor).toBe("rgb(217, 217, 217)");
+      expect(root.querySelectorAll("td")[2].querySelector('[style*="color"]')).toHaveStyle({
+        color: "rgb(255, 0, 0)",
+      });
+    };
+    await waitFor(() => expect(last(onChange)).toContain("<table"));
+    check(box);
+    const saved = last(onChange);
+    unmount();
+    check(setup(saved).box);
+  });
+
+  it.each([
+    { source: "Tencent Docs", html: tencentPaste, draft: tencentDraft, weight: "bold", count: 5 },
+    { source: "WPS", html: wpsPaste, draft: wpsDraft, weight: "700", count: 1 },
+  ])(
+    "shows $source spreadsheet formatting on paste and reopen",
+    async ({ html, draft, weight, count }) => {
+      const { box, onChange, unmount } = setup("<p>x</p>");
+      await select(box, 1, 0);
+      fireEvent.paste(box, {
+        clipboardData: {
+          files: [],
+          types: ["text/html"],
+          getData: (type: string) => (type === "text/html" ? html : ""),
+        },
+      });
+      await waitFor(() => expect(last(onChange)).toBe(draft.trim().replaceAll("/>", ">")));
+      const check = (root: HTMLElement) => {
+        const heading = root.querySelectorAll("tr")[1].cells[0];
+        expect(heading.style.backgroundColor).toBe("rgb(192, 0, 0)");
+        expect(heading.style.color).toBe("rgb(255, 255, 255)");
+        expect(heading.style.fontWeight).toBe(weight);
+        expect(root.querySelectorAll("td u")).toHaveLength(count);
+        expect(root.querySelector("a")).toBeNull();
+      };
+      check(box);
+      const saved = last(onChange);
+      unmount();
+      check(setup(saved).box);
+    },
+  );
+
+  const excel = `<html><head><style><!--
+        .xl66 { border-top:2pt dashed red; border-right:2pt dashed red; }
+        .xl65 { mso-style-parent:style0; border:.5pt solid windowtext; }
+        .xl65 { border-bottom:1pt solid blue; background-color:yellow; }
+        table .xl65 { border:12pt solid red; }
+        .unrelated { border:12pt solid red; }
+        --></style></head><body><table border="0"><tr>
+        <td class="xl65">A</td><td class="xl65 xl66" style="border-left:none;border-right:1pt solid green">B</td>
+        </tr></table></body></html>`;
+  it.each([
+    {
+      app: "Word",
+      filled: false,
+      html: `<table class="MsoTableGrid" border="1"><tr>
+        <td style="border:solid windowtext 1pt;mso-border-alt:solid windowtext .5pt">A</td>
+        <td style="border:solid WINDOWTEXT 1pt;border-left:none">B</td></tr></table>`,
+      width: "1pt",
+    },
+    {
+      app: "Excel",
+      html: excel,
+      filled: true,
+      width: "0.5pt",
+    },
+    {
+      app: "Excel",
+      html: excel.replace("-->", ".xl65 { background-color: transparent } -->"),
+      filled: false,
+      width: "0.5pt",
+    },
+  ])(
+    "keeps $app table borders in the editor and in outgoing HTML (filled=$filled)",
+    async ({ app, html, width, filled }) => {
+      const { box, onChange } = setup("<p>replace</p>");
+      await select(box, 0, 7);
+      fireEvent.paste(box, {
+        clipboardData: {
+          files: [],
+          types: ["text/html"],
+          getData: (type: string) => (type === "text/html" ? html : ""),
+        },
+      });
+      await waitFor(() => expect(last(onChange)).toContain("<table"));
+      const outgoing = new DOMParser().parseFromString(last(onChange), "text/html");
+      for (const root of [box, outgoing]) {
+        const [a, b] = root.querySelectorAll("td");
+        const black = root === box && !filled ? "var(--compose-table-ink, black)" : "black";
+        expect(a.style.borderRight).toBe(`${width} solid ${black}`);
+        expect(b.style.borderTop).toBe(`${width} solid ${black}`);
+        expect(b.style.borderLeftStyle).toBe("none");
+        if (app === "Excel") {
+          expect(b.style.borderBottom).toBe(
+            root === box && !filled ? "1pt solid var(--compose-table-ink, blue)" : "1pt solid blue",
+          );
+          expect(b.style.borderRight).toBe("1pt solid green");
+          for (const cell of [a, b]) {
+            expect(cell.style.backgroundColor).toBe(filled ? "yellow" : "");
+          }
+        } else {
+          expect(b.style.borderRight).toBe(`1pt solid ${black}`);
+        }
+      }
+      expect(outgoing.querySelector("style, td[class]")).toBeNull();
+    },
+  );
+
   it("⌘B toggles bold on a selection", async () => {
     const { box, onChange } = setup();
     await select(box, 0, 5);
@@ -97,6 +262,84 @@ describe("Editor", () => {
     expect(onChange.mock.calls.length).toBe(n);
     act(() => box.blur());
     expect(onFocusChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it("adapts low-contrast ink to the active dark palette in the editor and static preview", async () => {
+    const html = `<table><tr><td style="color:#0a0a0a;border:1pt solid #222"><span style="color:navy">Dark</span></td>
+      <td style="color:red">Red</td>
+      <td style="background:#a1a1a1;color:black"><blockquote><p><a href="https://example.org">Quote</a></p></blockquote></td></tr></table>`;
+    const root = document.documentElement;
+    root.classList.add("dark");
+    root.style.setProperty("--background", "rgb(10 10 10 / 1)");
+    try {
+      const { box, onChange } = setup(html);
+      const preview = render(<Static html={html} />).container;
+      // Let Plate finish normalizing the initial value before switching palettes.
+      await act(async () => {});
+      const changes = onChange.mock.calls.length;
+      expect(preview.querySelector("a")).toBeNull();
+      for (const view of [box, preview]) {
+        const [gray, red, quote] = view.querySelectorAll("td");
+        expect(gray.style.color).toContain("--compose-table-ink");
+        expect(gray.style.borderLeft).toContain("--compose-table-ink");
+        expect(gray.querySelector("span[style*=color]")?.getAttribute("style")).toContain(
+          "--compose-table-ink",
+        );
+        expect(red.style.color).toBe("red");
+        expect(quote.style.color).toBe("black");
+        expect(quote.closest("table")).toHaveClass("[&_blockquote]:text-inherit!");
+      }
+      await act(async () => {
+        root.style.setProperty("--background", "rgb(43 42 41 / 1)");
+      });
+      await waitFor(() => {
+        for (const view of [box, preview])
+          expect(view.querySelectorAll("td")[1].style.color).toContain("--compose-table-ink");
+      });
+      expect(onChange).toHaveBeenCalledTimes(changes);
+    } finally {
+      await act(async () => {
+        root.classList.remove("dark");
+        root.style.removeProperty("--background");
+      });
+    }
+  });
+
+  it("adapts transparent black text and borders while keeping typed and reopened mail colors", async () => {
+    const initial =
+      '<table><tr><td style="border:1px solid black"><p><span style="color:black">Black</span> ordinary <a href="https://example.com"><span style="color:blue">Link</span></a></p></td><td style="background:#ffc000;color:black"><span style="color:black">Filled</span></td></tr></table>';
+    const { box, onChange, unmount } = setup(initial);
+    const check = (root: HTMLElement) => {
+      const [clear, filled] = root.querySelectorAll("td");
+      expect(clear.style.backgroundColor).toBe("");
+      expect(clear.style.borderRight).toContain("--compose-table-ink");
+      expect(clear.querySelector("span[style*=color]")?.getAttribute("style")).toContain(
+        "--compose-table-ink",
+      );
+      expect(clear.querySelector("a")).toHaveTextContent("Link");
+      expect(clear.querySelector("a span[style*=color]")?.getAttribute("style")).toContain("blue");
+      expect(filled.style.getPropertyValue("--compose-table-ink")).toBe("initial");
+      expect(filled.style.color).toBe("black");
+    };
+    check(box);
+    await select(box, 4, 0);
+    const ev = new KeyboardEvent("keypress", {
+      key: "!",
+      charCode: 33,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(ev, "which", { value: 33 });
+    act(() => {
+      box.dispatchEvent(ev);
+    });
+    await waitFor(() => expect(last(onChange)).toContain("Blac!k"));
+    const saved = last(onChange);
+    expect(saved).toContain("border: 1px solid black");
+    expect(saved).toContain('color: black">Blac!k');
+    expect(saved).not.toContain("--compose-table-ink");
+    unmount();
+    check(setup(saved).box);
   });
 
   it("typing calls onChange with HTML", async () => {

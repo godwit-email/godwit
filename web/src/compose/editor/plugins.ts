@@ -16,7 +16,9 @@ import {
 import { type AnyPluginConfig, createSlatePlugin, NodeApi } from "platejs";
 import { createPlatePlugin, PlateElement, type PlateElementProps } from "platejs/react";
 import React, { createContext, useContext } from "react";
-import { CID_SRC, deserialize, safeHref, spreadsheet, toHTML } from "./html";
+import { CID_SRC, cellStyle, deserialize, safeHref, spreadsheet, toHTML } from "./html";
+import { cellColor, columnLayout, readColumns } from "./table";
+import { canvasInk, paintCell, TableCanvas, tablePaint } from "./tablePaint";
 
 /**
  * Owns paste and drop: nothing reaches Plate's parsers or Slate's fragment insert. A Slate
@@ -166,6 +168,72 @@ export const FontFamilyPlugin = createPlatePlugin({
   },
 });
 
+// Spreadsheets also put different text colors inside a single cell.
+const CellColorPlugin = createPlatePlugin({
+  key: "cellColor",
+  node: { isLeaf: true },
+  render: {
+    node: function CellInk({ children, leaf }) {
+      const background = useContext(TableCanvas);
+      return React.createElement(
+        "span",
+        {
+          style: {
+            color: cellColor(leaf.cellColor) ? canvasInk(leaf.cellColor, background) : undefined,
+          },
+        },
+        children,
+      );
+    },
+  },
+  parsers: {
+    html: {
+      deserializer: {
+        rules: [{ validStyle: { color: "*" } }],
+        parse: ({ element }) => ({ cellColor: element.style.color }),
+      },
+    },
+  },
+});
+
+function parseCell({ element, type }: { element: HTMLElement; type: string }) {
+  return { type, cellStyle: cellStyle(element.style) };
+}
+
+function Cell(props: PlateElementProps) {
+  const style = cellStyle(props.element.cellStyle);
+  paintCell(style, useContext(TableCanvas));
+  return React.createElement(PlateElement, {
+    ...props,
+    as: props.element.type === "th" ? "th" : "td",
+    style,
+  });
+}
+
+function Table(props: PlateElementProps) {
+  const layout = columnLayout(props.element.colSizes);
+  return React.createElement(
+    PlateElement,
+    { ...props, as: "div", className: "my-2 max-w-full overflow-x-auto" },
+    React.createElement(
+      "table",
+      {
+        style: layout
+          ? { tableLayout: "fixed", width: layout.width, wordBreak: "break-word" }
+          : undefined,
+        className: `${tablePaint} border-collapse [&_td]:border [&_th]:border [&_td]:border-current/40 [&_th]:border-current/40 [&_td]:px-2 [&_th]:px-2 [&_td]:py-1 [&_th]:py-1 [&_th]:font-bold [&_th]:align-top [&_td]:align-top [&_p]:m-0`,
+      },
+      layout &&
+        React.createElement(
+          "colgroup",
+          { contentEditable: false },
+          ...layout.widths.map((width) => React.createElement("col", { style: { width } })),
+        ),
+      React.createElement("tbody", null, props.children),
+    ),
+  );
+}
+
 /** The draft's images as data: URLs by Content-ID (Go's ComposeState.Images), for DraftImagePlugin. */
 export const DraftImages = createContext<Record<string, string>>({});
 
@@ -210,7 +278,7 @@ export const DraftImagePlugin = createPlatePlugin({
 /**
  * The compose page formats: paragraph (core), bold, italic, underline, strikethrough,
  * font size, font family, link, bulleted and numbered list (list-classic ul/ol/li/lic),
- * block quote, the draft's images.
+ * block quote, editable tables with cell formatting, the draft's images.
  */
 export const plugins: AnyPluginConfig[] = [
   BoldPlugin,
@@ -219,29 +287,31 @@ export const plugins: AnyPluginConfig[] = [
   StrikethroughPlugin,
   FontSizePlugin,
   FontFamilyPlugin,
+  CellColorPlugin,
   linkPlugin,
   ListPlugin.configurePlugin(TaskListPlugin, { enabled: false }),
   BlockquotePlugin,
-  TablePlugin.withComponent((props) =>
-    React.createElement(
-      PlateElement,
-      {
-        ...props,
-        as: "table",
-        className:
-          "my-2 border-collapse [&_td]:border [&_th]:border [&_td]:border-current/40 [&_th]:border-current/40 [&_td]:px-2 [&_th]:px-2 [&_td]:py-1 [&_th]:py-1 [&_th]:font-bold [&_th]:align-top [&_td]:align-top [&_p]:m-0",
+  TablePlugin.withComponent(Table)
+    .configure({
+      parsers: {
+        html: {
+          deserializer: {
+            parse: ({ element, type }) => ({
+              type,
+              colSizes: readColumns(element as HTMLTableElement),
+            }),
+          },
+        },
       },
-      React.createElement("tbody", null, props.children),
-    ),
-  )
+    })
     .configurePlugin(TableRowPlugin, { render: { as: "tr" } })
     .configurePlugin(TableCellPlugin, {
-      render: { as: "td" },
-      node: { dangerouslyAllowAttributes: [] },
+      node: { component: Cell, dangerouslyAllowAttributes: [] },
+      parsers: { html: { deserializer: { parse: parseCell } } },
     })
     .configurePlugin(TableCellHeaderPlugin, {
-      render: { as: "th" },
-      node: { dangerouslyAllowAttributes: [] },
+      node: { component: Cell, dangerouslyAllowAttributes: [] },
+      parsers: { html: { deserializer: { parse: parseCell } } },
     }),
   DraftImagePlugin,
   SafePastePlugin,
