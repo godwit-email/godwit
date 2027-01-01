@@ -135,6 +135,7 @@ type mailPage struct {
 	serverDrafts             []core.MessageSummary   // un-adopted drafts in the account's server Drafts folder (#1042)
 	draftCount               int                     // every account's but archives', for the sidebar
 	draftSel                 int64                   // the draft the pane shows; 0 for none
+	draftChosen              *ui.Set[int64]          // drafts multi-selected in the drafts list
 	serverDraftSel           int64                   // the selected foreign server draft message ID; 0 for none
 	draftView                map[int64]draftInfo     // by draft, made when the drafts load
 	sending                  draftSend               // the pane's send in flight, or awaiting warnings' acknowledgement
@@ -292,7 +293,7 @@ func (it mailItem) key() string {
 }
 
 func newMailPage(a *App) *mailPage {
-	p := &mailPage{a: a, folders: map[int64][]core.Folder{}, accOpen: map[int64]*bool{}, accOpenSeen: map[int64]bool{}, accLabelsOpen: map[int64]*bool{}, folderOpen: map[folderKey]*bool{}, imports: map[int64]context.CancelFunc{}, labelsOpen: true, accountsOpen: true, viewsOpen: true}
+	p := &mailPage{a: a, folders: map[int64][]core.Folder{}, draftChosen: ui.NewSet[int64](), accOpen: map[int64]*bool{}, accOpenSeen: map[int64]bool{}, accLabelsOpen: map[int64]*bool{}, folderOpen: map[folderKey]*bool{}, imports: map[int64]context.CancelFunc{}, labelsOpen: true, accountsOpen: true, viewsOpen: true}
 	p.main.reset()
 	p.found.reset()
 	p.exec = p.write
@@ -478,6 +479,9 @@ func (p *mailPage) reloadList(cached bool) {
 		p.main.reset()
 		p.closeSearch()
 		p.draftSel = 0
+		if p.draftChosen != nil {
+			p.draftChosen.Clear()
+		}
 		p.serverDraftSel = 0
 		p.sending.ask = false // a warnings dialog does not outlive its view
 		want, toEnd = 0, false
@@ -1456,25 +1460,44 @@ func folderSub(total, unread, selected int) string {
 
 // selectedCount is the number of visible list rows currently multi-selected,
 // or 0 when fewer than 2 rows are selected (a single open row is not shown).
-// It reads ls().sel.Keys() so reactive title subtitles update on click changes.
+// It reads the list's selection set Keys() so reactive title subtitles update on click changes.
 func (p *mailPage) selectedCount() int {
-	if p.viewEdit != nil || p.listPane() != "" {
+	if p.viewEdit != nil {
 		return 0
 	}
-	l := p.ls()
-	if l.sel == nil || len(l.sel.Keys()) < 2 {
-		return 0
-	}
-	n := 0
-	for _, it := range p.shown() {
-		if l.sel.PeekHas(it.key()) {
-			n++
+	switch p.listPane() {
+	case "drafts":
+		if p.draftChosen == nil || len(p.draftChosen.Keys()) < 2 {
+			return 0
 		}
-	}
-	if n < 2 {
+		n := 0
+		for _, d := range p.drafts {
+			if p.draftChosen.PeekHas(d.ID) {
+				n++
+			}
+		}
+		if n < 2 {
+			return 0
+		}
+		return n
+	case "":
+		l := p.ls()
+		if l.sel == nil || len(l.sel.Keys()) < 2 {
+			return 0
+		}
+		n := 0
+		for _, it := range p.shown() {
+			if l.sel.PeekHas(it.key()) {
+				n++
+			}
+		}
+		if n < 2 {
+			return 0
+		}
+		return n
+	default:
 		return 0
 	}
-	return n
 }
 
 // folderTotalExact reports whether Folder.Total matches the folder's list
@@ -1596,9 +1619,9 @@ func (p *mailPage) Title() (string, string) {
 	default:
 		if _, ok := draftsOf(p.folders, v); ok {
 			if f, found := p.folder(v.FolderID); found {
-				return folderName(f), ""
+				return folderName(f), withSelected("", sel)
 			}
-			return i18n.T("mail.folder.drafts"), ""
+			return i18n.T("mail.folder.drafts"), withSelected("", sel)
 		}
 		if f, ok := p.folder(v.FolderID); ok {
 			unread := f.Unread

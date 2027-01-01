@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -412,4 +413,143 @@ func TestFolderSubEnglishPlurals(t *testing.T) {
 			t.Errorf("folderSub(%d, %d, %d) = %q, want %q", tc.total, tc.unread, tc.sel, got, tc.want)
 		}
 	}
+}
+
+// TestTitleBarActionsApplyToMultiSelection: clicking the top toolbar's delete,
+// archive, star, and trash purge buttons acts on all multi-selected rows, not
+// only the single email open in the reader.
+func TestTitleBarActionsApplyToMultiSelection(t *testing.T) {
+	asMac(t)
+	clickTitleBar := func(h *harness, label string) {
+		t.Helper()
+		h.tt.Frame()
+		r, ok := h.tt.Find(label)
+		if !ok || r.Y+r.H > theme.TopBarHeight {
+			t.Fatalf("title bar button %q not found in top bar (rect=%+v, ok=%v)", label, r, ok)
+		}
+		h.tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+		h.drain()
+		h.tt.Frame()
+	}
+	h, accs := mailHarness(t, nil, "alice@example.com", "carol@example.com")
+	base := h.clock.Now()
+	// at(base, n) subtracts n hours, so First mail is newest (top) and Third mail is oldest (bottom).
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", accs[0].Email, "First mail", "body 1", at(base, 1)))
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", accs[0].Email, "Second mail", "body 2", at(base, 2)))
+	h.put(accs[1], "INBOX", coretest.Msg("bob@example.com", accs[1].Email, "Third mail", "body 3", at(base, 3)))
+	h.syncNow(accs[0])
+	h.syncNow(accs[1])
+	h.click("全部收件箱")
+	h.waitMail("three threads", func() bool { return len(h.items()) == 3 })
+
+	// Star Third mail only, then Shift+Up to select Third + Second (spanning two accounts):
+	// title bar star must offer Star (not Unstar) and star both, then flip to Unstar and unstar both.
+	h.click("Third mail")
+	h.waitMail("third opened", func() bool { return h.app.mail.reader.loaded })
+	clickTitleBar(h, i18n.T("mail.action.star"))
+	h.until("third starred", func() bool {
+		page, err := h.env.Svc.ListMessages(context.Background(), core.View{Unified: "starred"}, "", 10)
+		return err == nil && len(page.Items) == 1
+	})
+	h.click("Third mail") // focus list
+	h.tt.Key(ui.Shift, ui.KeyUp)
+	h.until("two selected", func() bool { return h.app.mail.selectedCount() == 2 })
+	clickTitleBar(h, i18n.T("mail.action.star"))
+	h.until("both starred", func() bool {
+		page, err := h.env.Svc.ListMessages(context.Background(), core.View{Unified: "starred"}, "", 10)
+		return err == nil && len(page.Items) == 2
+	})
+	h.waitMail("title bar offers unstar", func() bool {
+		r, ok := h.tt.Find(i18n.T("mail.action.unstar"))
+		return ok && r.Y+r.H <= theme.TopBarHeight
+	})
+	clickTitleBar(h, i18n.T("mail.action.unstar"))
+	h.until("both unstarred", func() bool {
+		page, err := h.env.Svc.ListMessages(context.Background(), core.View{Unified: "starred"}, "", 10)
+		return err == nil && len(page.Items) == 0
+	})
+
+	// Delete the two selected rows (spanning two accounts) via the title bar button.
+	clickTitleBar(h, i18n.T("mail.action.delete"))
+	h.waitMail("two deleted, first remains", func() bool {
+		items := h.items()
+		return len(items) == 1 && items[0].Subject == "First mail"
+	})
+	if got := h.countIn(h.folderOf(accs[0], "trash")) + h.countIn(h.folderOf(accs[1], "trash")); got != 2 {
+		t.Fatalf("trash count = %d, want 2", got)
+	}
+
+	// Put another message in Alice's inbox, select both with ⌘A, and Archive via title bar.
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", accs[0].Email, "Fourth mail", "body 4", at(base, 4)))
+	h.syncNow(accs[0])
+	h.waitMail("two threads left", func() bool { return len(h.items()) == 2 })
+	h.click("First mail")
+	h.click("First mail")
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.until("both selected", func() bool { return h.app.mail.selectedCount() == 2 })
+	clickTitleBar(h, i18n.T("mail.action.archive"))
+	h.waitMail("both archived", func() bool { return len(h.items()) == 0 })
+	if got := h.countIn(h.folderOf(accs[0], "archive")); got != 2 {
+		t.Fatalf("archive count = %d, want 2", got)
+	}
+
+	// Multi-select two messages in Alice's Trash and permanently delete via title bar.
+	h.put(accs[0], "Trash", coretest.Msg("bob@example.com", accs[0].Email, "Trash extra", "body 5", at(base, 5)))
+	h.syncNow(accs[0])
+	h.post(func() { h.navigate(Route{Page: PageMail, View: core.View{FolderID: h.folderOf(accs[0], "trash").ID}}) })
+	h.waitMail("two in trash", func() bool { return len(h.items()) == 2 })
+	h.click("Second mail")
+	h.click("Second mail")
+	h.tt.Key(ui.Cmd, ui.KeyA)
+	h.until("two trash selected", func() bool { return h.app.mail.selectedCount() == 2 })
+	clickTitleBar(h, i18n.T("mail.action.delete"))
+	h.see(i18n.T("mail.purge.confirm"))
+	h.click(i18n.T("mail.purge.confirm"))
+	h.waitMail("both purged", func() bool { return len(h.items()) == 0 })
+}
+
+// TestTitleBarMultiSelectDeleteDuringReaderSwitch: while switching the reader
+// to a newly selected thread (reader.prev != nil), reader-only actions stay
+// blocked, but clicking the title bar delete button with 2+ rows selected still
+// deletes the entire multi-selection immediately.
+func TestTitleBarMultiSelectDeleteDuringReaderSwitch(t *testing.T) {
+	asMac(t)
+	h, accs := mailHarness(t, nil, "alice@example.com")
+	base := h.clock.Now()
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", accs[0].Email, "Alpha", "body a", at(base, 1)))
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", accs[0].Email, "Beta", "body b", at(base, 2)))
+	h.put(accs[0], "INBOX", coretest.Msg("bob@example.com", accs[0].Email, "Gamma", "body c", at(base, 3)))
+	h.syncNow(accs[0])
+	h.waitMail("three threads", func() bool { return len(h.items()) == 3 })
+
+	h.click("Alpha")
+	alphaMsgID := h.messages(h.items()[0].ID)[0].ID
+	h.seeBody(alphaMsgID)
+	h.click("Alpha") // focus list
+	// Stall Beta's body paint so reader.prev remains non-nil after Shift+Down.
+	h.plat.paintBody = nil
+	h.tt.Key(ui.Shift, ui.KeyDown)
+	h.until("two selected while switching reader", func() bool {
+		return h.app.mail.selectedCount() == 2 && h.app.mail.reader.prev != nil
+	})
+	h.tt.Frame()
+	// Reader-only Reply remains blocked during the switch.
+	if rep, ok := h.tt.Find(i18n.T("reader.reply")); !ok || rep.Y+rep.H > theme.TopBarHeight {
+		t.Fatalf("reply button missing from top bar (rect=%+v, ok=%v)", rep, ok)
+	} else {
+		h.tt.ClickAt(ui.Point{X: rep.X + rep.W/2, Y: rep.Y + rep.H/2})
+		h.drain()
+		h.tt.Frame()
+		h.noCompose()
+	}
+	// Multi-select Delete stays active and deletes both selected rows immediately.
+	r, ok := h.tt.Find(i18n.T("mail.action.delete"))
+	if !ok || r.Y+r.H > theme.TopBarHeight {
+		t.Fatalf("delete button missing from top bar (rect=%+v, ok=%v)", r, ok)
+	}
+	h.tt.ClickAt(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	h.waitMail("both selected deleted during switch", func() bool {
+		items := h.items()
+		return len(items) == 1 && items[0].Subject == "Gamma"
+	})
 }

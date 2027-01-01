@@ -40,49 +40,64 @@ func (p *mailPage) draftsView() {
 	drafts := ui.NewMemoFunc(live.F(func() []core.Draft { return slices.Clone(p.drafts) }), sameKeys(func(d core.Draft) int64 { return d.ID }))
 	// The empty state goes over the list, not in it, as the mail list's: in an
 	// empty list it collapses to nothing once the list's items change (#1160).
+	localList := func(hasServer bool) *ui.ListElement[core.Draft, int64] {
+		clearServer := func() {
+			if p.serverDraftSel != 0 {
+				p.serverDraftSel = 0
+				p.a.route.ThreadID, p.a.route.MessageID = 0, 0
+				p.reader.sync(false)
+				live.Bump()
+			}
+		}
+		l := kit.List(drafts, func(d core.Draft) int64 { return d.ID }, func(d core.Draft, r ui.ListRow) {
+			// made anew as the draft or what is worked out of it changes
+			live.On(func() string { return fmt.Sprint(p.draftByID(d.ID), p.draftView[d.ID]) }, func(string) {
+				d := p.draftByID(d.ID)
+				p.draftRow(d)
+				el := r.Element()
+				if hasServer {
+					el.OnClick(clearServer)
+				}
+				el.ContextMenu(func(m *ui.Menu) {
+					on := []int64{d.ID}
+					if p.draftChosen != nil && p.draftChosen.PeekHas(d.ID) {
+						if chosen := p.chosenDrafts(); len(chosen) > 0 {
+							on = chosen
+						}
+					}
+					m.Item(i18n.T("mail.draft.delete")).OnClick(func() {
+						defer live.Bump()
+						p.deleteDrafts(on)
+					})
+				})
+			})
+		}).Select(live.Sig(&p.draftSel)).SelectMany(p.draftChosen).OnActivate(func(d core.Draft) { defer live.Bump(); p.a.OpenDraft(d.ID) }).
+			RowStyle(style.Padding(th.Space(2.5), th.Space(2)))
+		if hasServer {
+			l.OnChange(clearServer)
+		}
+		for _, k := range []struct {
+			mods ui.Modifiers
+			key  ui.Key
+		}{{ui.Shift, ui.Key3}, {0, ui.KeyBackspace}, {0, ui.KeyDelete}} {
+			l.OnShortcut(k.mods, k.key, func() {
+				live.Sync()
+				defer live.Bump()
+				p.deleteDrafts(p.chosenDrafts())
+			})
+		}
+		return l
+	}
 	ui.Column().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		live.On(func() bool { return len(p.serverDrafts) > 0 }, func(hasServer bool) {
 			if !hasServer {
-				kit.List(drafts, func(d core.Draft) int64 { return d.ID }, func(d core.Draft, r ui.ListRow) {
-					// made anew as the draft or what is worked out of it changes
-					live.On(func() string { return fmt.Sprint(p.draftByID(d.ID), p.draftView[d.ID]) }, func(string) {
-						d := p.draftByID(d.ID)
-						p.draftRow(d)
-						r.Element().ContextMenu(func(m *ui.Menu) {
-							m.Item(i18n.T("mail.draft.delete")).OnClick(func() {
-								defer live.Bump()
-								p.deleteDraft(d.ID)
-							})
-						})
-					})
-				}).Select(live.Sig(&p.draftSel)).OnActivate(func(d core.Draft) { defer live.Bump(); p.a.OpenDraft(d.ID) }).
-					RowStyle(style.Padding(th.Space(2.5), th.Space(2))).
-					Style(style.Grow(1), style.Padding(0, th.Space(2)))
+				localList(false).Style(style.Grow(1), style.Padding(0, th.Space(2)))
 				return
 			}
 			ui.ScrollView().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(0, th.Space(2))).Children(func() {
 					live.Show(func() bool { return len(p.drafts) > 0 }, func() {
-						kit.List(drafts, func(d core.Draft) int64 { return d.ID }, func(d core.Draft, r ui.ListRow) {
-							live.On(func() string { return fmt.Sprint(p.draftByID(d.ID), p.draftView[d.ID]) }, func(string) {
-								d := p.draftByID(d.ID)
-								p.draftRow(d)
-								r.Element().OnClick(func() {
-									if p.serverDraftSel != 0 {
-										p.serverDraftSel = 0
-										p.a.route.ThreadID, p.a.route.MessageID = 0, 0
-										p.reader.sync(false)
-										live.Bump()
-									}
-								}).ContextMenu(func(m *ui.Menu) {
-									m.Item(i18n.T("mail.draft.delete")).OnClick(func() {
-										defer live.Bump()
-										p.deleteDraft(d.ID)
-									})
-								})
-							})
-						}).Select(live.Sig(&p.draftSel)).OnActivate(func(d core.Draft) { defer live.Bump(); p.a.OpenDraft(d.ID) }).
-							RowStyle(style.Padding(th.Space(2.5), th.Space(2)))
+						localList(true)
 					})
 					kit.Text(i18n.T("mail.draft.on_server"), t.Text.Xs).Style(style.FontWeight(500), style.TextColor(t.Muted), style.Padding(th.Space(3), th.Space(2), th.Space(1.5), th.Space(2)))
 					live.On(func() string { return fmt.Sprint(p.serverDrafts, p.serverDraftSel) }, func(string) {
@@ -137,14 +152,23 @@ type draftInfo struct {
 // edited, and drops a choice whose draft is gone.
 func (p *mailPage) setDrafts() {
 	p.draftView = make(map[int64]draftInfo, len(p.drafts))
+	present := make(map[int64]bool, len(p.drafts))
 	found := false
 	for _, d := range p.drafts {
 		doc, cut := richtext.FromComposeHTMLCut(d.HTML)
 		p.draftView[d.ID] = draftInfo{strings.Join(strings.Fields(doc.PlainText()), " "), doc, p.a.plat.ComposeOpen(d.ID), cut}
+		present[d.ID] = true
 		found = found || d.ID == p.draftSel
 	}
 	if !found {
 		p.draftSel = 0
+	}
+	if p.draftChosen != nil {
+		for _, id := range p.draftChosen.PeekKeys() {
+			if !present[id] {
+				p.draftChosen.Delete(id)
+			}
+		}
 	}
 	if p.serverDraftSel != 0 && !slices.ContainsFunc(p.serverDrafts, func(m core.MessageSummary) bool { return m.ID == p.serverDraftSel }) {
 		p.serverDraftSel = 0
@@ -153,10 +177,28 @@ func (p *mailPage) setDrafts() {
 	}
 }
 
+// chosenDrafts are the local drafts chosen in the list, in list order, or the
+// open one when none is multi-selected.
+func (p *mailPage) chosenDrafts() []int64 {
+	var out []int64
+	for _, d := range p.drafts {
+		if p.draftChosen != nil && p.draftChosen.PeekHas(d.ID) {
+			out = append(out, d.ID)
+		}
+	}
+	if len(out) == 0 && p.draftSel != 0 && slices.ContainsFunc(p.drafts, func(d core.Draft) bool { return d.ID == p.draftSel }) {
+		out = append(out, p.draftSel)
+	}
+	return out
+}
+
 // selectServerDraft opens an un-adopted foreign server draft in the reader,
 // where 编辑草稿 turns it into a Godwit draft.
 func (p *mailPage) selectServerDraft(m core.MessageSummary) {
 	p.draftSel = 0
+	if p.draftChosen != nil {
+		p.draftChosen.Clear()
+	}
 	p.serverDraftSel = m.ID
 	p.a.route.ThreadID, p.a.route.MessageID = m.ThreadID, m.ID
 	p.reader.sync(false)
@@ -327,7 +369,15 @@ func (p *mailPage) draftBar(d core.Draft, info draftInfo) {
 		kit.Button(i18n.T("mail.draft.edit"), kit.ButtonOpts{Variant: kit.Outline, Size: kit.SizeSm, Icon: "square-pen"}).Style(style.NoShrink(true)).OnClick(func() { defer live.Bump(); p.a.OpenDraft(d.ID) })
 		sendBtn := kit.Button(send, kit.ButtonOpts{Size: kit.SizeSm, Icon: "send", Disabled: editing || cut || p.sending.busy}).Label(sendTip).Style(style.NoShrink(true)).OnClick(func() { defer live.Bump(); p.sendDraft(d) })
 		kit.TooltipLabelled(sendBtn, sendTip)
-		kit.IconButton("trash-2", i18n.T("mail.draft.delete"), kit.ButtonOpts{Variant: kit.Ghost, Size: kit.SizeSm}).Style(style.NoShrink(true)).OnClick(func() { defer live.Bump(); p.deleteDraft(d.ID) })
+		kit.IconButton("trash-2", i18n.T("mail.draft.delete"), kit.ButtonOpts{Variant: kit.Ghost, Size: kit.SizeSm}).Style(style.NoShrink(true)).OnClick(func() {
+			live.Sync()
+			defer live.Bump()
+			ids := p.chosenDrafts()
+			if len(ids) == 0 {
+				ids = []int64{d.ID}
+			}
+			p.deleteDrafts(ids)
+		})
 	})
 }
 
@@ -408,15 +458,36 @@ func (a *App) OpenDraftAttachment(ctx context.Context, draftID, id int64) error 
 }
 
 func (p *mailPage) deleteDraft(id int64) {
+	p.deleteDrafts([]int64{id})
+}
+
+func (p *mailPage) deleteDrafts(ids []int64) {
+	if len(ids) == 0 {
+		return
+	}
+	ids = slices.Clone(ids)
 	a := p.a
-	a.writes.Chain(fmt.Sprintf("draft:%d", id), func(ctx context.Context) error { return a.svc.DeleteDraft(ctx, id) }, func(err error) {
-		if err != nil {
-			a.toastErr(err)
-		} else {
-			a.plat.DraftDeleted(id)
+	for _, id := range ids {
+		if p.draftChosen != nil {
+			p.draftChosen.Delete(id)
 		}
-		p.reload()
-	})
+		if p.draftSel == id {
+			p.draftSel = 0
+		}
+	}
+	pending := len(ids)
+	for _, id := range ids {
+		a.writes.Chain(fmt.Sprintf("draft:%d", id), func(ctx context.Context) error { return a.svc.DeleteDraft(ctx, id) }, func(err error) {
+			if err != nil {
+				a.toastErr(err)
+			} else {
+				a.plat.DraftDeleted(id)
+			}
+			if pending--; pending == 0 {
+				p.reload()
+			}
+		})
+	}
 }
 
 // draftSend is the pane's send: busy while a call is out, and the warnings a
@@ -457,6 +528,9 @@ func (p *mailPage) doSend(id, rev int64, call func(context.Context) error) {
 		switch {
 		case err == nil:
 			a.plat.DraftDeleted(id)
+			if p.draftChosen != nil {
+				p.draftChosen.Delete(id)
+			}
 			p.draftSel = 0
 		case errors.As(err, &warn):
 			p.sending.ask, p.sending.id, p.sending.rev, p.sending.warnings = true, id, rev, warn.Check

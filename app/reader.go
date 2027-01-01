@@ -1977,89 +1977,143 @@ func (p *mailPage) titleActions() {
 	// Keep the pressed button through unrelated refreshes. A different
 	// session or a changed action must still cancel the press.
 	type buttons struct {
-		target           *session
-		blocked, starred bool
-		role, language   string
-		disabled         [5]string
+		target            *session
+		hasTargets, multi bool
+		blocked, starred  bool
+		role, language    string
+		disabled          [5]string
 	}
 	live.PageOn(func() buttons {
+		ls := p.ls()
+		ls.key.Get()
+		ls.sel.Keys()
 		r, ok := p.openReader()
-		if !ok {
+		targets := p.titleTargets(r)
+		if !ok && len(targets) < 2 {
 			return buttons{}
 		}
-		b := buttons{target: r.session, blocked: p.reader.prev != nil, starred: r.starred(), role: p.currentFolderRole(), language: i18n.Language()}
-		rows := r.items()
+		b := buttons{
+			hasTargets: len(targets) > 0,
+			multi:      len(targets) >= 2,
+			blocked:    ok && p.reader.prev != nil,
+			starred:    p.titleStarred(r, targets),
+			role:       p.currentFolderRole(),
+			language:   i18n.Language(),
+		}
+		if ok {
+			b.target = r.session
+		}
 		for i, act := range [...]string{"toggle_star", "inbox", "archive", "junk", "delete"} {
-			b.disabled[i] = p.cannot(rows, act)
+			b.disabled[i] = p.cannot(targets, act)
 		}
 		return b
 	}, func(buttons) { p.titleButtons() })
 }
 
-// titleButtons are the title bar's actions on the open thread.
+// titleTargets are the rows the title bar's organize buttons act on: the
+// list's selection when any rows are chosen, else the open reader's mail.
+func (p *mailPage) titleTargets(r *reader) []mailItem {
+	if p.viewEdit != nil || p.listPane() != "" {
+		return nil
+	}
+	if on := p.chosen(p.shown()); len(on) > 0 {
+		return on
+	}
+	if r != nil {
+		return r.items()
+	}
+	return nil
+}
+
+// titleStarred reports whether all targets are starred so the title bar's
+// star toggle shows its filled state and unstars on click.
+func (p *mailPage) titleStarred(r *reader, targets []mailItem) bool {
+	if r != nil && (len(targets) == 0 || len(targets) == 1 && targets[0].key() == p.openKey()) {
+		return r.starred()
+	}
+	return len(targets) > 0 && !slices.ContainsFunc(targets, func(it mailItem) bool { return it.Flagged < it.Count })
+}
+
+// titleButtons are the title bar's actions on the open thread and selected rows.
 func (p *mailPage) titleButtons() {
 	c := ui.Current()
 	r, ok := p.openReader()
-	if !ok {
+	targets := p.titleTargets(r)
+	if !ok && len(targets) < 2 {
 		return
 	}
 	t, th := theme.Of(), ui.Untrack(c.Theme)
-	// While a switch builds, the pane keeps the thread before it and ignores input; so do its actions.
-	ui.Row().Style(style.NoShrink(true), style.Align(style.Center)).IgnoreInput(p.reader.prev != nil).Children(func() {
-		kit.ButtonGroup(
-			kit.GroupItem{Icon: "reply", Tip: i18n.T("reader.reply"), OnClick: func() { defer live.Bump(); r.draft("reply") }},
-			kit.GroupItem{Icon: "reply-all", Tip: i18n.T("reader.reply_all"), OnClick: func() { defer live.Bump(); r.draft("reply_all") }},
-			kit.GroupItem{Icon: "forward", Tip: i18n.T("reader.forward"), OnClick: func() { defer live.Bump(); r.draft("forward") }},
-		)
-		starIcon, starTip := "star", i18n.T("mail.action.star")
-		if r.starred() {
-			starIcon, starTip = "star-fill", i18n.T("mail.action.unstar")
+	readerBlocked := ok && p.reader.prev != nil
+	multi := len(targets) >= 2
+	// While a switch builds, the pane keeps the thread before it and ignores input;
+	// reader-specific actions do too, while multi-selection organize actions stay active.
+	ui.Row().Style(style.NoShrink(true), style.Align(style.Center)).Children(func() {
+		if ok {
+			kit.ButtonGroup(
+				kit.GroupItem{Icon: "reply", Tip: i18n.T("reader.reply"), OnClick: func() { defer live.Bump(); r.draft("reply") }},
+				kit.GroupItem{Icon: "reply-all", Tip: i18n.T("reader.reply_all"), OnClick: func() { defer live.Bump(); r.draft("reply_all") }},
+				kit.GroupItem{Icon: "forward", Tip: i18n.T("reader.forward"), OnClick: func() { defer live.Bump(); r.draft("forward") }},
+			).IgnoreInput(readerBlocked)
 		}
-		// item is act's button, greyed out with the reason as its tip when the server cannot.
-		item := func(icon, tip, act string) kit.GroupItem {
-			if why := r.p.cannot(r.items(), act); why != "" {
-				return kit.GroupItem{Icon: icon, Tip: why, Disabled: true}
+		if len(targets) > 0 {
+			starIcon, starTip := "star", i18n.T("mail.action.star")
+			if p.titleStarred(r, targets) {
+				starIcon, starTip = "star-fill", i18n.T("mail.action.unstar")
 			}
-			return kit.GroupItem{Icon: icon, Tip: tip, OnClick: func() { defer live.Bump(); r.act(act) }}
-		}
-		file := []kit.GroupItem{item(starIcon, starTip, "toggle_star")}
-		role := r.p.currentFolderRole()
-		if role != "inbox" {
-			file = append(file, item("inbox", i18n.T("mail.action.inbox"), "inbox"))
-		}
-		if role != "archive" {
-			file = append(file, item("archive", i18n.T("mail.action.archive"), "archive"))
-		}
-		if role != "junk" {
-			file = append(file, item("spam", i18n.T("mail.action.junk"), "junk"))
-		}
-		file = append(file, item("trash-2", i18n.T("mail.action.delete"), "delete"))
-		kit.GroupDivider().Style(style.Margin(0, th.Space(1.5)))
-		ui.Row().Style(style.Gap(th.Space(0.5)), style.Align(style.Center)).Children(func() {
-			kit.ButtonGroup(file...)
-			kit.IconButton("sparkles", i18n.T("reader.agents"), kit.ButtonOpts{Variant: kit.Ghost}).Style(style.TextColor(t.Foreground)).Menu(func(m *ui.Menu) {
-				if len(r.msgs) == 0 {
-					return
+			// item is act's button, greyed out with the reason as its tip when the server cannot.
+			item := func(icon, tip, act string) kit.GroupItem {
+				if why := p.cannot(targets, act); why != "" {
+					return kit.GroupItem{Icon: icon, Tip: why, Disabled: true}
 				}
-				msg := r.msgs[len(r.msgs)-1]
-				open := func(link string) {
-					a := r.p.a
-					a.do(func(context.Context) error { return a.plat.OpenURL(link) }, a.toastErr)
+				return kit.GroupItem{Icon: icon, Tip: tip, OnClick: func() {
+					defer live.Bump()
+					cur, _ := p.openReader()
+					p.doAct(act, p.titleTargets(cur))
+				}}
+			}
+			file := []kit.GroupItem{item(starIcon, starTip, "toggle_star")}
+			role := p.currentFolderRole()
+			if role != "inbox" {
+				file = append(file, item("inbox", i18n.T("mail.action.inbox"), "inbox"))
+			}
+			if role != "archive" {
+				file = append(file, item("archive", i18n.T("mail.action.archive"), "archive"))
+			}
+			if role != "junk" {
+				file = append(file, item("spam", i18n.T("mail.action.junk"), "junk"))
+			}
+			file = append(file, item("trash-2", i18n.T("mail.action.delete"), "delete"))
+			if ok {
+				kit.GroupDivider().Style(style.Margin(0, th.Space(1.5)))
+			}
+			ui.Row().Style(style.Gap(th.Space(0.5)), style.Align(style.Center)).Children(func() {
+				kit.ButtonGroup(file...).IgnoreInput(readerBlocked && !multi)
+				if ok {
+					kit.IconButton("sparkles", i18n.T("reader.agents"), kit.ButtonOpts{Variant: kit.Ghost}).Style(style.TextColor(t.Foreground)).IgnoreInput(readerBlocked).Menu(func(m *ui.Menu) {
+						if len(r.msgs) == 0 {
+							return
+						}
+						msg := r.msgs[len(r.msgs)-1]
+						open := func(link string) {
+							a := r.p.a
+							a.do(func(context.Context) error { return a.plat.OpenURL(link) }, a.toastErr)
+						}
+						m.Item(i18n.T("reader.agents.claude")).Icon(menuIcon("sparkles")).OnClick(func() { defer live.Bump(); open(claudeLink(msg)) })
+						m.Item(i18n.T("reader.agents.codex")).Icon(menuIcon("sparkles")).OnClick(func() { defer live.Bump(); open(codexLink(msg)) })
+					})
+					kit.IconButton("ellipsis", i18n.T("reader.more"), kit.ButtonOpts{Variant: kit.Ghost}).Style(style.TextColor(t.Foreground)).IgnoreInput(readerBlocked).Menu(func(m *ui.Menu) {
+						m.Item(i18n.T("reader.save")).Icon(menuIcon("save")).OnClick(func() {
+							defer live.Bump()
+							r.saveMail()
+						})
+						m.Item(i18n.T("reader.print")).Icon(menuIcon("printer")).OnClick(func() {
+							defer live.Bump()
+							r.printMail()
+						})
+					})
 				}
-				m.Item(i18n.T("reader.agents.claude")).Icon(menuIcon("sparkles")).OnClick(func() { defer live.Bump(); open(claudeLink(msg)) })
-				m.Item(i18n.T("reader.agents.codex")).Icon(menuIcon("sparkles")).OnClick(func() { defer live.Bump(); open(codexLink(msg)) })
 			})
-			kit.IconButton("ellipsis", i18n.T("reader.more"), kit.ButtonOpts{Variant: kit.Ghost}).Style(style.TextColor(t.Foreground)).Menu(func(m *ui.Menu) {
-				m.Item(i18n.T("reader.save")).Icon(menuIcon("save")).OnClick(func() {
-					defer live.Bump()
-					r.saveMail()
-				})
-				m.Item(i18n.T("reader.print")).Icon(menuIcon("printer")).OnClick(func() {
-					defer live.Bump()
-					r.printMail()
-				})
-			})
-		})
+		}
 	})
 }
 
