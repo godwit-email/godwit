@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo"
 	mygoi18n "github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/updater"
+	"github.com/egoist/mygo/protocol"
 	"github.com/egoist/mygo/ui"
 	"github.com/godwit-email/godwit/app"
 	"github.com/godwit-email/godwit/core"
@@ -293,7 +294,7 @@ func gui(ctx context.Context, dataDir, open string) int {
 	reader := webui.NewReader(roles, readerDeps(roles, onApp, func(id int) *bodyView { return plat.bodies[id] }))
 	mygo.Bind(webui.NewReaderPage(reader))
 	// The image proxy: remote images of a body load from godwit-img: URLs.
-	if err := mygo.Protocol.Handle(webui.ImageScheme, reader.ImageHandler()); err != nil {
+	if err := protocol.Handle(webui.ImageScheme, reader.ImageHandler()); err != nil {
 		log.Printf("image proxy: %v", err)
 	}
 	// The signature page, embedded in the account settings

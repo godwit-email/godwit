@@ -341,7 +341,11 @@ func (r *reader) summaryTarget(id int64) core.Target {
 // streamOn runs skill on t, its output streaming into the run it returns.
 func (r *reader) streamOn(t core.Target, skill string) *aiRun {
 	a, ctx, start := r.p.a, r.aiContext(), r.runSkill
-	run := &aiRun{running: true, lang: r.readingLang(), markdown: &markdown.Options{OnLink: a.openLink}, target: t}
+	onLink := func(link string) bool {
+		a.openLink(link)
+		return true // false would open the link without asking
+	}
+	run := &aiRun{running: true, lang: r.readingLang(), markdown: &markdown.Options{OnLink: onLink}, target: t}
 	if skill == "translate" {
 		run.markdown = nil
 	}

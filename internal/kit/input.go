@@ -358,7 +358,12 @@ func keepFocusAt(el ui.Element, field any, cr caret) {
 			}
 		})
 	}
+	// hadFocus is whether el has the focus, or had it as it went: by its cleanup
+	// MyGo has moved the focus out, with no blur, or with one (as el fades
+	// out) that finds the heir already made.
+	hadFocus := false
 	el.OnFocus(func(in bool) {
+		hadFocus = in || focused.field == field && focused.heir != nil && focused.heir != mine
 		if in {
 			focused.field = field
 			focused.gen++
@@ -374,11 +379,11 @@ func keepFocusAt(el ui.Element, field any, cr caret) {
 		})
 	})
 	// Made anew with its page, el goes once the page's new controls are
-	// made, while it still has the focus: the heir made for its field
-	// takes the focus now, fully made, rather than from a function posted
-	// for the next frame, which a key pressed meanwhile would come before.
+	// made, the focus with it: the heir made for its field takes the focus
+	// now, fully made, rather than from a function posted for the next
+	// frame, which a key pressed meanwhile would come before.
 	ui.OnCleanup(func() {
-		if h := focused.heir; h != nil && h != mine && focused.field == field && h.el.Valid() && ui.Untrack(el.Focused) {
+		if h := focused.heir; h != nil && h != mine && focused.field == field && h.el.Valid() && hadFocus {
 			h.el.Focus(handover)
 			if h.had {
 				h.cr.set(h.start, h.end)
