@@ -839,6 +839,10 @@ func TestModelsGatewayChipsAndCaptions(t *testing.T) {
 	if f := m.form; f.name != "OpenRouter" || f.baseURL != "https://openrouter.ai/api/v1" {
 		t.Fatalf("form %+v", f)
 	}
+	h.click("Atlas Cloud 常用")
+	if f := m.form; f.name != "Atlas Cloud" || f.baseURL != "https://api.atlascloud.ai/v1" {
+		t.Fatalf("form %+v", f)
+	}
 	h.fill("地址", "https://llm.example.com/v1") // the name follows the host
 	h.until("named after the host", func() bool { return m.form.name == "llm.example.com" })
 	h.fill("名称", "mine")
@@ -1382,6 +1386,11 @@ func TestModelFormNameFollowsURL(t *testing.T) {
 	f.baseURL = "https://openrouter.ai/api/v1"
 	f.follow()
 	if f.name != "OpenRouter" {
+		t.Fatalf("name %q", f.name)
+	}
+	f.baseURL = "https://api.atlascloud.ai/v1"
+	f.follow()
+	if f.name != "Atlas Cloud" {
 		t.Fatalf("name %q", f.name)
 	}
 	f.baseURL = "https://llm.example.com/v1"

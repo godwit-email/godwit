@@ -162,11 +162,11 @@ const localGateway = "http://127.0.0.1:"
 
 // gateways are the 常用 presets of other; "" names the local gateway.
 var gateways = []struct{ name, url string }{
-	{"OpenRouter", "https://openrouter.ai/api/v1"}, {"Vercel AI Gateway", "https://ai-gateway.vercel.sh/v1"}, {"LiteLLM", "http://127.0.0.1:4000"}, {"", localGateway},
+	{"OpenRouter", "https://openrouter.ai/api/v1"}, {"Vercel AI Gateway", "https://ai-gateway.vercel.sh/v1"}, {"Atlas Cloud", "https://api.atlascloud.ai/v1"}, {"LiteLLM", "http://127.0.0.1:4000"}, {"", localGateway},
 }
 
 // hosts name an other service after its address (the design's HOSTS); "" is the local gateway.
-var hosts = map[string]string{"openrouter.ai": "OpenRouter", "ai-gateway.vercel.sh": "Vercel AI Gateway", "127.0.0.1": "", "localhost": ""}
+var hosts = map[string]string{"openrouter.ai": "OpenRouter", "ai-gateway.vercel.sh": "Vercel AI Gateway", "api.atlascloud.ai": "Atlas Cloud", "127.0.0.1": "", "localhost": ""}
 
 var hostOf = regexp.MustCompile(`(?i)^[a-z]+://([^/:]+)`)
 
